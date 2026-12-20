@@ -1,22 +1,10 @@
 use std::collections::HashMap;
 
-use requiem_ui::signal::{
-    Signal,
-    signal,
-};
+use requiem_ui::signal::{Signal, signal};
 
-use super::{
-    Action,
-    Store,
-};
-use crate::models::{
-    Id,
-    Message,
-    id::marker::{
-        ChannelMarker,
-        MessageMarker,
-    },
-};
+use super::{Action, Store};
+use crate::models::id::marker::{ChannelMarker, MessageMarker};
+use crate::models::{Id, Message};
 
 #[derive(Clone, Debug)]
 pub struct Pin {
@@ -45,39 +33,26 @@ pub struct PinStore {
 }
 
 impl PinStore {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             by_channel: signal(HashMap::new()),
         }
     }
 
-    #[must_use]
-    pub fn of(
-        &self,
-        channel_id: Id<ChannelMarker>,
-    ) -> ChannelPins {
+    pub fn of(&self, channel_id: Id<ChannelMarker>) -> ChannelPins {
         self.by_channel
             .with(|all| all.get(&channel_id).cloned())
             .unwrap_or_default()
     }
 
-    #[must_use]
-    pub fn needs_fetch(
-        &self,
-        channel_id: Id<ChannelMarker>,
-    ) -> bool {
+    pub fn needs_fetch(&self, channel_id: Id<ChannelMarker>) -> bool {
         self.by_channel.with_untracked(|all| {
-            all.get(&channel_id).is_none_or(|pins| {
-                !pins.loading && !pins.failed && (!pins.known || pins.stale)
-            })
+            all.get(&channel_id)
+                .is_none_or(|pins| !pins.loading && !pins.failed && (!pins.known || pins.stale))
         })
     }
 
-    pub fn start_loading(
-        &self,
-        channel_id: Id<ChannelMarker>,
-    ) {
+    pub fn start_loading(&self, channel_id: Id<ChannelMarker>) {
         self.by_channel.update(|all| {
             let pins = all.entry(channel_id).or_default();
             pins.loading = true;
@@ -107,10 +82,7 @@ impl PinStore {
         });
     }
 
-    pub fn failed(
-        &self,
-        channel_id: Id<ChannelMarker>,
-    ) {
+    pub fn failed(&self, channel_id: Id<ChannelMarker>) {
         self.by_channel.update(|all| {
             let pins = all.entry(channel_id).or_default();
             pins.loading = false;
@@ -118,23 +90,15 @@ impl PinStore {
         });
     }
 
-    pub fn remove(
-        &self,
-        channel_id: Id<ChannelMarker>,
-        message_id: Id<MessageMarker>,
-    ) {
+    pub fn remove(&self, channel_id: Id<ChannelMarker>, message_id: Id<MessageMarker>) {
         self.by_channel.update(|all| {
             if let Some(pins) = all.get_mut(&channel_id) {
-                pins.items
-                    .retain(|pin| pin.message.id != message_id);
+                pins.items.retain(|pin| pin.message.id != message_id);
             }
         });
     }
 
-    fn mark_stale(
-        &self,
-        channel_id: Id<ChannelMarker>,
-    ) {
+    fn mark_stale(&self, channel_id: Id<ChannelMarker>) {
         if self
             .by_channel
             .with_untracked(|all| all.contains_key(&channel_id))
@@ -155,33 +119,22 @@ impl Default for PinStore {
 }
 
 impl Store for PinStore {
-    fn handle(
-        &self,
-        action: &Action,
-    ) {
+    fn handle(&self, action: &Action) {
         match action {
-            Action::ChannelPinsUpdate { channel_id, .. } => {
-                self.mark_stale(*channel_id);
-            }
+            Action::ChannelPinsUpdate { channel_id, .. } => self.mark_stale(*channel_id),
             Action::MessageUpdate(message) => {
                 let found = self.by_channel.with_untracked(|all| {
-                    all.get(&message.channel_id)
-                        .is_some_and(|pins| {
-                            pins.items
-                                .iter()
-                                .any(|pin| pin.message.id == message.id)
-                        })
+                    all.get(&message.channel_id).is_some_and(|pins| {
+                        pins.items.iter().any(|pin| pin.message.id == message.id)
+                    })
                 });
                 if found {
                     self.by_channel.update(|all| {
-                        if let Some(pin) = all
-                            .get_mut(&message.channel_id)
-                            .and_then(|pins| {
-                                pins.items
-                                    .iter_mut()
-                                    .find(|pin| pin.message.id == message.id)
-                            })
-                        {
+                        if let Some(pin) = all.get_mut(&message.channel_id).and_then(|pins| {
+                            pins.items
+                                .iter_mut()
+                                .find(|pin| pin.message.id == message.id)
+                        }) {
                             pin.message = message.clone();
                         }
                     });
@@ -189,15 +142,11 @@ impl Store for PinStore {
             }
             Action::MessageDelete { id, channel_id }
                 if self.by_channel.with_untracked(|all| {
-                    all.get(channel_id).is_some_and(|pins| {
-                        pins.items
-                            .iter()
-                            .any(|pin| pin.message.id == *id)
-                    })
-                }) =>
-            {
-                self.remove(*channel_id, *id);
-            }
+                    all.get(channel_id)
+                        .is_some_and(|pins| pins.items.iter().any(|pin| pin.message.id == *id))
+                }) => {
+                    self.remove(*channel_id, *id);
+                }
             _ => {}
         }
     }

@@ -1,26 +1,10 @@
-use requiem_ui::signal::{
-    Signal,
-    signal,
-};
+use super::wire::RelationshipWire;
+use requiem_ui::signal::{Signal, signal};
 
-use super::{
-    Action,
-    Store,
-    wire::RelationshipWire,
-};
-use crate::{
-    models::{
-        Id,
-        User,
-        id::marker::UserMarker,
-    },
-    rest::endpoints::relationships::{
-        BLOCKED,
-        FRIEND,
-        PENDING_INCOMING,
-        PENDING_OUTGOING,
-    },
-};
+use super::{Action, Store};
+use crate::models::id::marker::UserMarker;
+use crate::models::{Id, User};
+use crate::rest::endpoints::relationships::{BLOCKED, FRIEND, PENDING_INCOMING, PENDING_OUTGOING};
 
 #[derive(Clone, Debug)]
 pub struct Relationship {
@@ -31,35 +15,25 @@ pub struct Relationship {
 }
 
 impl Relationship {
-    #[must_use]
-    pub const fn is_friend(&self) -> bool {
+    pub fn is_friend(&self) -> bool {
         self.kind == FRIEND
     }
-    #[must_use]
-    pub const fn is_incoming(&self) -> bool {
+    pub fn is_incoming(&self) -> bool {
         self.kind == PENDING_INCOMING
     }
-    #[must_use]
-    pub const fn is_outgoing(&self) -> bool {
+    pub fn is_outgoing(&self) -> bool {
         self.kind == PENDING_OUTGOING
     }
-    #[must_use]
-    pub const fn is_blocked(&self) -> bool {
+    pub fn is_blocked(&self) -> bool {
         self.kind == BLOCKED
     }
 
     /// READY dedupes user objects: a relationship then carries only the user's `id`, and the
     /// user is in the payload's `users`. `known` is that list.
-    fn from_wire(
-        wire: &RelationshipWire,
-        known: &[User],
-    ) -> Option<Self> {
+    fn from_wire(wire: &RelationshipWire, known: &[User]) -> Option<Self> {
         let user = wire.user.clone().or_else(|| {
             let id = wire.id?;
-            known
-                .iter()
-                .find(|user| user.id == id)
-                .cloned()
+            known.iter().find(|user| user.id == id).cloned()
         })?;
         Some(Self {
             id: user.id,
@@ -82,51 +56,34 @@ impl Default for RelationshipStore {
 }
 
 impl RelationshipStore {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             list: signal(Vec::new()),
         }
     }
 
-    #[must_use]
-    pub fn kind_of(
-        &self,
-        user_id: Id<UserMarker>,
-    ) -> Option<u8> {
-        self.list.with_untracked(|list| {
-            list.iter()
-                .find(|r| r.id == user_id)
-                .map(|r| r.kind)
-        })
+    pub fn kind_of(&self, user_id: Id<UserMarker>) -> Option<u8> {
+        self.list
+            .with_untracked(|list| list.iter().find(|r| r.id == user_id).map(|r| r.kind))
     }
 
-    fn upsert(
-        &self,
-        rel: Relationship,
-    ) {
-        self.list.update(|list| {
-            match list.iter_mut().find(|r| r.id == rel.id) {
+    fn upsert(&self, rel: Relationship) {
+        self.list
+            .update(|list| match list.iter_mut().find(|r| r.id == rel.id) {
                 Some(slot) => *slot = rel,
                 None => list.push(rel),
-            }
-        });
+            });
     }
 }
 
 impl Store for RelationshipStore {
-    fn handle(
-        &self,
-        action: &Action,
-    ) {
+    fn handle(&self, action: &Action) {
         match action {
             Action::ConnectionOpen { ready, .. } => {
                 let list = ready
                     .relationships
                     .iter()
-                    .filter_map(|wire| {
-                        Relationship::from_wire(wire, &ready.users)
-                    })
+                    .filter_map(|wire| Relationship::from_wire(wire, &ready.users))
                     .collect();
                 self.list.set(list);
             }
@@ -151,8 +108,7 @@ impl Store for RelationshipStore {
             }
             Action::RelationshipRemove(data) => {
                 if let Some(id) = data.id {
-                    self.list
-                        .update(|list| list.retain(|r| r.id != id));
+                    self.list.update(|list| list.retain(|r| r.id != id));
                 }
             }
             _ => {}

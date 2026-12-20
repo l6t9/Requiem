@@ -1,14 +1,9 @@
-use std::time::{
-    Duration,
-    Instant,
-};
+use std::time::{Duration, Instant};
 
 use skia_safe::Color;
 
-use super::{
-    ComputedStyle,
-    transform::Transform,
-};
+use super::ComputedStyle;
+use super::transform::Transform;
 use crate::widget::anim::lerp_color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,11 +29,8 @@ impl TransitionProperty {
         })
     }
 
-    fn covers(
-        self,
-        other: Self,
-    ) -> bool {
-        self == Self::All || self == other
+    fn covers(self, other: TransitionProperty) -> bool {
+        self == TransitionProperty::All || self == other
     }
 }
 
@@ -49,19 +41,17 @@ pub enum Easing {
 }
 
 impl Easing {
-    pub const EASE: Self = Self::CubicBezier(0.25, 0.1, 0.25, 1.0);
+    pub const EASE: Easing = Easing::CubicBezier(0.25, 0.1, 0.25, 1.0);
 
     pub(super) fn parse(token: &str) -> Option<Self> {
         Some(match token {
-            "linear" => Self::Linear,
-            "ease" => Self::EASE,
-            "ease-in" => Self::CubicBezier(0.42, 0.0, 1.0, 1.0),
-            "ease-out" => Self::CubicBezier(0.0, 0.0, 0.58, 1.0),
-            "ease-in-out" => Self::CubicBezier(0.42, 0.0, 0.58, 1.0),
+            "linear" => Easing::Linear,
+            "ease" => Easing::EASE,
+            "ease-in" => Easing::CubicBezier(0.42, 0.0, 1.0, 1.0),
+            "ease-out" => Easing::CubicBezier(0.0, 0.0, 0.58, 1.0),
+            "ease-in-out" => Easing::CubicBezier(0.42, 0.0, 0.58, 1.0),
             _ => {
-                let inner = token
-                    .strip_prefix("cubic-bezier(")?
-                    .strip_suffix(')')?;
+                let inner = token.strip_prefix("cubic-bezier(")?.strip_suffix(')')?;
                 let n: Vec<f32> = inner
                     .split(',')
                     .filter_map(|v| v.trim().parse().ok())
@@ -69,27 +59,23 @@ impl Easing {
                 if n.len() != 4 {
                     return None;
                 }
-                Self::CubicBezier(n[0], n[1], n[2], n[3])
+                Easing::CubicBezier(n[0], n[1], n[2], n[3])
             }
         })
     }
 
-    #[must_use]
-    pub fn apply(
-        self,
-        t: f32,
-    ) -> f32 {
+    pub fn apply(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         match self {
-            Self::Linear => t,
-            Self::CubicBezier(x1, y1, x2, y2) => {
+            Easing::Linear => t,
+            Easing::CubicBezier(x1, y1, x2, y2) => {
                 let bez = |a: f32, b: f32, s: f32| {
                     let inv = 1.0 - s;
-                    (s * s).mul_add(s, (3.0 * inv * s * s).mul_add(b, 3.0 * inv * inv * s * a))
+                    3.0 * inv * inv * s * a + 3.0 * inv * s * s * b + s * s * s
                 };
                 let dbez = |a: f32, b: f32, s: f32| {
                     let inv = 1.0 - s;
-                    (3.0 * s * s).mul_add(1.0 - b, (6.0 * inv * s).mul_add(b - a, 3.0 * inv * inv * a))
+                    3.0 * inv * inv * a + 6.0 * inv * s * (b - a) + 3.0 * s * s * (1.0 - b)
                 };
                 let mut s = t;
                 for _ in 0..8 {
@@ -126,7 +112,6 @@ pub struct TransitionSpec {
     pub easing: Easing,
 }
 
-#[must_use]
 pub fn parse(value: &str) -> Vec<TransitionSpec> {
     let value = value.trim();
     if value == "none" {
@@ -150,14 +135,8 @@ pub fn parse(value: &str) -> Vec<TransitionSpec> {
             let property = property.unwrap_or(Some(TransitionProperty::All))?;
             Some(TransitionSpec {
                 property,
-                duration: times
-                    .first()
-                    .copied()
-                    .unwrap_or(Duration::ZERO),
-                delay: times
-                    .get(1)
-                    .copied()
-                    .unwrap_or(Duration::ZERO),
+                duration: times.first().copied().unwrap_or(Duration::ZERO),
+                delay: times.get(1).copied().unwrap_or(Duration::ZERO),
                 easing,
             })
         })
@@ -191,10 +170,7 @@ pub(super) fn split_top_level(value: &str) -> Vec<&str> {
         }
     }
     parts.push(value[start..].trim());
-    parts
-        .into_iter()
-        .filter(|p| !p.is_empty())
-        .collect()
+    parts.into_iter().filter(|p| !p.is_empty()).collect()
 }
 
 pub(super) fn split_tokens(item: &str) -> Vec<&str> {
@@ -223,11 +199,7 @@ pub(super) fn split_tokens(item: &str) -> Vec<&str> {
 }
 
 impl ComputedStyle {
-    #[must_use]
-    pub fn transition_for(
-        &self,
-        property: TransitionProperty,
-    ) -> Option<&TransitionSpec> {
+    pub fn transition_for(&self, property: TransitionProperty) -> Option<&TransitionSpec> {
         self.transitions
             .iter()
             .rev()
@@ -244,20 +216,13 @@ struct Anim<T> {
 }
 
 impl<T: Copy> Anim<T> {
-    fn progress(
-        &self,
-        now: Instant,
-    ) -> Option<f32> {
+    fn progress(&self, now: Instant) -> Option<f32> {
         let elapsed = now.saturating_duration_since(self.start);
         if elapsed < self.spec.delay {
             return Some(0.0);
         }
         let t = (elapsed - self.spec.delay).as_secs_f32()
-            / self
-                .spec
-                .duration
-                .as_secs_f32()
-                .max(f32::EPSILON);
+            / self.spec.duration.as_secs_f32().max(f32::EPSILON);
         (t < 1.0).then(|| self.spec.easing.apply(t))
     }
 }
@@ -276,22 +241,12 @@ fn opacity_of(style: &ComputedStyle) -> f32 {
     style.opacity.unwrap_or(1.0)
 }
 
-fn color_or_clear(
-    color: Option<Color>,
-    other: Option<Color>,
-) -> Color {
-    color.unwrap_or_else(|| {
-        other
-            .map_or(Color::TRANSPARENT, |c| c.with_a(0))
-    })
+fn color_or_clear(color: Option<Color>, other: Option<Color>) -> Color {
+    color.unwrap_or_else(|| other.map(|c| c.with_a(0)).unwrap_or(Color::TRANSPARENT))
 }
 
 impl NodeTransitions {
-    pub(crate) fn update(
-        &mut self,
-        old: &ComputedStyle,
-        new: &ComputedStyle,
-    ) {
+    pub(crate) fn update(&mut self, old: &ComputedStyle, new: &ComputedStyle) {
         if !self.styled {
             self.styled = true;
             return;
@@ -302,10 +257,7 @@ impl NodeTransitions {
         if old_o != new_o {
             let current = self
                 .opacity
-                .and_then(|a| {
-                    a.progress(now)
-                        .map(|t| f32::mul_add((a.to - a.from), t, a.from))
-                })
+                .and_then(|a| a.progress(now).map(|t| a.from + (a.to - a.from) * t))
                 .unwrap_or(old_o);
             self.opacity = new
                 .transition_for(TransitionProperty::Opacity)
@@ -319,18 +271,13 @@ impl NodeTransitions {
         }
 
         let (old_t, new_t) = (
-            old.transform
-                .unwrap_or(Transform::IDENTITY),
-            new.transform
-                .unwrap_or(Transform::IDENTITY),
+            old.transform.unwrap_or(Transform::IDENTITY),
+            new.transform.unwrap_or(Transform::IDENTITY),
         );
         if old_t != new_t {
             let current = self
                 .transform
-                .and_then(|a| {
-                    a.progress(now)
-                        .map(|t| Transform::lerp(a.from, a.to, t))
-                })
+                .and_then(|a| a.progress(now).map(|t| Transform::lerp(a.from, a.to, t)))
                 .unwrap_or(old_t);
             self.transform = new
                 .transition_for(TransitionProperty::Transform)
@@ -368,10 +315,7 @@ impl NodeTransitions {
             }
             let target = color_or_clear(new_c, old_c);
             let current = slot
-                .and_then(|a| {
-                    a.progress(now)
-                        .map(|t| lerp_color(a.from, a.to, t))
-                })
+                .and_then(|a| a.progress(now).map(|t| lerp_color(a.from, a.to, t)))
                 .unwrap_or_else(|| color_or_clear(old_c, new_c));
             *slot = new
                 .transition_for(property)
@@ -385,10 +329,7 @@ impl NodeTransitions {
         }
     }
 
-    pub(crate) fn sample(
-        &mut self,
-        style: &ComputedStyle,
-    ) -> Option<ComputedStyle> {
+    pub(crate) fn sample(&mut self, style: &ComputedStyle) -> Option<ComputedStyle> {
         if self.opacity.is_none()
             && self.background.is_none()
             && self.border.is_none()
@@ -405,7 +346,7 @@ impl NodeTransitions {
             match a.progress(now) {
                 Some(t) => {
                     running = true;
-                    let o = f32::mul_add((a.to - a.from), t, a.from);
+                    let o = a.from + (a.to - a.from) * t;
                     out.opacity = Some(o).filter(|o| *o < 1.0);
                 }
                 None => self.opacity = None,
@@ -415,8 +356,8 @@ impl NodeTransitions {
             match a.progress(now) {
                 Some(t) => {
                     running = true;
-                    out.transform = Some(Transform::lerp(a.from, a.to, t))
-                        .filter(|t| !t.is_identity());
+                    out.transform =
+                        Some(Transform::lerp(a.from, a.to, t)).filter(|t| !t.is_identity());
                 }
                 None => self.transform = None,
             }
@@ -440,7 +381,6 @@ impl NodeTransitions {
         running.then_some(out)
     }
 
-    #[must_use]
     pub fn animates_background(style: &ComputedStyle) -> bool {
         style
             .transition_for(TransitionProperty::BackgroundColor)

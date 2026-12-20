@@ -1,36 +1,17 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::VecDeque,
-    rc::Rc,
-    time::Duration,
-};
+use crate::classes::toast as css;
+use crate::icons;
+use crate::timer;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::rc::Rc;
+use std::time::Duration;
 
+use super::{TextProps, div, icon};
+use crate::control::section;
+use crate::node::Node;
+use crate::signal::{Effect, Signal, signal};
+use crate::widget::{WidgetId, WidgetTree};
 use skia_safe::Color;
-
-use super::{
-    TextProps,
-    div,
-    icon,
-};
-use crate::{
-    classes::toast as css,
-    control::section,
-    icons,
-    node::Node,
-    signal::{
-        Effect,
-        Signal,
-        signal,
-    },
-    timer,
-    widget::{
-        WidgetId,
-        WidgetTree,
-    },
-};
 
 const DURATION: Duration = Duration::from_millis(3000);
 
@@ -42,7 +23,7 @@ pub enum ToastKind {
     Failure,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
     pub id: u64,
     pub message: String,
@@ -65,7 +46,6 @@ impl Default for ToastState {
 }
 
 impl ToastState {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             current: signal(None),
@@ -75,11 +55,7 @@ impl ToastState {
         }
     }
 
-    pub fn show(
-        &self,
-        message: &str,
-        kind: ToastKind,
-    ) {
+    pub fn show(&self, message: &str, kind: ToastKind) {
         let id = self.next_id.get();
         self.next_id.set(id + 1);
         let toast = Toast {
@@ -94,10 +70,7 @@ impl ToastState {
         }
     }
 
-    fn start(
-        &self,
-        toast: Toast,
-    ) {
+    fn start(&self, toast: Toast) {
         self.shown.set(false);
         let id = toast.id;
         self.current.set(Some(toast));
@@ -106,11 +79,7 @@ impl ToastState {
         timer::set_timeout(Duration::from_millis(16), move || shown.set(true));
         let state = self.clone();
         timer::set_timeout(DURATION, move || {
-            if state
-                .current
-                .peek()
-                .is_some_and(|t| t.id == id)
-            {
+            if state.current.peek().is_some_and(|t| t.id == id) {
                 state.finish();
             }
         });
@@ -135,26 +104,23 @@ impl ToastState {
     }
 }
 
-fn build(
-    state: &ToastState,
-    toast: &Toast,
-) -> Node {
+fn build(state: &ToastState, toast: &Toast) -> Node {
     let (kind_class, path, color) = match toast.kind {
         ToastKind::Success => (
             css::TOAST_SUCCESS,
             icons::CHECKMARK_LARGE,
-            Color::from_rgb(0xC2, 0xFC, 0xD1),
+            Color::from_rgb(0xc2, 0xfc, 0xd1),
         ),
         ToastKind::Failure => (
             css::TOAST_FAILURE,
             icons::X_LARGE,
-            Color::from_rgb(0xFF, 0xDE, 0xDE),
+            Color::from_rgb(0xff, 0xde, 0xde),
         ),
     };
 
     let icon_color = match toast.kind {
-        ToastKind::Success => Color::from_rgb(0x24, 0xA6, 0x59),
-        ToastKind::Failure => Color::from_rgb(0xFF, 0xA1, 0x9C),
+        ToastKind::Success => Color::from_rgb(0x24, 0xa6, 0x59),
+        ToastKind::Failure => Color::from_rgb(0xff, 0xa1, 0x9c),
     };
     let text = TextProps::default()
         .content(toast.message.clone())
@@ -171,11 +137,7 @@ fn build(
     div().class(css::TOAST_HOST).child(pill)
 }
 
-pub fn mount(
-    tree: &mut WidgetTree,
-    parent: WidgetId,
-    state: &ToastState,
-) -> Effect {
+pub fn mount(tree: &mut WidgetTree, parent: WidgetId, state: &ToastState) -> Effect {
     let state = state.clone();
     section(tree, parent, move || match state.current.get() {
         Some(toast) => build(&state, &toast),
@@ -185,39 +147,25 @@ pub fn mount(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        env,
-        fs,
-        path::Path,
-        thread,
-        time::Instant,
-    };
-
+    use crate::app;
+    use crate::font_system::TextFonts;
+    use crate::layout;
+    use crate::paint;
+    use crate::signal as crate_signal;
+    use crate::style::cascade;
+    use crate::style::parser;
     use skia_safe::surfaces;
-    use taffy::{
-        AvailableSpace,
-        Size,
-    };
-
+    use std::env;
+    use std::fs;
+    use std::path::Path;
+    use std::thread;
+    use std::time::Instant;
     use super::*;
-    use crate::{
-        app,
-        font_system::TextFonts,
-        layout,
-        paint,
-        signal as crate_signal,
-        style::{
-            ComputedStyle,
-            cascade,
-            parser,
-        },
-        widget::primitives::BoxWidget,
-    };
+    use crate::style::ComputedStyle;
+    use crate::widget::primitives::BoxWidget;
+    use taffy::{AvailableSpace, Size};
 
-    fn settle(
-        tree: &mut WidgetTree,
-        millis: u64,
-    ) {
+    fn settle(tree: &mut WidgetTree, millis: u64) {
         let end = Instant::now() + Duration::from_millis(millis);
         while Instant::now() < end {
             thread::sleep(Duration::from_millis(20));
@@ -231,12 +179,9 @@ mod tests {
         TextFonts::install_new(1024 * 1024);
         app::set_window_size(1400.0, 900.0);
         let state = ToastState::new();
-        let mut tree =
-            WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
+        let mut tree = WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
         let root = tree.root;
-        tree.nodes[root]
-            .classes
-            .push("root".to_string());
+        tree.nodes[root].classes.push("root".to_string());
         let _effect = mount(&mut tree, root, &state);
         let theme = parser::parse_stylesheet(&format!(
             "{}
@@ -252,8 +197,7 @@ mod tests {
             cascade::apply_stylesheet(tree, &theme);
             layout::compute_layout(tree, size);
             if let Ok(dir) = env::var("TOAST_PREVIEW_DIR") {
-                let mut surface =
-                    surfaces::raster_n32_premul((1400, 300)).unwrap();
+                let mut surface = surfaces::raster_n32_premul((1400, 300)).unwrap();
                 paint::paint(tree, surface.canvas());
                 let png = surface
                     .image_snapshot()

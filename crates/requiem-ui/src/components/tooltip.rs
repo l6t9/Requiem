@@ -1,48 +1,22 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    rc::Rc,
-    time::Duration,
-};
+use crate::classes::tooltip as classes_tooltip;
+use crate::classes::tooltip as cls;
+use crate::clipboard;
+use crate::font_system;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
 
-use skia_safe::{
-    Color,
-    font_style::Weight,
-};
+use skia_safe::Color;
+use skia_safe::font_style::Weight;
 
-use super::{
-    container::div,
-    text::{
-        TextProps,
-        text,
-    },
-};
-use crate::{
-    classes::{
-        tooltip as classes_tooltip,
-        tooltip as cls,
-    },
-    clipboard,
-    font_system,
-    font_system::TextFonts,
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-    timer::{
-        TimeoutHandle,
-        clear_timeout,
-        set_timeout,
-    },
-    widget::primitives::{
-        PointerEdge,
-        TooltipAnchorWidget,
-        TooltipPointerWidget,
-        TopLayerWidget,
-    },
+use super::container::div;
+use super::text::{TextProps, text};
+use crate::font_system::TextFonts;
+use crate::node::Node;
+use crate::signal::{Signal, signal};
+use crate::timer::{TimeoutHandle, clear_timeout, set_timeout};
+use crate::widget::primitives::{
+    PointerEdge, TooltipAnchorWidget, TooltipPointerWidget, TopLayerWidget,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,11 +37,11 @@ pub enum TooltipColor {
 }
 
 impl TooltipColor {
-    const fn class(self) -> &'static str {
+    fn class(self) -> &'static str {
         match self {
-            Self::Primary => classes_tooltip::PRIMARY,
-            Self::Green => classes_tooltip::GREEN,
-            Self::Brand => classes_tooltip::BRAND,
+            TooltipColor::Primary => classes_tooltip::PRIMARY,
+            TooltipColor::Green => classes_tooltip::GREEN,
+            TooltipColor::Brand => classes_tooltip::BRAND,
         }
     }
 }
@@ -121,7 +95,6 @@ impl Default for TooltipState {
 }
 
 impl TooltipState {
-    #[must_use]
     pub fn new() -> Self {
         Self(Rc::new(Inner {
             hovered: Cell::new(false),
@@ -144,10 +117,7 @@ impl TooltipState {
     fn refresh(&self) {
         let s = &self.0;
         let shown = s.forced.get()
-            || (s.hovered.get()
-                && !s.dismissed.get()
-                && s.delay_elapsed.get()
-                && !s.copied.get());
+            || (s.hovered.get() && !s.dismissed.get() && s.delay_elapsed.get() && !s.copied.get());
         if s.visible.peek() != shown {
             s.visible.set(shown);
         }
@@ -171,10 +141,7 @@ impl TooltipState {
         }
     }
 
-    pub(crate) fn set_hovered(
-        &self,
-        hovered: bool,
-    ) {
+    pub(crate) fn set_hovered(&self, hovered: bool) {
         let s = &self.0;
         s.hovered.set(hovered);
         if let Some(handle) = s.show_timer.take() {
@@ -188,11 +155,10 @@ impl TooltipState {
                 Some(delay) if !delay.is_zero() => {
                     s.delay_elapsed.set(false);
                     let this = self.clone();
-                    s.show_timer
-                        .set(Some(set_timeout(delay, move || {
-                            this.0.delay_elapsed.set(true);
-                            this.refresh();
-                        })));
+                    s.show_timer.set(Some(set_timeout(delay, move || {
+                        this.0.delay_elapsed.set(true);
+                        this.refresh();
+                    })));
                 }
                 _ => s.delay_elapsed.set(true),
             }
@@ -214,36 +180,23 @@ impl TooltipState {
         }
     }
 
-    pub fn force_open(
-        &self,
-        open: bool,
-    ) {
+    pub fn force_open(&self, open: bool) {
         self.0.forced.set(open);
         self.refresh();
     }
 
-    pub fn set_label(
-        &self,
-        label: impl Into<String>,
-    ) {
+    pub fn set_label(&self, label: impl Into<String>) {
         *self.0.label.borrow_mut() = label.into();
         self.refresh();
     }
 
-    fn schedule(
-        &self,
-        delay: Duration,
-        f: impl FnOnce(&Self) + 'static,
-    ) {
+    fn schedule(&self, delay: Duration, f: impl FnOnce(&TooltipState) + 'static) {
         let this = self.clone();
         let handle = set_timeout(delay, move || f(&this));
         self.0.timers.borrow_mut().push(handle);
     }
 
-    pub fn copy(
-        &self,
-        value: impl Into<String>,
-    ) {
+    pub fn copy(&self, value: impl Into<String>) {
         clipboard::set_text(value.into());
         let s = &self.0;
         for handle in s.timers.borrow_mut().drain(..) {
@@ -327,16 +280,12 @@ crate::builder_fields!(TooltipProps {
 });
 
 impl TooltipProps {
-    #[must_use]
-    pub fn build(
-        self,
-        anchor: Node,
-    ) -> Node {
+    pub fn build(self, anchor: Node) -> Node {
         tooltip(anchor, self)
     }
 }
 
-pub(crate) fn bubble(
+pub fn bubble(
     state: &TooltipState,
     position: TooltipPosition,
     color: TooltipColor,
@@ -345,30 +294,18 @@ pub(crate) fn bubble(
     fonts: TextFonts,
 ) -> Node {
     let (bubble_class, pointer_class, edge) = match position {
-        TooltipPosition::Top => {
-            (cls::BUBBLE_TOP, cls::POINTER_TOP, PointerEdge::Bottom)
-        }
-        TooltipPosition::Bottom => {
-            (cls::BUBBLE_BOTTOM, cls::POINTER_BOTTOM, PointerEdge::Top)
-        }
-        TooltipPosition::Left => {
-            (cls::BUBBLE_LEFT, cls::POINTER_LEFT, PointerEdge::Right)
-        }
-        TooltipPosition::Right => {
-            (cls::BUBBLE_RIGHT, cls::POINTER_RIGHT, PointerEdge::Left)
-        }
+        TooltipPosition::Top => (cls::BUBBLE_TOP, cls::POINTER_TOP, PointerEdge::Bottom),
+        TooltipPosition::Bottom => (cls::BUBBLE_BOTTOM, cls::POINTER_BOTTOM, PointerEdge::Top),
+        TooltipPosition::Left => (cls::BUBBLE_LEFT, cls::POINTER_LEFT, PointerEdge::Right),
+        TooltipPosition::Right => (cls::BUBBLE_RIGHT, cls::POINTER_RIGHT, PointerEdge::Left),
     };
     let label = text(TextProps {
         content: state.0.text.peek(),
-        size: if large { 16.0 } else { 14.0 },
-        line_height: Some(if large { 20.0 } else { 16.0 }),
-        weight: if large {
-            Weight::SEMI_BOLD
-        } else {
-            Weight::MEDIUM
-        }
-        .into(),
-        color: Color::from_rgb(0xEF, 0xEF, 0xF1),
+        // Discord's mobile design tooltip is body-xs/semibold on a brand fill.
+        size: if large { 14.0 } else { 12.0 },
+        line_height: Some(if large { 18.0 } else { 16.0 }),
+        weight: Weight::SEMI_BOLD.into(),
+        color: crate::colors::token("control-primary-text-default", Color::WHITE),
         fonts: Some(fonts),
         center: true,
         line_clamp: max_lines,
@@ -387,21 +324,11 @@ pub(crate) fn bubble(
         .child(div().class(cls::CONTENT).child(label))
 }
 
-pub fn tooltip(
-    anchor: Node,
-    props: TooltipProps,
-) -> Node {
+pub fn tooltip(anchor: Node, props: TooltipProps) -> Node {
     let fonts = font_system::resolve(props.fonts);
     let state = props.state.unwrap_or_default();
-    state
-        .0
-        .hide_on_click
-        .set(props.hide_on_click);
-    state.0.delay.set(
-        props
-            .delay_ms
-            .map(Duration::from_millis),
-    );
+    state.0.hide_on_click.set(props.hide_on_click);
+    state.0.delay.set(props.delay_ms.map(Duration::from_millis));
     state.set_label(props.text);
 
     let layer_class = match props.position {

@@ -1,29 +1,12 @@
-use std::{
-    cell::Cell,
-    rc::Rc,
-};
+use crate::app;
+use std::cell::Cell;
+use std::rc::Rc;
 
-use skia_safe::{
-    Canvas,
-    Color4f,
-    Paint,
-    RRect,
-    Rect,
-};
+use skia_safe::{Canvas, Color4f, Paint, RRect, Rect};
 
-use crate::{
-    app,
-    event::{
-        EventResult,
-        UiEvent,
-    },
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        ScrollChild,
-        Widget,
-    },
-};
+use crate::event::{EventResult, UiEvent};
+use crate::style::ComputedStyle;
+use crate::widget::{AbsoluteRect, ScrollChild, Widget};
 
 const TRACK_HEIGHT: f32 = 8.0;
 const THUMB_INSET: f32 = 2.0;
@@ -41,16 +24,11 @@ pub struct HScrollWidget {
 }
 
 impl HScrollWidget {
-    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    #[must_use]
-    pub fn with_shared_offset(
-        mut self,
-        offset: Rc<Cell<f32>>,
-    ) -> Self {
+    pub fn with_shared_offset(mut self, offset: Rc<Cell<f32>>) -> Self {
         self.offset_x = offset.get();
         self.shared_offset = Some(offset);
         self
@@ -58,35 +36,24 @@ impl HScrollWidget {
 }
 
 impl Widget for HScrollWidget {
-    fn paint(
-        &self,
-        _canvas: &Canvas,
-        _rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
-    }
+    fn paint(&self, _canvas: &Canvas, _rect: AbsoluteRect, _style: &ComputedStyle) {}
 
-    fn paint_overlay(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-    ) {
+    fn paint_overlay(&self, canvas: &Canvas, rect: AbsoluteRect) {
         if self.max_offset_x <= 0.0 || self.content_width <= 0.0 {
             return;
         }
-        let thumb_width = (self.viewport_width * self.viewport_width
-            / self.content_width)
+        let thumb_width = (self.viewport_width * self.viewport_width / self.content_width)
             .max(THUMB_MIN_WIDTH)
             .min(self.viewport_width);
         let travel = self.viewport_width - thumb_width;
-        let thumb_x = travel.mul_add(self.offset_x / self.max_offset_x, rect.x);
+        let thumb_x = rect.x + travel * (self.offset_x / self.max_offset_x);
         let thumb_y = rect.y + rect.height - TRACK_HEIGHT + THUMB_INSET;
 
         let mut paint = Paint::new(
             Color4f::new(
-                0x5F as f32 / 255.0,
+                0x5f as f32 / 255.0,
                 0x60 as f32 / 255.0,
-                0x6A as f32 / 255.0,
+                0x6a as f32 / 255.0,
                 1.0,
             ),
             None,
@@ -96,7 +63,7 @@ impl Widget for HScrollWidget {
             thumb_x,
             thumb_y,
             thumb_width,
-            THUMB_INSET.mul_add(-2.0, TRACK_HEIGHT),
+            TRACK_HEIGHT - THUMB_INSET * 2.0,
         );
         canvas.draw_rrect(
             RRect::new_rect_xy(bounds, THUMB_RADIUS, THUMB_RADIUS),
@@ -104,11 +71,7 @@ impl Widget for HScrollWidget {
         );
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         let UiEvent::Scroll {
             delta_x, delta_y, ..
         } = event
@@ -145,9 +108,7 @@ impl Widget for HScrollWidget {
         self.viewport_width = viewport.0;
         self.content_width = content.0;
         self.max_offset_x = (content.0 - viewport.0).max(0.0);
-        self.offset_x = self
-            .offset_x
-            .clamp(0.0, self.max_offset_x);
+        self.offset_x = self.offset_x.clamp(0.0, self.max_offset_x);
         if let Some(shared) = &self.shared_offset {
             shared.set(self.offset_x);
         }

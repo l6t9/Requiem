@@ -1,39 +1,25 @@
+use crate::classes::switch as classes_switch;
+use crate::colors::{TEXT_CRITICAL, TEXT_SECONDARY, TEXT_STRONG};
+use crate::font_system;
+use skia_safe::font_style::Weight;
+use std::cell::Cell;
 use std::rc::Rc;
 
-use skia_safe::font_style::Weight;
+use crate::font_system::TextFonts;
 
-use super::{
-    container::div,
-    text::{
-        TextProps,
-        text,
-    },
-};
-use crate::{
-    classes::switch as classes_switch,
-    colors::{
-        TEXT_CRITICAL,
-        TEXT_SECONDARY,
-        TEXT_STRONG,
-    },
-    font_system,
-    font_system::TextFonts,
-    node::Node,
-    widget::{
-        anim::ToggleState,
-        primitives::{
-            ButtonWidget,
-            SwitchWidget,
-        },
-    },
-};
+use crate::node::Node;
+use crate::widget::anim::ToggleState;
+use crate::widget::primitives::{ButtonWidget, SwitchWidget};
+
+use super::container::div;
+use super::text::{TextProps, text};
 
 /// New on state.
 pub struct SwitchOnChange(pub Rc<dyn Fn(bool)>);
 
 impl<F: Fn(bool) + 'static> From<F> for SwitchOnChange {
     fn from(f: F) -> Self {
-        Self(Rc::new(f))
+        SwitchOnChange(Rc::new(f))
     }
 }
 
@@ -74,10 +60,7 @@ crate::builder_fields!(SwitchProps {
 });
 
 impl SwitchProps {
-    pub fn new(
-        state: ToggleState,
-        on_change: impl Into<SwitchOnChange>,
-    ) -> Self {
+    pub fn new(state: ToggleState, on_change: impl Into<SwitchOnChange>) -> Self {
         Self {
             state,
             label: None,
@@ -92,23 +75,38 @@ impl SwitchProps {
         }
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         switch(self)
     }
 }
 
-#[must_use]
 pub fn switch(props: SwitchProps) -> Node {
     let on = props.state.on;
     let on_change = props.on_change.0;
-    let btn = ButtonWidget::new().with_on_click(move || on_change(!on));
+    let press = Rc::new(Cell::new(ToggleState::new(false)));
+    let hovered = Rc::new(Cell::new(false));
+    let btn = ButtonWidget::new()
+        .with_on_click(move || on_change(!on))
+        .with_on_press_change({
+            let press = press.clone();
+            move |on| {
+                let state = press.get().set(on);
+                press.set(state);
+            }
+        })
+        .with_on_hover_change({
+            let hovered = hovered.clone();
+            move |on| hovered.set(on)
+        });
 
-    let mut widget = SwitchWidget::new(props.state);
-    if props.icon {
+    let mut widget = SwitchWidget::new(props.state).with_interaction(press, hovered);
+    if props.icon || SwitchWidget::show_indicators() {
         widget = widget.with_icons();
     }
     let mut track = Node::new("div", widget).class(classes_switch::TRACK);
+    if SwitchWidget::m3e_style() {
+        track = track.style("width: 52px; height: 32px;");
+    }
     if props.disabled {
         track = track.class(classes_switch::DISABLED);
     }
@@ -155,7 +153,7 @@ pub fn switch(props: SwitchProps) -> Node {
             content: description,
             size: 14.0,
             color: TEXT_SECONDARY,
-            fonts: Some(fonts),
+            fonts: Some(fonts.clone()),
             ..Default::default()
         }));
     }

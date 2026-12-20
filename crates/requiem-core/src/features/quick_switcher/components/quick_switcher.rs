@@ -1,83 +1,41 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    f32::consts,
-    fs,
-    path,
-    rc::Rc,
-    time::Instant,
-};
+use crate::instances::InstanceStore;
+use crate::models;
+use crate::ui::classes::quick_switcher;
+use crate::ui::classes::quick_switcher as cls;
+use crate::ui;
+use crate::utils::guild;
+use crate::utils::link;
+use requiem_ui::components::ScrollViewProps;
+use requiem_ui::components::TextVariant;
+use requiem_ui::components::status_indicator;
+use requiem_ui::components::{ButtonVariant, ModalSize};
+use requiem_ui::icons::{Icon, TEXT};
+use requiem_ui::paint as requiem_ui_paint;
+use requiem_ui::style;
+use requiem_ui::widget;
+use std::cell::Cell;
+use std::cell::RefCell;
+use std::f32::consts;
+use std::fs;
+use std::path;
+use std::rc::Rc;
+use std::time::Instant;
 
-use requiem_ui::{
-    components::{
-        ButtonProps,
-        ButtonVariant,
-        ModalProps,
-        ModalSize,
-        ScrollViewProps,
-        TextInputProps,
-        TextProps,
-        TextVariant,
-        div,
-        icon,
-        status_indicator,
-    },
-    control::section,
-    event::NamedKey,
-    icons::{
-        Icon,
-        TEXT,
-    },
-    node::Node,
-    paint as requiem_ui_paint,
-    signal::{
-        Effect,
-        Signal,
-        signal,
-    },
-    style,
-    widget,
-    widget::{
-        WidgetId,
-        WidgetTree,
-        primitives::PresenceStatus,
-    },
-};
-use skia_safe::{
-    Color,
-    font_style::Weight,
-};
+use requiem_ui::components::{ButtonProps, ModalProps, TextInputProps, TextProps, div, icon};
+use requiem_ui::control::section;
+use requiem_ui::event::NamedKey;
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Effect, Signal, signal};
+use requiem_ui::widget::primitives::PresenceStatus;
+use requiem_ui::widget::{WidgetId, WidgetTree};
+use skia_safe::Color;
+use skia_safe::font_style::Weight;
 
-use crate::{
-    instances::InstanceStore,
-    models,
-    models::{
-        Id,
-        Permissions,
-        id::marker::ChannelMarker,
-    },
-    ui,
-    ui::{
-        TEXT_DEFAULT,
-        TEXT_SECONDARY,
-        TEXT_SUBTLE,
-        classes::{
-            quick_switcher,
-            quick_switcher as cls,
-        },
-        dialog::Dialog,
-        home::{
-            HomeEnv,
-            dm_title,
-        },
-    },
-    utils::{
-        guild,
-        link,
-    },
-};
+use crate::models::id::marker::ChannelMarker;
+use crate::models::{Id, Permissions};
+use crate::ui::dialog::Dialog;
+use crate::ui::home::{HomeEnv, dm_title};
+use crate::ui::{TEXT_DEFAULT, TEXT_SECONDARY, TEXT_SUBTLE};
 
 const MAX_RESULTS: usize = 8;
 
@@ -91,11 +49,10 @@ thread_local! {
 
 /// The scroll offset that keeps row `selected` in view. The list is rebuilt on
 /// every selection change, so it restarts from where the user left it.
-fn offset_for(
-    selected: usize,
-    has_header: bool,
-) -> f32 {
-    let top = (selected as f32).mul_add(ROW_HEIGHT, LIST_PADDING_TOP + if has_header { ROW_HEIGHT } else { 0.0 });
+fn offset_for(selected: usize, has_header: bool) -> f32 {
+    let top = LIST_PADDING_TOP
+        + if has_header { ROW_HEIGHT } else { 0.0 }
+        + selected as f32 * ROW_HEIGHT;
     let offset = SCROLL_OFFSET.with(Cell::get);
     let offset = if selected == 0 {
         0.0
@@ -110,8 +67,7 @@ fn offset_for(
     offset
 }
 
-const LEARN_MORE_URL: &str =
-    "https://support.discord.com/hc/en-us/articles/115000070311";
+const LEARN_MORE_URL: &str = "https://support.discord.com/hc/en-us/articles/115000070311";
 
 thread_local! {
     static DIALOG: Dialog = Dialog::new();
@@ -163,10 +119,9 @@ impl TutorialArrow {
     }
 
     fn target() -> f32 {
-        if HAS_QUERY.with(Signal::peek) {
-            let index = INDEX.with(Signal::peek) as f32;
-            (ROW_HEIGHT.mul_add(index, FIRST_ROW_TOP) + ARROW_HALF - ARROW_TOP)
-                .clamp(0.0, MAX_TRAVEL)
+        if HAS_QUERY.with(|h| h.peek()) {
+            let index = INDEX.with(|i| i.peek()) as f32;
+            (FIRST_ROW_TOP + ROW_HEIGHT * index + ARROW_HALF - ARROW_TOP).clamp(0.0, MAX_TRAVEL)
         } else {
             0.0
         }
@@ -181,8 +136,8 @@ impl TutorialArrow {
         let target = Self::target();
         while remaining > 0.0 {
             let dt = remaining.min(0.004);
-            vel = f32::mul_add(SPRING_FRICTION.mul_add(-vel, -SPRING_TENSION * (pos - target)), dt, vel);
-            pos = f32::mul_add(vel, dt, pos);
+            vel += (-SPRING_TENSION * (pos - target) - SPRING_FRICTION * vel) * dt;
+            pos += vel * dt;
             remaining -= dt;
         }
         self.spring.set((pos, vel, Some(now)));
@@ -203,7 +158,7 @@ impl widget::Widget for TutorialArrow {
         let (asset, w, h) = ARROW_ASSETS[self.kind];
         let travel = if self.kind == 0 { self.step() } else { 0.0 };
         let phase = (self.started.elapsed().as_secs_f32() / 0.82).fract();
-        let nudge = 3.0 * 0.5f32.mul_add(-(phase * consts::TAU).cos(), 0.5);
+        let nudge = 3.0 * (0.5 - 0.5 * (phase * consts::TAU).cos());
         let mut slot = self.image.borrow_mut();
         let Some(image) = slot
             .get_or_insert_with(|| ui::asset_svg(asset, w, h))
@@ -211,12 +166,8 @@ impl widget::Widget for TutorialArrow {
         else {
             return;
         };
-        let dst = skia_safe::Rect::from_xywh(
-            rect.x + nudge,
-            rect.y + travel,
-            rect.width,
-            rect.height,
-        );
+        let dst =
+            skia_safe::Rect::from_xywh(rect.x + nudge, rect.y + travel, rect.width, rect.height);
         let sampling = skia_safe::SamplingOptions::new(
             skia_safe::FilterMode::Linear,
             skia_safe::MipmapMode::Linear,
@@ -260,9 +211,7 @@ fn tutorial() -> Node {
     };
     let messages = div().class(cls::MESSAGES).children([
         message(
-            &requiem_i18n::t!(
-                "quick-switcher-search-for-servers-channels-or-dms"
-            ),
+            &requiem_i18n::t!("quick-switcher-search-for-servers-channels-or-dms"),
             cls::SEARCH_MESSAGE,
         ),
         message(
@@ -287,12 +236,7 @@ impl widget::Widget for NoResultsArt {
     ) {
         NO_RESULTS_IMAGE.with(|image| {
             let Some(image) = image else { return };
-            let dst = skia_safe::Rect::from_xywh(
-                rect.x,
-                rect.y,
-                rect.width,
-                rect.height,
-            );
+            let dst = skia_safe::Rect::from_xywh(rect.x, rect.y, rect.width, rect.height);
             let sampling = skia_safe::SamplingOptions::new(
                 skia_safe::FilterMode::Linear,
                 skia_safe::MipmapMode::Linear,
@@ -311,10 +255,8 @@ impl widget::Widget for NoResultsArt {
 const USED_KEY: &str = "quick_switcher_used";
 
 fn legacy_flag() -> Option<path::PathBuf> {
-    InstanceStore::default_path().and_then(|p| {
-        p.parent()
-            .map(|dir| dir.join("quick_switcher_used"))
-    })
+    InstanceStore::default_path()
+        .and_then(|p| p.parent().map(|dir| dir.join("quick_switcher_used")))
 }
 
 thread_local! {
@@ -328,8 +270,7 @@ fn used_before() -> bool {
             let db = requiem_db::Db::shared();
             db.import_once("quick_switcher_used", |db| {
                 if let Some(path) = legacy_flag().filter(|p| p.exists()) {
-                    db.set_meta(USED_KEY, "1")
-                        .map_err(|e| e.to_string())?;
+                    db.set_meta(USED_KEY, "1").map_err(|e| e.to_string())?;
                     let _ = fs::remove_file(path);
                 }
                 Ok(())
@@ -382,10 +323,7 @@ struct Entry {
     lead: Lead,
 }
 
-fn entries(
-    env: &HomeEnv,
-    query: &str,
-) -> Vec<Entry> {
+fn entries(env: &HomeEnv, query: &str) -> Vec<Entry> {
     let (people, channels, servers, needle) = match query.chars().next() {
         Some('@') => (true, false, false, &query[1..]),
         Some('#') => (false, true, false, &query[1..]),
@@ -393,21 +331,14 @@ fn entries(
         _ => (true, true, !query.trim().is_empty(), query),
     };
     let needle = needle.trim().to_lowercase();
-    let matches =
-        |name: &str| needle.is_empty() || name.to_lowercase().contains(&needle);
+    let matches = |name: &str| needle.is_empty() || name.to_lowercase().contains(&needle);
 
     let mut out = Vec::new();
-    let guilds = env
-        .state
-        .guilds
-        .list
-        .with_untracked(Clone::clone);
+    let guilds = env.state.guilds.list.with_untracked(|g| g.clone());
     if servers {
         for guild in &guilds {
-            if matches(&guild.name)
-                && let Some(channel) =
-                    ui::default_channel(&env.state, Some(guild.id))
-                {
+            if matches(&guild.name) {
+                if let Some(channel) = ui::default_channel(&env.state, Some(guild.id)) {
                     out.push(Entry {
                         id: channel.id,
                         name: guild.name.clone(),
@@ -418,15 +349,11 @@ fn entries(
                         },
                     });
                 }
+            }
         }
     }
     if people {
-        for dm in env
-            .state
-            .dms
-            .list
-            .with_untracked(Clone::clone)
-        {
+        for dm in env.state.dms.list.with_untracked(|l| l.clone()) {
             let name = dm_title(&env.state, &dm);
             let user = dm
                 .recipients
@@ -435,7 +362,8 @@ fn entries(
             let username = user
                 .as_ref()
                 .filter(|_| !dm.is_group())
-                .map_or_default(|u| u.username.clone());
+                .map(|u| u.username.clone())
+                .unwrap_or_default();
             if matches(&name) || (!username.is_empty() && matches(&username)) {
                 let lead = match user.filter(|_| !dm.is_group()) {
                     Some(user) => {
@@ -443,9 +371,7 @@ fn entries(
                             .state
                             .user_presence
                             .by_user
-                            .with_untracked(|all| {
-                                all.get(&user.id).map(|p| p.status)
-                            })
+                            .with_untracked(|all| all.get(&user.id).map(|p| p.status))
                             .unwrap_or_default();
                         Lead::User(user, status)
                     }
@@ -462,54 +388,38 @@ fn entries(
         }
     }
     if channels {
-        env.state
-            .channels
-            .by_guild
-            .with_untracked(|by_guild| {
-                for guild in &guilds {
-                    let mut list: Vec<_> = by_guild
-                        .get(&guild.id)
-                        .into_iter()
-                        .flatten()
-                        .filter(|c| {
-                            c.kind == 0
-                                && env
-                                    .state
-                                    .can(c, Permissions::VIEW_CHANNEL)
-                        })
-                        .collect();
-                    list.sort_by_key(|c| c.position.unwrap_or(0));
-                    for channel in list {
-                        let name = channel.name.clone().unwrap_or_default();
-                        if matches(&name) {
-                            out.push(Entry {
-                                id: channel.id,
-                                name,
-                                category: requiem_i18n::t!(
-                                    "quick-switcher-text-channels"
-                                ),
-                                detail: guild.name.clone(),
-                                lead: Lead::Channel(ui::channel_icon(
-                                    &env.state, channel,
-                                )),
-                            });
-                        }
+        env.state.channels.by_guild.with_untracked(|by_guild| {
+            for guild in &guilds {
+                let mut list: Vec<_> = by_guild
+                    .get(&guild.id)
+                    .into_iter()
+                    .flatten()
+                    .filter(|c| c.kind == 0 && env.state.can(c, Permissions::VIEW_CHANNEL))
+                    .collect();
+                list.sort_by_key(|c| c.position.unwrap_or(0));
+                for channel in list {
+                    let name = channel.name.clone().unwrap_or_default();
+                    if matches(&name) {
+                        out.push(Entry {
+                            id: channel.id,
+                            name,
+                            category: requiem_i18n::t!("quick-switcher-text-channels"),
+                            detail: guild.name.clone(),
+                            lead: Lead::Channel(ui::channel_icon(&env.state, channel)),
+                        });
                     }
                 }
-            });
+            }
+        });
     }
     out.truncate(MAX_RESULTS);
     out
 }
 
-fn learn_more_link(
-    label: &str,
-    size: f32,
-    weight: Weight,
-) -> Node {
+fn learn_more_link(label: &str, size: f32, weight: Weight) -> Node {
     let text = TextProps::new(label.to_string(), size)
         .weight(weight)
-        .color(Color::from_rgb(0x4D, 0x96, 0xEE))
+        .color(Color::from_rgb(0x4d, 0x96, 0xee))
         .build()
         .class(cls::LINK_TEXT);
     ButtonProps::default()
@@ -520,10 +430,7 @@ fn learn_more_link(
         .child(text)
 }
 
-fn go(
-    env: &HomeEnv,
-    id: Id<ChannelMarker>,
-) {
+fn go(env: &HomeEnv, id: Id<ChannelMarker>) {
     mark_used();
     close();
     (env.on_select_channel)(id);
@@ -542,12 +449,8 @@ fn dialog(env: &HomeEnv) -> Node {
         .font_size(22.0_f32)
         .insets((12.0_f32, 12.0_f32))
         .on_change(move |text: &str| {
-            HAS_QUERY.with(|h| {
-                h.set(
-                    !text.trim().is_empty()
-                        && !entries(&change_env, text).is_empty(),
-                );
-            });
+            HAS_QUERY
+                .with(|h| h.set(!text.trim().is_empty() && !entries(&change_env, text).is_empty()));
             QUERY.with(|q| q.set(text.to_string()));
             INDEX.with(|i| i.set(0));
         })
@@ -571,11 +474,8 @@ fn dialog(env: &HomeEnv) -> Node {
                 true
             }
             NamedKey::Enter => {
-                if let Some(id) = LISTED.with(|l| {
-                    l.borrow()
-                        .get(INDEX.with(Signal::peek))
-                        .copied()
-                }) {
+                if let Some(id) = LISTED.with(|l| l.borrow().get(INDEX.with(|i| i.peek())).copied())
+                {
                     go(&key_env, id);
                 }
                 true
@@ -601,7 +501,7 @@ fn dialog(env: &HomeEnv) -> Node {
             tip(
                 &requiem_i18n::t!("quick-switcher-protip"),
                 Weight::BOLD,
-                Color::from_rgb(0x5E, 0xB4, 0x79),
+                Color::from_rgb(0x5e, 0xb4, 0x79),
             )
             .class(quick_switcher::PROTIP_LABEL),
         );
@@ -660,16 +560,13 @@ fn results_list(env: &HomeEnv) -> Node {
     let has_header = query.trim().is_empty() && !found.is_empty();
     let mut list = ScrollViewProps::default()
         .initial_offset_y(offset_for(selected, has_header))
-        .on_scroll(|offset: f32, _max: f32| {
-            SCROLL_OFFSET.with(|o| o.set(offset));
-        })
+        .on_scroll(|offset: f32, _max: f32| SCROLL_OFFSET.with(|o| o.set(offset)))
         .build()
         .class(cls::RESULTS);
     if has_header {
         list = list.child(
             TextProps::styled(
-                requiem_i18n::t!("quick-switcher-previous-channels")
-                    ,
+                requiem_i18n::t!("quick-switcher-previous-channels").to_string(),
                 TextVariant::TEXT_XS_SEMIBOLD,
             )
             .color(TEXT_SECONDARY)
@@ -684,9 +581,7 @@ fn results_list(env: &HomeEnv) -> Node {
         }
         let (go_env, id) = (env.clone(), entry.id);
         let lead: Node = match &entry.lead {
-            Lead::Channel(glyph) => {
-                icon(*glyph, TEXT_SUBTLE).class(cls::RESULT_ICON)
-            }
+            Lead::Channel(glyph) => icon(*glyph, TEXT_SUBTLE).class(cls::RESULT_ICON),
             Lead::Guild { name } => div().class(cls::GUILD_ICON).child(
                 TextProps::styled(
                     guild::acronym(name),
@@ -696,12 +591,10 @@ fn results_list(env: &HomeEnv) -> Node {
                 .build(),
             ),
             Lead::User(user, status) => {
-                let mut props =
-                    ui::user_avatar_props(user.id, &user.discriminator, fonts);
+                let mut props = ui::user_avatar_props(user.id, &user.discriminator, fonts);
                 if let Some(image) = user.avatar.as_deref().and_then(|hash| {
-                    env.images.get_or_decode_image(
-                        &env.backend.avatar_url(user.id, hash),
-                    )
+                    env.images
+                        .get_or_decode_image(&env.backend.avatar_url(user.id, hash))
                 }) {
                     props = props.image(image);
                 }
@@ -729,37 +622,28 @@ fn results_list(env: &HomeEnv) -> Node {
         );
         if matches!(entry.lead, Lead::User(..)) && !entry.detail.is_empty() {
             row = row.child(
-                TextProps::styled(
-                    entry.detail.clone(),
-                    TextVariant::TEXT_MD_NORMAL,
-                )
-                .color(TEXT_SECONDARY)
-                .line_clamp(1_u32)
-                .build()
-                .class(cls::USERNAME),
+                TextProps::styled(entry.detail.clone(), TextVariant::TEXT_MD_NORMAL)
+                    .color(TEXT_SECONDARY)
+                    .line_clamp(1_u32)
+                    .build()
+                    .class(cls::USERNAME),
             );
         }
         if !entry.category.is_empty() {
             row = row.child(
-                TextProps::styled(
-                    entry.category.clone(),
-                    TextVariant::TEXT_XXS_SEMIBOLD,
-                )
-                .color(Color::from_rgb(0x96, 0x97, 0x9E))
-                .build()
-                .class(cls::CATEGORY),
+                TextProps::styled(entry.category.clone(), TextVariant::TEXT_XXS_SEMIBOLD)
+                    .color(Color::from_rgb(0x96, 0x97, 0x9e))
+                    .build()
+                    .class(cls::CATEGORY),
             );
         }
         row = row.child(div().class(cls::SPACER));
         if !entry.detail.is_empty() && !matches!(entry.lead, Lead::User(..)) {
             row = row.child(
-                TextProps::styled(
-                    entry.detail.clone(),
-                    TextVariant::TEXT_SM_MEDIUM,
-                )
-                .color(TEXT_SECONDARY)
-                .line_clamp(1_u32)
-                .build(),
+                TextProps::styled(entry.detail.clone(), TextVariant::TEXT_SM_MEDIUM)
+                    .color(TEXT_SECONDARY)
+                    .line_clamp(1_u32)
+                    .build(),
             );
         }
         list = list.child(row);
@@ -774,8 +658,7 @@ fn results_list(env: &HomeEnv) -> Node {
             div().class(cls::EMPTY_STATE).children([
                 Node::new("div", NoResultsArt).class(cls::EMPTY_ART),
                 TextProps::styled(
-                    requiem_i18n::t!("quick-switcher-can-t-seem-to-find-what")
-                        ,
+                    requiem_i18n::t!("quick-switcher-can-t-seem-to-find-what").to_string(),
                     TextVariant::TEXT_MD_MEDIUM,
                 )
                 .color(TEXT_SUBTLE)
@@ -789,11 +672,7 @@ fn results_list(env: &HomeEnv) -> Node {
     list
 }
 
-pub fn mount(
-    tree: &mut WidgetTree,
-    parent: WidgetId,
-    env: Rc<dyn Fn() -> HomeEnv>,
-) -> Effect {
+pub fn mount(tree: &mut WidgetTree, parent: WidgetId, env: Rc<dyn Fn() -> HomeEnv>) -> Effect {
     section(tree, parent, move || {
         if DIALOG.with(Dialog::is_mounted) {
             dialog(&env())

@@ -1,28 +1,13 @@
-use std::{
-    fs,
-    path::Path,
-};
+use std::path::Path;
 
 use anyhow::Result;
-use requiem_assets::{
-    manifest,
-    recipes,
-};
 
-use crate::{
-    commands::asio,
-    env::BuildEnv,
-    util::{
-        self,
-        DIM,
-        RESET,
-        bad,
-        hint,
-        ok,
-        step,
-        warn,
-    },
-};
+use crate::commands::asio;
+use crate::env::BuildEnv;
+use crate::util::{self, DIM, RESET, bad, hint, ok, step, warn};
+use requiem_assets::manifest;
+use requiem_assets::recipes;
+use std::fs;
 
 pub async fn run(root: &Path) -> Result<i32> {
     let mut problems = 0;
@@ -32,14 +17,12 @@ pub async fn run(root: &Path) -> Result<i32> {
         .ok()
         .and_then(|t| {
             t.lines().find_map(|l| {
-                l.trim()
-                    .strip_prefix("channel")
-                    .map(|r| {
-                        r.trim_start_matches([' ', '='])
-                            .trim()
-                            .trim_matches('"')
-                            .to_string()
-                    })
+                l.trim().strip_prefix("channel").map(|r| {
+                    r.trim_start_matches([' ', '='])
+                        .trim()
+                        .trim_matches('"')
+                        .to_string()
+                })
             })
         });
     match util::command_output("rustc", &["--version"]).await {
@@ -47,9 +30,7 @@ pub async fn run(root: &Path) -> Result<i32> {
             "{v}{}",
             pinned
                 .as_ref()
-                .map_or(String::new(), |p| format!(
-                    "  {DIM}(pinned {p}){RESET}"
-                ))
+                .map_or(String::new(), |p| format!("  {DIM}(pinned {p}){RESET}"))
         )),
         None => {
             bad("rustc not found");
@@ -108,9 +89,7 @@ pub async fn run(root: &Path) -> Result<i32> {
                 }
             }
             None => {
-                bad(
-                    "FFmpeg (shared build) not found: the `video` feature cannot build",
-                );
+                bad("FFmpeg (shared build) not found: the `video` feature cannot build");
                 hint("winget install Gyan.FFmpeg.Shared, or set FFMPEG_DIR");
                 problems += 1;
             }
@@ -118,12 +97,8 @@ pub async fn run(root: &Path) -> Result<i32> {
         if asio::present(root) {
             ok(&format!("Steinberg ASIO SDK  {DIM}vendor/ASIOSDK{RESET}"));
         } else {
-            warn(
-                "Steinberg ASIO SDK is missing: an `asio` build cannot compile",
-            );
-            hint(
-                "run `cargo requiem asio`, or `cargo requiem build` (it fetches the SDK)",
-            );
+            warn("Steinberg ASIO SDK is missing: an `asio` build cannot compile");
+            hint("run `cargo requiem asio`, or `cargo requiem build` (it fetches the SDK)");
         }
     }
 
@@ -133,9 +108,7 @@ pub async fn run(root: &Path) -> Result<i32> {
     } else {
         warn(".env missing");
     }
-    let manifest_path = root
-        .join("assets")
-        .join("manifest.json");
+    let manifest_path = root.join("assets").join("manifest.json");
     match fs::read_to_string(&manifest_path)
         .ok()
         .and_then(|t| serde_json::from_str::<manifest::Manifest>(&t).ok())
@@ -164,9 +137,7 @@ pub async fn run(root: &Path) -> Result<i32> {
             }
         }
         None => {
-            bad(
-                "assets/manifest.json is missing or unreadable: the app cannot build without it",
-            );
+            bad("assets/manifest.json is missing or unreadable: the app cannot build without it");
             hint("run `cargo requiem assets resolve`");
             problems += 1;
         }

@@ -2,53 +2,31 @@ pub mod anchor;
 pub mod anim;
 pub mod primitives;
 
-use std::{
-    any,
-    any::Any,
-    collections::{
-        HashMap,
-        HashSet,
-    },
-    path,
-    rc::Rc,
-};
+use crate::control;
+use crate::node::Retain;
+use crate::node;
+use crate::perf;
+use crate::signal;
+use crate::style::animation;
+use crate::style::cascade;
+use crate::style::parser;
+use crate::style::transition;
+use crate::style;
+use std::any::Any;
+use std::any;
+use std::collections::{HashMap, HashSet};
+use std::path;
+use std::rc::Rc;
 
 use skia_safe::Canvas;
-use slotmap::{
-    SlotMap,
-    new_key_type,
-};
+use slotmap::{SlotMap, new_key_type};
 use taffy::prelude::*;
 
-use crate::{
-    control,
-    event::{
-        CursorIcon,
-        EventResult,
-        UiEvent,
-    },
-    node,
-    node::{
-        ClassBinding,
-        ImageBinding,
-        Node,
-        Retain,
-    },
-    perf,
-    signal,
-    signal::{
-        Effect,
-        Signal,
-    },
-    style,
-    style::{
-        ComputedStyle,
-        animation,
-        cascade,
-        parser,
-        transition,
-    },
-};
+use crate::event::{CursorIcon, EventResult, UiEvent};
+use crate::node::{ClassBinding, ImageBinding, Node};
+use crate::signal::Effect;
+use crate::signal::Signal;
+use crate::style::ComputedStyle;
 
 new_key_type! { pub struct WidgetId; }
 
@@ -67,16 +45,8 @@ pub struct AbsoluteRect {
 }
 
 impl AbsoluteRect {
-    #[must_use]
-    pub fn contains(
-        &self,
-        x: f32,
-        y: f32,
-    ) -> bool {
-        x >= self.x
-            && x < self.x + self.width
-            && y >= self.y
-            && y < self.y + self.height
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
     }
 }
 
@@ -89,57 +59,31 @@ pub trait Widget: Any {
         Size::ZERO
     }
 
-    fn first_baseline(
-        &self,
-        _content_width: f32,
-    ) -> Option<f32> {
+    fn first_baseline(&self, _content_width: f32) -> Option<f32> {
         None
     }
 
-    fn identify(
-        &mut self,
-        _identity: &str,
-    ) {
-    }
+    fn identify(&mut self, _identity: &str) {}
 
-    fn apply_text_style(
-        &mut self,
-        _text: &style::TextLayoutStyle,
-    ) -> bool {
+    fn apply_text_style(&mut self, _text: &style::TextLayoutStyle) -> bool {
         false
     }
 
-    fn paint(
-        &self,
-        _canvas: &Canvas,
-        _rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
-    }
+    fn paint(&self, _canvas: &Canvas, _rect: AbsoluteRect, _style: &ComputedStyle) {}
 
     fn absolute_position_override(&self) -> Option<(f32, f32)> {
         None
     }
 
-    fn anchored_position(
-        &self,
-        _size: (f32, f32),
-    ) -> Option<(f32, f32)> {
+    fn anchored_position(&self, _size: (f32, f32)) -> Option<(f32, f32)> {
         None
     }
 
-    fn handle_event(
-        &mut self,
-        _event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, _event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         EventResult::Ignored
     }
 
-    fn relayout_after(
-        &self,
-        _event: &UiEvent,
-    ) -> bool {
+    fn relayout_after(&self, _event: &UiEvent) -> bool {
         true
     }
 
@@ -175,29 +119,17 @@ pub trait Widget: Any {
         true
     }
 
-    fn on_focus_change(
-        &mut self,
-        _focused: bool,
-    ) {
-    }
+    fn on_focus_change(&mut self, _focused: bool) {}
 
     fn wants_pointer_capture(&self) -> bool {
         false
     }
 
-    fn intercepts_pointer(
-        &self,
-        _event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> bool {
+    fn intercepts_pointer(&self, _event: &UiEvent, _rect: AbsoluteRect) -> bool {
         false
     }
 
-    fn scroll_to_offset(
-        &mut self,
-        _offset: f32,
-    ) {
-    }
+    fn scroll_to_offset(&mut self, _offset: f32) {}
 
     fn paint_group_transform(&self) -> Option<(f32, f32, f32, f32)> {
         None
@@ -207,30 +139,17 @@ pub trait Widget: Any {
         None
     }
 
-    fn cursor_icon_at(
-        &self,
-        _rect: AbsoluteRect,
-        _x: f32,
-        _y: f32,
-    ) -> Option<CursorIcon> {
+    fn cursor_icon_at(&self, _rect: AbsoluteRect, _x: f32, _y: f32) -> Option<CursorIcon> {
         self.cursor_icon()
     }
 
-    fn paint_overlay(
-        &self,
-        _canvas: &Canvas,
-        _rect: AbsoluteRect,
-    ) {
-    }
+    fn paint_overlay(&self, _canvas: &Canvas, _rect: AbsoluteRect) {}
 
     fn blocks_descendant_hit_test(&self) -> bool {
         false
     }
 
-    fn extra_hit_rect(
-        &self,
-        _rect: AbsoluteRect,
-    ) -> Option<AbsoluteRect> {
+    fn extra_hit_rect(&self, _rect: AbsoluteRect) -> Option<AbsoluteRect> {
         None
     }
 
@@ -266,57 +185,29 @@ pub trait Widget: Any {
         None
     }
 
-    fn selection_offset_at(
-        &self,
-        _rect: AbsoluteRect,
-        _x: f32,
-        _y: f32,
-    ) -> u64 {
+    fn selection_offset_at(&self, _rect: AbsoluteRect, _x: f32, _y: f32) -> u64 {
         0
     }
 
-    fn selection_end(
-        &self,
-        _rect: AbsoluteRect,
-    ) -> u64 {
+    fn selection_end(&self, _rect: AbsoluteRect) -> u64 {
         0
     }
 
-    fn selection_word(
-        &self,
-        _rect: AbsoluteRect,
-        offset: u64,
-    ) -> (u64, u64) {
+    fn selection_word(&self, _rect: AbsoluteRect, offset: u64) -> (u64, u64) {
         (offset, offset)
     }
 
-    fn selection_paragraph(
-        &self,
-        _rect: AbsoluteRect,
-        offset: u64,
-    ) -> (u64, u64) {
+    fn selection_paragraph(&self, _rect: AbsoluteRect, offset: u64) -> (u64, u64) {
         (offset, offset)
     }
 
-    fn selection_text(
-        &self,
-        _rect: AbsoluteRect,
-        _range: (u64, u64),
-    ) -> String {
+    fn selection_text(&self, _rect: AbsoluteRect, _range: (u64, u64)) -> String {
         String::new()
     }
 
-    fn hover_path_changed(
-        &mut self,
-        _inside: bool,
-    ) {
-    }
+    fn hover_path_changed(&mut self, _inside: bool) {}
 
-    fn press_path_changed(
-        &mut self,
-        _inside: bool,
-    ) {
-    }
+    fn press_path_changed(&mut self, _inside: bool) {}
 
     fn debug_name(&self) -> &'static str {
         let full = any::type_name::<Self>();
@@ -372,6 +263,7 @@ pub struct WidgetNode {
     pub retain: Option<Retain>,
 
     pub focus_ring_host: bool,
+    pub mount_hook: Option<node::MountHook>,
 }
 
 impl WidgetNode {
@@ -408,6 +300,7 @@ impl WidgetNode {
             context_menu: None,
             retain: None,
             focus_ring_host: false,
+            mount_hook: None,
         }
     }
 }
@@ -417,6 +310,8 @@ pub struct WidgetTree {
     pub root: WidgetId,
 
     pub focused: Option<WidgetId>,
+
+    pub defer_mount_hooks: bool,
 
     pub focus_scope: Option<WidgetId>,
 
@@ -451,18 +346,9 @@ pub struct TextFocusMemo {
 }
 
 impl WidgetTree {
-    #[must_use]
-    pub fn new(
-        root_widget: Box<dyn Widget>,
-        root_style: ComputedStyle,
-    ) -> Self {
+    pub fn new(root_widget: Box<dyn Widget>, root_style: ComputedStyle) -> Self {
         let mut nodes = SlotMap::with_key();
-        let root = nodes.insert(WidgetNode::new(
-            root_widget,
-            root_style,
-            "root",
-            None,
-        ));
+        let root = nodes.insert(WidgetNode::new(root_widget, root_style, "root", None));
 
         Self {
             nodes,
@@ -477,6 +363,7 @@ impl WidgetTree {
             interactive_changed: Vec::new(),
             retained_pool: HashMap::new(),
             has_retained: false,
+            defer_mount_hooks: false,
             layout_dirty: true,
             last_layout_space: None,
             pointer_capture: None,
@@ -485,25 +372,23 @@ impl WidgetTree {
         }
     }
 
-    pub const fn invalidate_styles(&mut self) {
+    pub fn invalidate_styles(&mut self) {
         self.style_dirty = true;
     }
 
     #[track_caller]
-    pub fn mark_dirty(
-        &mut self,
-        id: WidgetId,
-    ) {
+    pub fn mark_dirty(&mut self, id: WidgetId) {
         if perf::profile_paint() {
             let at = std::panic::Location::caller();
             let node = self.nodes.get(id);
             let what = node
-                .map_or_default(|n| {
+                .map(|n| {
                     n.classes
                         .first()
                         .cloned()
                         .unwrap_or_else(|| n.tag.to_string())
-                });
+                })
+                .unwrap_or_default();
             perf::record_widget_paint(
                 format!(
                     "SIGNAL-SET LAYOUT-DIRTY {}:{} on {}",
@@ -528,22 +413,14 @@ impl WidgetTree {
         }
     }
 
-    pub(crate) fn set_layout_style(
-        &mut self,
-        id: WidgetId,
-        style: Style,
-    ) {
+    pub(crate) fn set_layout_style(&mut self, id: WidgetId, style: Style) {
         if self.nodes[id].layout_style != style {
             self.nodes[id].layout_style = style;
             self.mark_dirty(id);
         }
     }
 
-    #[must_use]
-    pub fn layout(
-        &self,
-        id: WidgetId,
-    ) -> &Layout {
+    pub fn layout(&self, id: WidgetId) -> &Layout {
         &self.nodes[id].layout
     }
 
@@ -554,58 +431,38 @@ impl WidgetTree {
         widget: Box<dyn Widget>,
         style: ComputedStyle,
     ) -> WidgetId {
-        let child = self.nodes.insert(WidgetNode::new(
-            widget,
-            style,
-            tag,
-            Some(parent),
-        ));
+        let child = self
+            .nodes
+            .insert(WidgetNode::new(widget, style, tag, Some(parent)));
         self.nodes[parent].children.push(child);
         self.mark_dirty(parent);
         child
     }
 
-    fn take_focus_on_mount(
-        &mut self,
-        id: WidgetId,
-    ) {
-        if let Some(prev) = self.focused.filter(|&prev| prev != id)
-            && let Some(node) = self.nodes.get_mut(prev) {
+    fn take_focus_on_mount(&mut self, id: WidgetId) {
+        if let Some(prev) = self.focused.filter(|&prev| prev != id) {
+            if let Some(node) = self.nodes.get_mut(prev) {
                 node.widget.on_focus_change(false);
             }
+        }
         self.focused = Some(id);
     }
 
-    fn mount_child(
-        &mut self,
-        parent: WidgetId,
-        child: Node,
-    ) -> WidgetId {
+    fn mount_child(&mut self, parent: WidgetId, child: Node) -> WidgetId {
         if let Some(Retain::Reuse(key, version)) = child.retain {
-            if let Some(existing) = self
-                .retained_pool
-                .remove(&(key, version))
-            {
+            if let Some(existing) = self.retained_pool.remove(&(key, version)) {
                 self.nodes[existing].parent = Some(parent);
-                self.nodes[parent]
-                    .children
-                    .push(existing);
+                self.nodes[parent].children.push(existing);
 
                 self.mark_dirty(parent);
                 return existing;
             }
-            log::warn!(
-                "a reused row ({key}, {version}) was not in the pool: it is shown empty"
-            );
+            log::warn!("a reused row ({key}, {version}) was not in the pool: it is shown empty");
         }
         self.mount(parent, child)
     }
 
-    #[must_use]
-    pub fn collect_retained(
-        &self,
-        root: WidgetId,
-    ) -> HashSet<(u64, u64)> {
+    pub fn collect_retained(&self, root: WidgetId) -> HashSet<(u64, u64)> {
         let mut found = HashSet::new();
         if !self.has_retained {
             return found;
@@ -627,10 +484,7 @@ impl WidgetTree {
         found
     }
 
-    pub fn pool_retained(
-        &mut self,
-        root: WidgetId,
-    ) {
+    pub fn pool_retained(&mut self, root: WidgetId) {
         if !self.has_retained {
             return;
         }
@@ -651,9 +505,7 @@ impl WidgetTree {
         }
         for (id, tag) in lifted {
             if let Some(parent) = self.nodes[id].parent.take() {
-                self.nodes[parent]
-                    .children
-                    .retain(|&c| c != id);
+                self.nodes[parent].children.retain(|&c| c != id);
             }
             self.retained_pool.insert(tag, id);
         }
@@ -663,34 +515,21 @@ impl WidgetTree {
         if self.retained_pool.is_empty() {
             return;
         }
-        let leftovers: Vec<WidgetId> = self
-            .retained_pool
-            .drain()
-            .map(|(_, id)| id)
-            .collect();
+        let leftovers: Vec<WidgetId> = self.retained_pool.drain().map(|(_, id)| id).collect();
         for id in leftovers {
             self.unmount(id);
         }
     }
 
-    pub fn mount(
-        &mut self,
-        parent: WidgetId,
-        node: Node,
-    ) -> WidgetId {
-        let id = self.add_child(
-            parent,
-            node.tag,
-            node.widget,
-            ComputedStyle::default(),
-        );
+    pub fn mount(&mut self, parent: WidgetId, node: Node) -> WidgetId {
+        let mount_hook = node.mount_hook;
+        let id = self.add_child(parent, node.tag, node.widget, ComputedStyle::default());
         self.nodes[id].classes = node.classes;
         self.nodes[id].dom_id = node.dom_id;
         self.identify_widget(id);
         self.nodes[id].context_menu = node.context_menu;
         if let Some(css) = node.inline_style {
-            self.nodes[id].inline_style =
-                parser::parse_inline_declarations(&css);
+            self.nodes[id].inline_style = parser::parse_inline_declarations(&css);
             self.nodes[id].inline_style_source = Some(css);
         }
 
@@ -730,13 +569,17 @@ impl WidgetTree {
                 self.mount_child(id, child);
             }
         }
+        if let Some(hook) = mount_hook {
+            if self.defer_mount_hooks {
+                self.nodes[id].mount_hook = Some(hook);
+            } else {
+                hook(self, id);
+            }
+        }
         id
     }
 
-    fn identify_widget(
-        &mut self,
-        id: WidgetId,
-    ) {
+    fn identify_widget(&mut self, id: WidgetId) {
         let node = &mut self.nodes[id];
         let identity = node
             .dom_id
@@ -747,11 +590,13 @@ impl WidgetTree {
         }
     }
 
-    fn apply_reactive(
-        &mut self,
-        id: WidgetId,
-        render: Rc<dyn Fn() -> Node>,
-    ) {
+    pub fn attach_effect(&mut self, id: WidgetId, effect: Effect) {
+        if let Some(node) = self.nodes.get_mut(id) {
+            node.effects.push(effect);
+        }
+    }
+
+    fn apply_reactive(&mut self, id: WidgetId, render: Rc<dyn Fn() -> Node>) {
         self.nodes[id].reactive = Some(render.clone());
         let effect = control::section(self, id, move || render());
         if let Some(node) = self.nodes.get_mut(id) {
@@ -759,11 +604,7 @@ impl WidgetTree {
         }
     }
 
-    fn apply_class_binding(
-        &mut self,
-        id: WidgetId,
-        binding: ClassBinding,
-    ) {
+    fn apply_class_binding(&mut self, id: WidgetId, binding: ClassBinding) {
         let ClassBinding {
             signal,
             class_if_true,
@@ -773,9 +614,8 @@ impl WidgetTree {
             move |tree| {
                 let value = signal.get();
                 if let Some(node) = tree.nodes.get_mut(id) {
-                    node.classes.retain(|c| {
-                        c != &class_if_true && c != &class_if_false
-                    });
+                    node.classes
+                        .retain(|c| c != &class_if_true && c != &class_if_false);
                     node.classes.push(if value {
                         class_if_true.clone()
                     } else {
@@ -794,11 +634,7 @@ impl WidgetTree {
         }
     }
 
-    fn apply_style_binding(
-        &mut self,
-        id: WidgetId,
-        style: Signal<String>,
-    ) {
+    fn apply_style_binding(&mut self, id: WidgetId, style: Signal<String>) {
         let effect = signal::create_effect(
             move |tree| {
                 let css = style.get();
@@ -818,11 +654,7 @@ impl WidgetTree {
         }
     }
 
-    fn apply_image_binding(
-        &mut self,
-        id: WidgetId,
-        binding: ImageBinding,
-    ) {
+    fn apply_image_binding(&mut self, id: WidgetId, binding: ImageBinding) {
         let ImageBinding { tick, resolve } = binding;
         let effect = signal::create_effect(
             move |tree| {
@@ -830,16 +662,16 @@ impl WidgetTree {
 
                 if let Some(node) = tree.nodes.get_mut(id) {
                     if let Some(widget) = (&mut *node.widget as &mut dyn Any)
-                        .downcast_mut::<primitives::MessageTextWidget>(
-                    ) {
+                        .downcast_mut::<primitives::MessageTextWidget>()
+                    {
                         if widget.refresh_custom_emoji() {
                             tree.mark_dirty(id);
                         }
                         return;
                     }
                     if let Some(widget) = (&mut *node.widget as &mut dyn Any)
-                        .downcast_mut::<primitives::TextInputWidget>(
-                    ) {
+                        .downcast_mut::<primitives::TextInputWidget>()
+                    {
                         if widget.refresh_custom_emoji() {
                             tree.mark_dirty(id);
                         }
@@ -850,14 +682,14 @@ impl WidgetTree {
                 let swapped = match tree.nodes.get_mut(id) {
                     Some(node) => {
                         let widget = &mut *node.widget;
-                        if let Some(widget) = (widget as &mut dyn Any)
-                            .downcast_mut::<primitives::ImageWidget>(
-                        ) {
+                        if let Some(widget) =
+                            (widget as &mut dyn Any).downcast_mut::<primitives::ImageWidget>()
+                        {
                             widget.set_image(image);
                             true
-                        } else if let Some(widget) = (widget as &mut dyn Any)
-                            .downcast_mut::<primitives::AvatarWidget>(
-                        ) {
+                        } else if let Some(widget) =
+                            (widget as &mut dyn Any).downcast_mut::<primitives::AvatarWidget>()
+                        {
                             widget.set_image(image);
                             true
                         } else {
@@ -877,23 +709,16 @@ impl WidgetTree {
         }
     }
 
-    fn apply_text_binding(
-        &mut self,
-        id: WidgetId,
-        text: Signal<String>,
-    ) {
+    fn apply_text_binding(&mut self, id: WidgetId, text: Signal<String>) {
         let effect = signal::create_effect(
             move |tree| {
                 let value = text.get();
                 if let Some(node) = tree.nodes.get_mut(id) {
                     let any = &mut *node.widget as &mut dyn Any;
-                    if let Some(widget) =
-                        any.downcast_mut::<primitives::TextWidget>()
-                    {
+                    if let Some(widget) = any.downcast_mut::<primitives::TextWidget>() {
                         widget.set_text(value);
                         tree.mark_dirty(id);
-                    } else if let Some(widget) =
-                        any.downcast_mut::<primitives::MessageTextWidget>()
+                    } else if let Some(widget) = any.downcast_mut::<primitives::MessageTextWidget>()
                     {
                         widget.set_text(value);
                         tree.mark_dirty(id);
@@ -915,26 +740,17 @@ impl WidgetTree {
         widget: Box<dyn Widget>,
         style: ComputedStyle,
     ) -> WidgetId {
-        let child = self.nodes.insert(WidgetNode::new(
-            widget,
-            style,
-            tag,
-            Some(parent),
-        ));
+        let child = self
+            .nodes
+            .insert(WidgetNode::new(widget, style, tag, Some(parent)));
         let index = index.min(self.nodes[parent].children.len());
-        self.nodes[parent]
-            .children
-            .insert(index, child);
+        self.nodes[parent].children.insert(index, child);
         self.mark_dirty(parent);
         child
     }
 
-    pub fn mount_at(
-        &mut self,
-        parent: WidgetId,
-        index: usize,
-        node: Node,
-    ) -> WidgetId {
+    pub fn mount_at(&mut self, parent: WidgetId, index: usize, node: Node) -> WidgetId {
+        let mount_hook = node.mount_hook;
         let id = self.add_child_at(
             parent,
             index,
@@ -947,8 +763,7 @@ impl WidgetTree {
         self.identify_widget(id);
         self.nodes[id].context_menu = node.context_menu;
         if let Some(css) = node.inline_style {
-            self.nodes[id].inline_style =
-                parser::parse_inline_declarations(&css);
+            self.nodes[id].inline_style = parser::parse_inline_declarations(&css);
             self.nodes[id].inline_style_source = Some(css);
         }
 
@@ -988,14 +803,17 @@ impl WidgetTree {
                 self.mount_child(id, child);
             }
         }
+        if let Some(hook) = mount_hook {
+            if self.defer_mount_hooks {
+                self.nodes[id].mount_hook = Some(hook);
+            } else {
+                hook(self, id);
+            }
+        }
         id
     }
 
-    pub fn reorder_children(
-        &mut self,
-        parent: WidgetId,
-        order: &[WidgetId],
-    ) {
+    pub fn reorder_children(&mut self, parent: WidgetId, order: &[WidgetId]) {
         debug_assert_eq!(
             order.len(),
             self.nodes[parent].children.len(),
@@ -1005,18 +823,9 @@ impl WidgetTree {
         self.mark_dirty(parent);
     }
 
-    #[must_use]
-    pub fn remember_text_focus(
-        &self,
-        root: WidgetId,
-    ) -> Option<TextFocusMemo> {
+    pub fn remember_text_focus(&self, root: WidgetId) -> Option<TextFocusMemo> {
         let focused = self.focused?;
-        if !self
-            .nodes
-            .get(focused)?
-            .widget
-            .wants_text_input()
-        {
+        if !self.nodes.get(focused)?.widget.wants_text_input() {
             return None;
         }
         let mut path = Vec::new();
@@ -1035,41 +844,31 @@ impl WidgetTree {
         path.reverse();
         let caret = (&*self.nodes[focused].widget as &dyn Any)
             .downcast_ref::<primitives::TextInputWidget>()
-            .map(primitives::TextInputWidget::caret_state);
+            .map(|w| w.caret_state());
         Some(TextFocusMemo { path, caret })
     }
 
-    pub fn restore_text_focus(
-        &mut self,
-        root: WidgetId,
-        memo: TextFocusMemo,
-    ) {
+    pub fn restore_text_focus(&mut self, root: WidgetId, memo: TextFocusMemo) {
         let mut current = root;
         for index in &memo.path {
-            let Some(&next) = self
-                .nodes
-                .get(current)
-                .and_then(|n| n.children.get(*index))
-            else {
+            let Some(&next) = self.nodes.get(current).and_then(|n| n.children.get(*index)) else {
                 return;
             };
             current = next;
         }
-        if self
-            .focused
-            .is_some_and(|f| self.nodes.contains_key(f))
-        {
+        if self.focused.is_some_and(|f| self.nodes.contains_key(f)) {
             // The rebuilt input took focus as it mounted (a composer built focused), which
             // would otherwise leave its caret at the default end of the text.
-            if self.focused == Some(current)
-                && let (Some(caret), Some(node)) =
-                    (memo.caret, self.nodes.get_mut(current))
-                    && let Some(widget) = (&mut *node.widget as &mut dyn Any)
-                        .downcast_mut::<primitives::TextInputWidget>(
-                    ) {
+            if self.focused == Some(current) {
+                if let (Some(caret), Some(node)) = (memo.caret, self.nodes.get_mut(current)) {
+                    if let Some(widget) =
+                        (&mut *node.widget as &mut dyn Any).downcast_mut::<primitives::TextInputWidget>()
+                    {
                         widget.set_caret_state(caret);
                         self.mark_dirty(current);
                     }
+                }
+            }
             return;
         }
         let Some(node) = self.nodes.get_mut(current) else {
@@ -1081,8 +880,7 @@ impl WidgetTree {
         node.widget.on_focus_change(true);
         if let (Some(caret), Some(widget)) = (
             memo.caret,
-            (&mut *node.widget as &mut dyn Any)
-                .downcast_mut::<primitives::TextInputWidget>(),
+            (&mut *node.widget as &mut dyn Any).downcast_mut::<primitives::TextInputWidget>(),
         ) {
             widget.set_caret_state(caret);
         }
@@ -1090,19 +888,14 @@ impl WidgetTree {
         self.mark_dirty(current);
     }
 
-    pub fn unmount(
-        &mut self,
-        id: WidgetId,
-    ) {
+    pub fn unmount(&mut self, id: WidgetId) {
         let children = self.nodes[id].children.clone();
         for child in children {
             self.unmount(child);
         }
 
         if let Some(parent) = self.nodes[id].parent {
-            self.nodes[parent]
-                .children
-                .retain(|&c| c != id);
+            self.nodes[parent].children.retain(|&c| c != id);
             self.mark_dirty(parent);
         }
         self.nodes.remove(id);
@@ -1134,18 +927,8 @@ mod tests {
     fn unmount_removes_node_and_descendants() {
         let mut tree = test_tree();
         let root = tree.root;
-        let parent = tree.add_child(
-            root,
-            "div",
-            Box::new(BoxWidget),
-            ComputedStyle::default(),
-        );
-        let child = tree.add_child(
-            parent,
-            "div",
-            Box::new(BoxWidget),
-            ComputedStyle::default(),
-        );
+        let parent = tree.add_child(root, "div", Box::new(BoxWidget), ComputedStyle::default());
+        let child = tree.add_child(parent, "div", Box::new(BoxWidget), ComputedStyle::default());
         tree.unmount(parent);
 
         assert!(!tree.nodes.contains_key(parent));
@@ -1157,12 +940,7 @@ mod tests {
     fn unmount_clears_dangling_interaction_state() {
         let mut tree = test_tree();
         let root = tree.root;
-        let id = tree.add_child(
-            root,
-            "div",
-            Box::new(BoxWidget),
-            ComputedStyle::default(),
-        );
+        let id = tree.add_child(root, "div", Box::new(BoxWidget), ComputedStyle::default());
         tree.focused = Some(id);
         tree.focus_scope = Some(id);
         tree.pointer_capture = Some(id);
@@ -1182,18 +960,8 @@ mod tests {
     fn add_child_at_inserts_in_order() {
         let mut tree = test_tree();
         let root = tree.root;
-        let a = tree.add_child(
-            root,
-            "div",
-            Box::new(BoxWidget),
-            ComputedStyle::default(),
-        );
-        let c = tree.add_child(
-            root,
-            "div",
-            Box::new(BoxWidget),
-            ComputedStyle::default(),
-        );
+        let a = tree.add_child(root, "div", Box::new(BoxWidget), ComputedStyle::default());
+        let c = tree.add_child(root, "div", Box::new(BoxWidget), ComputedStyle::default());
         let b = tree.add_child_at(
             root,
             1,
@@ -1209,9 +977,6 @@ mod tests {
     fn widget_trait_object_upcasts_to_any_for_downcasting() {
         let mut boxed: Box<dyn Widget> = Box::new(BoxWidget);
         let any: &mut dyn Any = &mut *boxed;
-        assert!(
-            any.downcast_mut::<BoxWidget>()
-                .is_some()
-        );
+        assert!(any.downcast_mut::<BoxWidget>().is_some());
     }
 }

@@ -1,15 +1,8 @@
+use crate::gateway::opcodes;
+use crate::state::wire;
+use crate::utils::time;
 use requiem_ui::widget::primitives::PresenceStatus;
-use serde_json::{
-    Value,
-    json,
-};
-
-use crate::{
-    gateway::opcodes,
-    models::Id,
-    state::wire,
-    utils::time,
-};
+use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OwnStatus {
@@ -21,60 +14,51 @@ pub enum OwnStatus {
 }
 
 impl OwnStatus {
-    pub const ALL: [Self; 4] = [
-        Self::Online,
-        Self::Idle,
-        Self::Dnd,
-        Self::Invisible,
+    pub const ALL: [OwnStatus; 4] = [
+        OwnStatus::Online,
+        OwnStatus::Idle,
+        OwnStatus::Dnd,
+        OwnStatus::Invisible,
     ];
 
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
-            Self::Online => "online",
-            Self::Idle => "idle",
-            Self::Dnd => "dnd",
-            Self::Invisible => "invisible",
+            OwnStatus::Online => "online",
+            OwnStatus::Idle => "idle",
+            OwnStatus::Dnd => "dnd",
+            OwnStatus::Invisible => "invisible",
         }
     }
 
-    #[must_use]
     pub fn from_str(value: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|s| s.as_str() == value)
+        Self::ALL.into_iter().find(|s| s.as_str() == value)
     }
 
-    #[must_use]
     pub fn label(self) -> String {
         match self {
-            Self::Online => requiem_i18n::t!("presence-online"),
-            Self::Idle => requiem_i18n::t!("presence-idle"),
-            Self::Dnd => requiem_i18n::t!("presence-do-not-disturb"),
-            Self::Invisible => requiem_i18n::t!("presence-invisible"),
+            OwnStatus::Online => requiem_i18n::t!("presence-online"),
+            OwnStatus::Idle => requiem_i18n::t!("presence-idle"),
+            OwnStatus::Dnd => requiem_i18n::t!("presence-do-not-disturb"),
+            OwnStatus::Invisible => requiem_i18n::t!("presence-invisible"),
         }
     }
 
-    #[must_use]
     pub fn description(self) -> Option<String> {
         match self {
-            Self::Dnd => Some(requiem_i18n::t!(
+            OwnStatus::Dnd => Some(requiem_i18n::t!(
                 "presence-you-will-not-receive-desktop-notificatio"
             )),
-            Self::Invisible => {
-                Some(requiem_i18n::t!("presence-you-will-appear-offline"))
-            }
+            OwnStatus::Invisible => Some(requiem_i18n::t!("presence-you-will-appear-offline")),
             _ => None,
         }
     }
 
-    #[must_use]
-    pub const fn indicator(self) -> PresenceStatus {
+    pub fn indicator(self) -> PresenceStatus {
         match self {
-            Self::Online => PresenceStatus::Online,
-            Self::Idle => PresenceStatus::Idle,
-            Self::Dnd => PresenceStatus::Dnd,
-            Self::Invisible => PresenceStatus::Offline,
+            OwnStatus::Online => PresenceStatus::Online,
+            OwnStatus::Idle => PresenceStatus::Idle,
+            OwnStatus::Dnd => PresenceStatus::Dnd,
+            OwnStatus::Invisible => PresenceStatus::Offline,
         }
     }
 }
@@ -94,37 +78,25 @@ pub struct CustomStatus {
 }
 
 impl CustomStatus {
-    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.text.trim().is_empty() && self.emoji.is_none()
     }
 
-    #[must_use]
-    pub fn is_expired(
-        &self,
-        now_ms: u64,
-    ) -> bool {
-        self.expires_at_ms
-            .is_some_and(|at| at <= now_ms)
+    pub fn is_expired(&self, now_ms: u64) -> bool {
+        self.expires_at_ms.is_some_and(|at| at <= now_ms)
     }
 
-    #[must_use]
     pub fn from_activities(activities: &[wire::Activity]) -> Option<Self> {
-        let activity = activities
-            .iter()
-            .find(|a| a.kind == 4)?;
-        let text = activity
-            .state
-            .clone()
-            .unwrap_or_default();
+        let activity = activities.iter().find(|a| a.kind == 4)?;
+        let text = activity.state.clone().unwrap_or_default();
         let emoji = activity.emoji.as_ref().and_then(|e| {
             Some(StatusEmoji {
-                id: e.id.map(Id::get),
+                id: e.id.map(|id| id.get()),
                 name: e.name.clone()?,
                 animated: e.animated,
             })
         });
-        let status = Self {
+        let status = CustomStatus {
             text,
             emoji,
             expires_at_ms: None,
@@ -132,7 +104,6 @@ impl CustomStatus {
         (!status.is_empty()).then_some(status)
     }
 
-    #[must_use]
     pub fn to_activity(&self) -> Value {
         let emoji = self.emoji.as_ref().map(|e| json!({ "id": e.id.map(|id| id.to_string()), "name": e.name, "animated": e.animated }));
         json!({
@@ -157,10 +128,7 @@ pub struct PresenceUpdate {
     pub changed: PresenceField,
 }
 
-pub fn update_payload(
-    status: OwnStatus,
-    custom: Option<&CustomStatus>,
-) -> Value {
+pub fn update_payload(status: OwnStatus, custom: Option<&CustomStatus>) -> Value {
     let activities: Vec<Value> = custom
         .filter(|c| !c.is_empty() && !c.is_expired(time::now_ms()))
         .map(CustomStatus::to_activity)
@@ -188,8 +156,7 @@ mod tests {
             expires_at_ms: None,
         };
         let activities = |value: Value| {
-            serde_json::from_str::<Vec<wire::Activity>>(&value.to_string())
-                .unwrap()
+            serde_json::from_str::<Vec<wire::Activity>>(&value.to_string()).unwrap()
         };
         let parsed = CustomStatus::from_activities(&activities(
             json!([{ "type": 0, "name": "Game" }, status.to_activity()]),
@@ -220,8 +187,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            update_payload(OwnStatus::Idle, Some(&live))["d"]["activities"][0]
-                ["state"],
+            update_payload(OwnStatus::Idle, Some(&live))["d"]["activities"][0]["state"],
             json!("x")
         );
     }

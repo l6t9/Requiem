@@ -1,61 +1,25 @@
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{
-        Path,
-        PathBuf,
-    },
-    sync::Arc,
-};
+use requiem_asset_build::discord::BuildInfo;
+use requiem_assets::resolve::Build;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use anyhow::{
-    Context,
-    Result,
-    bail,
-};
-use requiem_asset_build::{
-    Error,
-    cache::Cache,
-    compose::{
-        BuildSelector,
-        ClientSelector,
-        Composition,
-        compose_manifest,
-    },
-    discord::BuildInfo,
-    health::{
-        check_urls,
-        manifest_urls,
-    },
-};
-use requiem_assets::{
-    manifest::Manifest,
-    resolve::Build,
-};
+use anyhow::{Context, Result, bail};
+use requiem_asset_build::cache::Cache;
+use requiem_asset_build::compose::{BuildSelector, ClientSelector, Composition, compose_manifest};
+use requiem_asset_build::health::{check_urls, manifest_urls};
+use requiem_assets::manifest::Manifest;
 
-use crate::util::{
-    DIM,
-    RESET,
-    bad,
-    hint,
-    ok,
-    step,
-    warn,
-};
+use crate::util::{DIM, RESET, bad, hint, ok, step, warn};
+use requiem_asset_build::Error;
+use std::fs;
 
-fn manifest_path(
-    root: &Path,
-    given: Option<PathBuf>,
-) -> PathBuf {
-    given.unwrap_or_else(|| {
-        root.join("assets")
-            .join("manifest.json")
-    })
+fn manifest_path(root: &Path, given: Option<PathBuf>) -> PathBuf {
+    given.unwrap_or_else(|| root.join("assets").join("manifest.json"))
 }
 
 fn load(path: &Path) -> Result<Manifest> {
-    let text = fs::read_to_string(path)
-        .with_context(|| format!("reading {}", path.display()))?;
+    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     serde_json::from_str(&text)
         .with_context(|| format!("{} is not a valid manifest", path.display()))
 }
@@ -89,10 +53,9 @@ pub async fn resolve(
         None => step("Resolving every recipe from scratch"),
     }
 
-    let cache = Arc::new(Cache::new(cache_dir.unwrap_or_else(|| {
-        root.join(".cache")
-            .join("discord-builds")
-    }))?);
+    let cache = Arc::new(Cache::new(
+        cache_dir.unwrap_or_else(|| root.join(".cache").join("discord-builds")),
+    )?);
     let composition = Composition {
         assets: BuildSelector::parse(&build),
         client: ClientSelector::parse(&client),
@@ -100,13 +63,8 @@ pub async fn resolve(
     };
     let progress = |message: &str| println!("  {DIM}{message}{RESET}");
 
-    let (manifest, summary) = match compose_manifest(
-        &cache,
-        base.as_ref(),
-        &composition,
-        &progress,
-    )
-    .await
+    let (manifest, summary) = match compose_manifest(&cache, base.as_ref(), &composition, &progress)
+        .await
     {
         Ok(done) => done,
         Err(Error::Unresolved(failures)) => {
@@ -124,13 +82,14 @@ pub async fn resolve(
         }
         Err(e) => return Err(e.into()),
     };
-    if let Some(downloads) = &summary.downloads
-        && !downloads.missing.is_empty() {
+    if let Some(downloads) = &summary.downloads {
+        if !downloads.missing.is_empty() {
             warn(&format!(
                 "{} chunk(s) could not be downloaded (recipes that needed them would have failed)",
                 downloads.missing.len()
             ));
         }
+    }
 
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
@@ -171,10 +130,7 @@ pub async fn resolve(
     Ok(0)
 }
 
-pub fn show(
-    root: &Path,
-    path: Option<PathBuf>,
-) -> Result<i32> {
+pub fn show(root: &Path, path: Option<PathBuf>) -> Result<i32> {
     let path = manifest_path(root, path);
     let manifest = load(&path)?;
     step(&format!("{}", path.display()));
@@ -192,33 +148,20 @@ pub fn show(
         manifest
             .builds
             .iter()
-            .map(|b| b
-                .build_number
-                .map_or("?".into(), |n| format!("#{n}")))
+            .map(|b| b.build_number.map_or("?".into(), |n| format!("#{n}")))
             .collect::<Vec<_>>()
             .join(", ")
     );
     println!(
         "  chunks   {} ({} MB)",
         manifest.chunks.len(),
-        manifest
-            .chunks
-            .iter()
-            .map(|c| c.size)
-            .sum::<u64>()
-            / 1_000_000
+        manifest.chunks.iter().map(|c| c.size).sum::<u64>() / 1_000_000
     );
 
     let mut groups: BTreeMap<&str, BTreeMap<u32, usize>> = BTreeMap::new();
     for entry in &manifest.entries {
         *groups
-            .entry(
-                entry
-                    .name
-                    .split('/')
-                    .next()
-                    .unwrap_or(""),
-            )
+            .entry(entry.name.split('/').next().unwrap_or(""))
             .or_default()
             .entry(entry.build)
             .or_default() += 1;
@@ -245,10 +188,7 @@ pub fn show(
     Ok(0)
 }
 
-pub async fn check(
-    root: &Path,
-    path: Option<PathBuf>,
-) -> Result<i32> {
+pub async fn check(root: &Path, path: Option<PathBuf>) -> Result<i32> {
     let path = manifest_path(root, path);
     let manifest = load(&path)?;
     let urls = manifest_urls(&manifest);
@@ -258,10 +198,7 @@ pub async fn check(
         path.display()
     ));
     let results = check_urls(urls).await?;
-    let problems: Vec<_> = results
-        .iter()
-        .filter(|r| !r.ok)
-        .collect();
+    let problems: Vec<_> = results.iter().filter(|r| !r.ok).collect();
     if problems.is_empty() {
         ok(&format!("all {} URLs are reachable", results.len()));
         return Ok(0);
@@ -280,14 +217,8 @@ pub async fn check(
     Ok(1)
 }
 
-fn load_cached_build(
-    root: &Path,
-    cache_dir: Option<PathBuf>,
-) -> Result<Build> {
-    let cache_dir = cache_dir.unwrap_or_else(|| {
-        root.join(".cache")
-            .join("discord-builds")
-    });
+fn load_cached_build(root: &Path, cache_dir: Option<PathBuf>) -> Result<Build> {
+    let cache_dir = cache_dir.unwrap_or_else(|| root.join(".cache").join("discord-builds"));
     let newest = fs::read_dir(cache_dir.join("builds"))
         .with_context(|| {
             format!(
@@ -296,26 +227,17 @@ fn load_cached_build(
             )
         })?
         .flatten()
-        .max_by_key(|e| {
-            e.metadata()
-                .and_then(|m| m.modified())
-                .ok()
-        })
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
         .context("no cached build")?;
     let info: BuildInfo = serde_json::from_slice(&fs::read(newest.path())?)?;
     step(&format!(
         "Indexing build #{} ({} chunks)",
-        info.build_number
-            .map_or("?".into(), |n| n.to_string()),
+        info.build_number.map_or("?".into(), |n| n.to_string()),
         info.chunks.len()
     ));
     let mut build = Build::default();
     for chunk in &info.chunks {
-        let Ok(bytes) = fs::read(
-            cache_dir
-                .join("files")
-                .join(&chunk.name),
-        ) else {
+        let Ok(bytes) = fs::read(cache_dir.join("files").join(&chunk.name)) else {
             continue;
         };
         let url = format!("https://discord.com/assets/{}", chunk.name);
@@ -328,11 +250,7 @@ fn load_cached_build(
     Ok(build)
 }
 
-pub fn svg(
-    root: &Path,
-    export: String,
-    cache_dir: Option<PathBuf>,
-) -> Result<i32> {
+pub fn svg(root: &Path, export: String, cache_dir: Option<PathBuf>) -> Result<i32> {
     let build = load_cached_build(root, cache_dir)?;
     match build.icon_svg(&export) {
         Ok(svg) => {
@@ -346,18 +264,10 @@ pub fn svg(
     }
 }
 
-pub fn inventory(
-    root: &Path,
-    cache_dir: Option<PathBuf>,
-    section: Option<String>,
-) -> Result<i32> {
+pub fn inventory(root: &Path, cache_dir: Option<PathBuf>, section: Option<String>) -> Result<i32> {
     let build = load_cached_build(root, cache_dir)?;
     let inv = build.inventory();
-    let want = |s: &str| {
-        section
-            .as_deref()
-            .is_none_or(|w| w == s)
-    };
+    let want = |s: &str| section.as_deref().is_none_or(|w| w == s);
     let ext_known = |e: &str| {
         matches!(
             e,
@@ -403,10 +313,7 @@ pub fn inventory(
         }
     }
     for (ext, files) in &inv.files {
-        let named = files
-            .iter()
-            .filter(|(n, _)| n.is_some())
-            .count();
+        let named = files.iter().filter(|(n, _)| n.is_some()).count();
         println!("{ext}: {} asset modules ({named} named)", files.len());
         if section.as_deref() == Some(ext.as_str())
             || (section.as_deref() == Some("files") && ext_known(ext))
@@ -425,11 +332,7 @@ List one section: cargo requiem assets inventory <icons|lottie|fonts|svg|png|mp3
     Ok(0)
 }
 
-pub fn find(
-    root: &Path,
-    d_prefix: String,
-    cache_dir: Option<PathBuf>,
-) -> Result<i32> {
+pub fn find(root: &Path, d_prefix: String, cache_dir: Option<PathBuf>) -> Result<i32> {
     let build = load_cached_build(root, cache_dir)?;
     let found = build.find_svg(&d_prefix);
     if found.is_empty() {

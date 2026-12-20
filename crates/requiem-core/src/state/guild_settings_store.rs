@@ -1,34 +1,16 @@
-use std::{
-    cell,
-    collections::HashMap,
-    rc,
-};
+use crate::utils::time;
+use std::cell;
+use std::collections::HashMap;
+use std::rc;
 
-use requiem_ui::signal::{
-    Signal,
-    signal,
-};
+use requiem_ui::signal::{Signal, signal};
 
-use super::{
-    Action,
-    Store,
-    wire::{
-        MuteConfigWire,
-        UserGuildSettingsEntry,
-    },
-};
-use crate::{
-    models::{
-        Id,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-        },
-    },
-    utils::time,
-};
+use super::wire::{MuteConfigWire, UserGuildSettingsEntry};
+use super::{Action, Store};
+use crate::models::Id;
+use crate::models::id::marker::{ChannelMarker, GuildMarker};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GuildSettings {
     pub muted: Mute,
 
@@ -64,7 +46,7 @@ impl Default for GuildSettings {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ChannelOverride {
     pub muted: Mute,
 
@@ -91,8 +73,7 @@ const GUILD_UNREADS_ALL_MESSAGES: u64 = 1 << 11;
 const GUILD_UNREADS_ONLY_MENTIONS: u64 = 1 << 12;
 
 impl ChannelOverride {
-    #[must_use]
-    pub const fn is_set(&self) -> bool {
+    pub fn is_set(&self) -> bool {
         self.message_notifications != 3 || self.muted.muted
     }
 }
@@ -106,10 +87,7 @@ pub struct Mute {
 }
 
 impl Mute {
-    fn from_wire(
-        muted: bool,
-        config: Option<&MuteConfigWire>,
-    ) -> Self {
+    fn from_wire(muted: bool, config: Option<&MuteConfigWire>) -> Self {
         let until_ms = config
             .and_then(|config| config.end_time.as_deref())
             .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok())
@@ -121,15 +99,8 @@ impl Mute {
         }
     }
 
-    #[must_use]
-    pub fn is_active(
-        self,
-        now_ms: i64,
-    ) -> bool {
-        self.muted
-            && self
-                .until_ms
-                .is_none_or(|until| until > now_ms)
+    pub fn is_active(self, now_ms: i64) -> bool {
+        self.muted && self.until_ms.is_none_or(|until| until > now_ms)
     }
 }
 
@@ -142,13 +113,8 @@ impl GuildSettings {
                 (
                     item.channel_id,
                     ChannelOverride {
-                        muted: Mute::from_wire(
-                            item.muted,
-                            item.mute_config.as_ref(),
-                        ),
-                        message_notifications: item
-                            .message_notifications
-                            .unwrap_or(3),
+                        muted: Mute::from_wire(item.muted, item.mute_config.as_ref()),
+                        message_notifications: item.message_notifications.unwrap_or(3),
                         flags: item.flags,
                     },
                 )
@@ -187,7 +153,6 @@ impl Default for GuildSettingsStore {
 }
 
 impl GuildSettingsStore {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             by_guild: signal(HashMap::new()),
@@ -195,18 +160,11 @@ impl GuildSettingsStore {
         }
     }
 
-    pub fn set_new_notifications(
-        &self,
-        on: bool,
-    ) {
+    pub fn set_new_notifications(&self, on: bool) {
         self.new_notifications.set(on);
     }
 
-    #[must_use]
-    pub fn is_guild_muted(
-        &self,
-        guild_id: Id<GuildMarker>,
-    ) -> bool {
+    pub fn is_guild_muted(&self, guild_id: Id<GuildMarker>) -> bool {
         let now = time::now_ms() as i64;
         self.by_guild.with(|all| {
             all.get(&Some(guild_id))
@@ -214,7 +172,6 @@ impl GuildSettingsStore {
         })
     }
 
-    #[must_use]
     pub fn is_channel_muted(
         &self,
         guild_id: Option<Id<GuildMarker>>,
@@ -238,9 +195,31 @@ impl GuildSettingsStore {
         })
     }
 
+    /// Muting a server suppresses notifications there, but it must not visually dim every
+    /// channel. Only a channel or its category override gets that treatment.
+    pub fn is_channel_individually_muted(
+        &self,
+        guild_id: Option<Id<GuildMarker>>,
+        channel_id: Id<ChannelMarker>,
+        parent_id: Option<Id<ChannelMarker>>,
+    ) -> bool {
+        let now = time::now_ms() as i64;
+        self.by_guild.with(|all| {
+            let Some(settings) = all.get(&guild_id) else {
+                return false;
+            };
+            let own = |id: Id<ChannelMarker>| {
+                settings
+                    .overrides
+                    .get(&id)
+                    .is_some_and(|o| o.muted.is_active(now))
+            };
+            own(channel_id) || parent_id.is_some_and(own)
+        })
+    }
+
     /// Whether an unread here is shown as important (the bright pill and name). The unread
     /// flags win; without them unreads follow the notification level.
-    #[must_use]
     pub fn unreads_are_important(
         &self,
         guild_id: Option<Id<GuildMarker>>,
@@ -251,18 +230,13 @@ impl GuildSettingsStore {
     ) -> bool {
         // Discord's `resolveUnreadSetting`: threads and DMs always count every message, and so
         // does everything until the user turns on "new notifications".
-        if !self.new_notifications.get()
-            || kind.is_some_and(|kind| matches!(kind, 1 | 3 | 10..=12))
-        {
+        if !self.new_notifications.get() || kind.is_some_and(|kind| matches!(kind, 1 | 3 | 10..=12)) {
             return true;
         }
         let flagged = self.by_guild.with(|all| {
             let settings = all.get(&guild_id)?;
             let channel_flags = |id: Id<ChannelMarker>| {
-                let flags = settings
-                    .overrides
-                    .get(&id)
-                    .map_or(0, |o| o.flags);
+                let flags = settings.overrides.get(&id).map_or(0, |o| o.flags);
                 if flags & CHANNEL_UNREADS_ALL_MESSAGES != 0 {
                     Some(true)
                 } else if flags & CHANNEL_UNREADS_ONLY_MENTIONS != 0 {
@@ -282,16 +256,10 @@ impl GuildSettingsStore {
                 })
         });
         flagged.unwrap_or_else(|| {
-            self.resolved_message_notifications(
-                guild_id,
-                channel_id,
-                parent_id,
-                guild_default,
-            ) == 0
+            self.resolved_message_notifications(guild_id, channel_id, parent_id, guild_default) == 0
         })
     }
 
-    #[must_use]
     pub fn resolved_message_notifications(
         &self,
         guild_id: Option<Id<GuildMarker>>,
@@ -318,56 +286,33 @@ impl GuildSettingsStore {
         })
     }
 
-    #[must_use]
-    pub fn suppresses_everyone(
-        &self,
-        guild_id: Option<Id<GuildMarker>>,
-    ) -> bool {
+    pub fn suppresses_everyone(&self, guild_id: Option<Id<GuildMarker>>) -> bool {
         self.by_guild.with(|all| {
             all.get(&guild_id)
                 .is_some_and(|settings| settings.suppress_everyone)
         })
     }
 
-    #[must_use]
-    pub fn suppresses_roles(
-        &self,
-        guild_id: Option<Id<GuildMarker>>,
-    ) -> bool {
+    pub fn suppresses_roles(&self, guild_id: Option<Id<GuildMarker>>) -> bool {
         self.by_guild.with(|all| {
             all.get(&guild_id)
                 .is_some_and(|settings| settings.suppress_roles)
         })
     }
 
-    #[must_use]
-    pub fn hides_muted_channels(
-        &self,
-        guild_id: Id<GuildMarker>,
-    ) -> bool {
+    pub fn hides_muted_channels(&self, guild_id: Id<GuildMarker>) -> bool {
         self.by_guild.with(|all| {
             all.get(&Some(guild_id))
                 .is_some_and(|settings| settings.hide_muted_channels)
         })
     }
 
-    #[must_use]
-    pub fn of(
-        &self,
-        guild_id: Id<GuildMarker>,
-    ) -> GuildSettings {
-        self.by_guild.with(|all| {
-            all.get(&Some(guild_id))
-                .cloned()
-                .unwrap_or_default()
-        })
+    pub fn of(&self, guild_id: Id<GuildMarker>) -> GuildSettings {
+        self.by_guild
+            .with(|all| all.get(&Some(guild_id)).cloned().unwrap_or_default())
     }
 
-    #[must_use]
-    pub fn guild_mute(
-        &self,
-        guild_id: Id<GuildMarker>,
-    ) -> Option<Mute> {
+    pub fn guild_mute(&self, guild_id: Id<GuildMarker>) -> Option<Mute> {
         let now = time::now_ms() as i64;
         self.by_guild.with(|all| {
             all.get(&Some(guild_id))
@@ -376,7 +321,6 @@ impl GuildSettingsStore {
         })
     }
 
-    #[must_use]
     pub fn channel_override(
         &self,
         guild_id: Id<GuildMarker>,
@@ -390,43 +334,26 @@ impl GuildSettingsStore {
         })
     }
 
-    #[must_use]
     pub fn channel_mute(
         &self,
         guild_id: Id<GuildMarker>,
         channel_id: Id<ChannelMarker>,
     ) -> Option<Mute> {
         let now = time::now_ms() as i64;
-        Some(
-            self.channel_override(guild_id, channel_id)
-                .muted,
-        )
-        .filter(|m| m.is_active(now))
+        Some(self.channel_override(guild_id, channel_id).muted).filter(|m| m.is_active(now))
     }
 
-    #[must_use]
-    pub fn guild_level(
-        &self,
-        guild_id: Id<GuildMarker>,
-        guild_default: u8,
-    ) -> u8 {
+    pub fn guild_level(&self, guild_id: Id<GuildMarker>, guild_default: u8) -> u8 {
         let level = self.of(guild_id).message_notifications;
         if level == 3 { guild_default } else { level }
     }
 
-    pub fn apply_local(
-        &self,
-        guild_id: Id<GuildMarker>,
-        change: impl FnOnce(&mut GuildSettings),
-    ) {
+    pub fn apply_local(&self, guild_id: Id<GuildMarker>, change: impl FnOnce(&mut GuildSettings)) {
         self.by_guild
             .update(|all| change(all.entry(Some(guild_id)).or_default()));
     }
 
-    pub fn replace(
-        &self,
-        entry: &UserGuildSettingsEntry,
-    ) {
+    pub fn replace(&self, entry: &UserGuildSettingsEntry) {
         self.by_guild.update(|all| {
             if all
                 .get(&entry.guild_id)
@@ -440,10 +367,7 @@ impl GuildSettingsStore {
 }
 
 impl Store for GuildSettingsStore {
-    fn handle(
-        &self,
-        action: &Action,
-    ) {
+    fn handle(&self, action: &Action) {
         match action {
             Action::ConnectionOpen { ready, .. } => {
                 let entries = ready
@@ -468,15 +392,12 @@ impl Store for GuildSettingsStore {
                 self.set_new_notifications(
                     ready
                         .notification_flags
-                        .is_some_and(|flags| {
-                            flags & USE_NEW_NOTIFICATIONS != 0
-                        }),
+                        .is_some_and(|flags| flags & USE_NEW_NOTIFICATIONS != 0),
                 );
             }
-            Action::NotificationSettingsUpdate(settings) => self
-                .set_new_notifications(
-                    settings.flags & USE_NEW_NOTIFICATIONS != 0,
-                ),
+            Action::NotificationSettingsUpdate(settings) => {
+                self.set_new_notifications(settings.flags & USE_NEW_NOTIFICATIONS != 0)
+            }
             Action::UserGuildSettingsUpdate(entry) => self.replace(entry),
             _ => {}
         }
@@ -489,13 +410,11 @@ impl Store for GuildSettingsStore {
 
 #[cfg(test)]
 mod tests {
+    use crate::models;
+    use crate::state::wire;
     use serde_json::json;
 
     use super::*;
-    use crate::{
-        models,
-        state::wire,
-    };
 
     fn entry(value: serde_json::Value) -> UserGuildSettingsEntry {
         serde_json::from_str(&value.to_string()).unwrap()
@@ -528,6 +447,9 @@ mod tests {
             bot: false,
             premium_type: None,
             primary_guild: None,
+            avatar_decoration_data: None,
+            collectibles: None,
+            display_name_styles: None,
         };
         store.handle(&Action::ConnectionOpen {
             user,
@@ -544,8 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn a_muted_server_mutes_its_channels_and_a_channel_override_mutes_just_that_one()
-     {
+    fn a_muted_server_mutes_its_channels_and_a_channel_override_mutes_just_that_one() {
         let store = store_with(json!([
             { "guild_id": "10", "muted": true, "channel_overrides": [] },
             { "guild_id": "20", "muted": false, "channel_overrides": [{ "channel_id": "21", "muted": true }, { "channel_id": "22", "muted": false }] },
@@ -559,6 +480,21 @@ mod tests {
             !store.is_channel_muted(Some(id(30)), id(31), None),
             "a server with no entry mutes nothing"
         );
+    }
+
+    #[test]
+    fn a_muted_server_does_not_individually_mute_its_channels() {
+        let store = store_with(json!([
+            { "guild_id": "10", "muted": true, "channel_overrides": [] },
+            { "guild_id": "20", "muted": false, "channel_overrides": [{ "channel_id": "21", "muted": true }, { "channel_id": "50", "muted": true }] },
+        ]));
+        assert!(store.is_guild_muted(id(10)));
+        assert!(store.is_channel_muted(Some(id(10)), id(11), None));
+        assert!(!store.is_channel_individually_muted(Some(id(10)), id(11), None));
+
+        assert!(store.is_channel_individually_muted(Some(id(20)), id(21), None));
+        assert!(store.is_channel_individually_muted(Some(id(20)), id(22), Some(id(50))));
+        assert!(!store.is_channel_individually_muted(Some(id(20)), id(22), Some(id(51))));
     }
 
     #[test]
@@ -599,15 +535,14 @@ mod tests {
             "guild_id": "10", "message_notifications": 1,
             "channel_overrides": [{ "channel_id": "11", "message_notifications": 0 }, { "channel_id": "50", "message_notifications": 2 }, { "channel_id": "13", "message_notifications": 3 }],
         }, { "guild_id": "20", "message_notifications": 3 }]));
-        let level =
-            |guild: u64, channel: u64, parent: Option<u64>, default: u8| {
-                store.resolved_message_notifications(
-                    Some(id(guild)),
-                    id(channel),
-                    parent.map(id),
-                    default,
-                )
-            };
+        let level = |guild: u64, channel: u64, parent: Option<u64>, default: u8| {
+            store.resolved_message_notifications(
+                Some(id(guild)),
+                id(channel),
+                parent.map(id),
+                default,
+            )
+        };
         assert_eq!(level(10, 11, None, 0), 0, "the channel's own");
         assert_eq!(level(10, 12, Some(50), 0), 2, "its category's");
         assert_eq!(level(10, 12, None, 0), 1, "the server's");

@@ -1,11 +1,5 @@
-use std::sync::{
-    Arc,
-    Mutex,
-    atomic::{
-        AtomicBool,
-        Ordering,
-    },
-};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use winit::window::Window;
 
@@ -22,9 +16,7 @@ struct Inner {
 
 impl FrameWaker {
     pub fn wake(&self) {
-        self.inner
-            .woken
-            .store(true, Ordering::Release);
+        self.inner.woken.store(true, Ordering::Release);
         if let Some(window) = self
             .inner
             .window
@@ -36,10 +28,7 @@ impl FrameWaker {
         }
     }
 
-    pub(crate) fn attach(
-        &self,
-        window: Option<Arc<Window>>,
-    ) {
+    pub(crate) fn attach(&self, window: Option<Arc<Window>>) {
         *self
             .inner
             .window
@@ -48,8 +37,6 @@ impl FrameWaker {
     }
 
     pub(crate) fn take_woken(&self) -> bool {
-        self.inner
-            .woken
-            .swap(false, Ordering::AcqRel)
+        self.inner.woken.swap(false, Ordering::AcqRel)
     }
 }

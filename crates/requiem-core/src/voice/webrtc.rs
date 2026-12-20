@@ -1,79 +1,40 @@
-use std::{
-    future,
-    io,
-    net,
-    pin,
-    sync::Arc,
-    time::{
-        Duration,
-        Instant,
-    },
-};
-
-use rtc::{
-    interceptor::Registry,
-    media::Sample,
-    media_stream::MediaStreamTrack,
-    peer_connection::{
-        configuration::{
-            RTCConfigurationBuilder,
-            interceptor_registry::register_default_interceptors,
-            media_engine::{
-                MIME_TYPE_OPUS,
-                MIME_TYPE_VP8,
-                MediaEngine,
-            },
-        },
-        sdp::RTCSessionDescription,
-    },
-    rtp::{
-        Header,
-        Packet,
-    },
-    rtp_transceiver::rtp_sender::{
-        RTCRtpCodec,
-        RTCRtpCodecParameters,
-        RTCRtpCodingParameters,
-        RTCRtpEncodingParameters,
-        RtpCodecKind,
-    },
-};
-use tokio::{
-    sync::mpsc::{
-        UnboundedReceiver,
-        UnboundedSender,
-        unbounded_channel,
-    },
-    time,
-};
-use webrtc::{
-    media_stream::{
-        track_local::{
-            TrackLocal,
-            static_rtp::TrackLocalStaticRTP,
-            static_sample::TrackLocalStaticSample,
-        },
-        track_remote::{
-            TrackRemote,
-            TrackRemoteEvent,
-        },
-    },
-    peer_connection::{
-        PeerConnection,
-        PeerConnectionBuilder,
-        PeerConnectionEventHandler,
-        RTCIceGatheringState,
-        RTCPeerConnectionState,
-    },
-    runtime,
-    runtime::default_runtime,
-};
-
-use super::sdp::{
-    build_fragment,
-    repair_answer,
-};
 use crate::utils::voice_settings;
+use std::future;
+use std::io;
+use std::net;
+use std::pin;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::time;
+use webrtc::runtime;
+
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+use rtc::interceptor::Registry;
+use rtc::media::Sample;
+use rtc::media_stream::MediaStreamTrack;
+use rtc::peer_connection::configuration::RTCConfigurationBuilder;
+use rtc::peer_connection::configuration::interceptor_registry::register_default_interceptors;
+use rtc::peer_connection::configuration::media_engine::{
+    MIME_TYPE_OPUS, MIME_TYPE_VP8, MediaEngine,
+};
+use rtc::peer_connection::sdp::RTCSessionDescription;
+use rtc::rtp::{Header, Packet};
+use rtc::rtp_transceiver::rtp_sender::{
+    RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters,
+    RtpCodecKind,
+};
+use webrtc::media_stream::track_local::TrackLocal;
+use webrtc::media_stream::track_local::static_rtp::TrackLocalStaticRTP;
+use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
+use webrtc::media_stream::track_remote::{TrackRemote, TrackRemoteEvent};
+use webrtc::peer_connection::{
+    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCIceGatheringState,
+    RTCPeerConnectionState,
+};
+use webrtc::runtime::default_runtime;
+
+use super::sdp::{build_fragment, repair_answer};
 
 pub const OPUS_PAYLOAD_TYPE: u8 = 120;
 
@@ -106,10 +67,7 @@ struct Handler {
 
 #[async_trait::async_trait]
 impl PeerConnectionEventHandler for Handler {
-    async fn on_track(
-        &self,
-        track: Arc<dyn TrackRemote>,
-    ) {
+    async fn on_track(&self, track: Arc<dyn TrackRemote>) {
         log::info!(
             "voice: remote track kind={:?} ssrcs={:?}",
             track.kind().await,
@@ -118,18 +76,12 @@ impl PeerConnectionEventHandler for Handler {
         let _ = self.track_tx.send(track);
     }
 
-    async fn on_connection_state_change(
-        &self,
-        state: RTCPeerConnectionState,
-    ) {
+    async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
         log::info!("voice: webrtc connection state -> {state:?}");
         let _ = self.state_tx.send(state);
     }
 
-    async fn on_ice_gathering_state_change(
-        &self,
-        state: RTCIceGatheringState,
-    ) {
+    async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
         log::debug!("voice: ice gathering -> {state:?}");
         let _ = self.gather_tx.send(state);
     }
@@ -170,9 +122,8 @@ impl WebRtcTransport {
                 .register_codec(vp8.clone(), RtpCodecKind::Video)
                 .map_err(|e| e.to_string())?;
         }
-        let registry =
-            register_default_interceptors(Registry::new(), &mut media_engine)
-                .map_err(|e| e.to_string())?;
+        let registry = register_default_interceptors(Registry::new(), &mut media_engine)
+            .map_err(|e| e.to_string())?;
 
         let config = RTCConfigurationBuilder::new()
             .with_ice_servers(vec![])
@@ -188,8 +139,7 @@ impl WebRtcTransport {
         });
 
         let runtime: Arc<dyn runtime::Runtime> = Arc::new(QosRuntime(
-            default_runtime()
-                .ok_or("webrtc runtime not available".to_string())?,
+            default_runtime().ok_or("webrtc runtime not available".to_string())?,
         ));
         let pc: Arc<dyn PeerConnection> = Arc::new(
             PeerConnectionBuilder::new()
@@ -204,21 +154,20 @@ impl WebRtcTransport {
                 .map_err(|e| e.to_string())?,
         );
 
-        let audio_track =
-            Arc::new(TrackLocalStaticRTP::new(MediaStreamTrack::new(
-                "requiem-stream-audio".into(),
-                "requiem-track-audio".into(),
-                "audio".into(),
-                RtpCodecKind::Audio,
-                vec![RTCRtpEncodingParameters {
-                    rtp_coding_parameters: RTCRtpCodingParameters {
-                        ssrc: Some(audio_ssrc),
-                        ..Default::default()
-                    },
-                    codec: opus.rtp_codec.clone(),
+        let audio_track = Arc::new(TrackLocalStaticRTP::new(MediaStreamTrack::new(
+            "requiem-stream-audio".into(),
+            "requiem-track-audio".into(),
+            "audio".into(),
+            RtpCodecKind::Audio,
+            vec![RTCRtpEncodingParameters {
+                rtp_coding_parameters: RTCRtpCodingParameters {
+                    ssrc: Some(audio_ssrc),
                     ..Default::default()
-                }],
-            )));
+                },
+                codec: opus.rtp_codec.clone(),
+                ..Default::default()
+            }],
+        )));
         pc.add_track(Arc::clone(&audio_track) as Arc<dyn TrackLocal>)
             .await
             .map_err(|e| e.to_string())?;
@@ -252,10 +201,7 @@ impl WebRtcTransport {
             None
         };
 
-        let offer = pc
-            .create_offer(None)
-            .await
-            .map_err(|e| e.to_string())?;
+        let offer = pc.create_offer(None).await.map_err(|e| e.to_string())?;
         pc.set_local_description(offer)
             .await
             .map_err(|e| e.to_string())?;
@@ -271,9 +217,7 @@ impl WebRtcTransport {
             gathering_state,
         };
 
-        transport
-            .wait_gathering_complete()
-            .await?;
+        transport.wait_gathering_complete().await?;
         let fragment = transport.offer_fragment().await?;
 
         Ok((transport, fragment))
@@ -302,24 +246,16 @@ impl WebRtcTransport {
         Ok(build_fragment(&desc.sdp))
     }
 
-    pub async fn apply_answer(
-        &self,
-        answer_sdp: &str,
-    ) -> Result<(), String> {
-        let answer = RTCSessionDescription::answer(repair_answer(answer_sdp))
-            .map_err(|e| e.to_string())?;
+    pub async fn apply_answer(&self, answer_sdp: &str) -> Result<(), String> {
+        let answer =
+            RTCSessionDescription::answer(repair_answer(answer_sdp)).map_err(|e| e.to_string())?;
         self.pc
             .set_remote_description(answer)
             .await
             .map_err(|e| e.to_string())
     }
 
-    pub async fn send(
-        &self,
-        seq: u16,
-        timestamp: u32,
-        payload: &[u8],
-    ) -> Result<(), String> {
+    pub async fn send(&self, seq: u16, timestamp: u32, payload: &[u8]) -> Result<(), String> {
         let packet = Packet {
             header: Header {
                 version: 2,
@@ -370,12 +306,10 @@ impl WebRtcTransport {
             .map_err(|e| e.to_string())
     }
 
-    #[must_use]
-    pub const fn audio_ssrc(&self) -> u32 {
+    pub fn audio_ssrc(&self) -> u32 {
         self.audio_ssrc
     }
 
-    #[must_use]
     pub fn video_ssrc(&self) -> u32 {
         self.video_ssrc.unwrap_or(0)
     }
@@ -389,9 +323,7 @@ pub async fn recv_rtp(track: &Arc<dyn TrackRemote>) -> Option<Packet> {
     loop {
         match track.poll().await? {
             TrackRemoteEvent::OnRtpPacket(packet) => return Some(packet),
-            TrackRemoteEvent::OnEnded | TrackRemoteEvent::OnEnding => {
-                return None;
-            }
+            TrackRemoteEvent::OnEnded | TrackRemoteEvent::OnEnding => return None,
             _ => continue,
         }
     }
@@ -409,7 +341,7 @@ const DSCP_EF_TOS: u32 = 46 << 2;
 impl runtime::Runtime for QosRuntime {
     fn spawn(
         &self,
-        future: pin::Pin<Box<dyn Future<Output = ()> + Send>>,
+        future: pin::Pin<Box<dyn future::Future<Output = ()> + Send>>,
     ) -> Box<dyn runtime::JoinHandle> {
         self.0.spawn(future)
     }
@@ -417,7 +349,7 @@ impl runtime::Runtime for QosRuntime {
     fn spawn_reactor(
         &self,
         pool: usize,
-        future: pin::Pin<Box<dyn Future<Output = ()> + Send>>,
+        future: pin::Pin<Box<dyn future::Future<Output = ()> + Send>>,
     ) -> Box<dyn runtime::JoinHandle> {
         self.0.spawn_reactor(pool, future)
     }
@@ -426,11 +358,10 @@ impl runtime::Runtime for QosRuntime {
         &self,
         socket: net::UdpSocket,
     ) -> io::Result<Arc<dyn runtime::AsyncUdpSocket>> {
-        if voice_settings::get().qos
-            && let Err(err) =
-                socket2::SockRef::from(&socket).set_tos_v4(DSCP_EF_TOS)
-        {
-            log::debug!("voice: could not mark the socket for QoS: {err}");
+        if voice_settings::get().qos {
+            if let Err(err) = socket2::SockRef::from(&socket).set_tos_v4(DSCP_EF_TOS) {
+                log::debug!("voice: could not mark the socket for QoS: {err}");
+            }
         }
         self.0.wrap_udp_socket(socket)
     }
@@ -447,8 +378,9 @@ impl runtime::Runtime for QosRuntime {
         remote_addr: net::SocketAddr,
     ) -> pin::Pin<
         Box<
-            dyn Future<Output = io::Result<Arc<dyn runtime::AsyncTcpStream>>>
-                + Send
+            dyn future::Future<
+                    Output = io::Result<Arc<dyn runtime::AsyncTcpStream>>,
+                > + Send
                 + 'a,
         >,
     > {
@@ -460,7 +392,7 @@ impl runtime::Runtime for QosRuntime {
         host: &'a str,
     ) -> pin::Pin<
         Box<
-            dyn Future<Output = io::Result<Vec<net::SocketAddr>>>
+            dyn future::Future<Output = io::Result<Vec<net::SocketAddr>>>
                 + Send
                 + 'a,
         >,
@@ -475,27 +407,21 @@ impl runtime::Runtime for QosRuntime {
     fn sleep(
         &self,
         duration: Duration,
-    ) -> pin::Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
+    ) -> pin::Pin<Box<dyn future::Future<Output = ()> + Send + 'static>> {
         self.0.sleep(duration)
     }
 
-    fn interval(
-        &self,
-        period: Duration,
-    ) -> Box<dyn runtime::AsyncInterval> {
+    fn interval(&self, period: Duration) -> Box<dyn runtime::AsyncInterval> {
         self.0.interval(period)
     }
 
-    fn block_on(
-        &self,
-        future: pin::Pin<Box<dyn Future<Output = ()> + '_>>,
-    ) {
-        self.0.block_on(future);
+    fn block_on(&self, future: pin::Pin<Box<dyn future::Future<Output = ()> + '_>>) {
+        self.0.block_on(future)
     }
 
     fn yield_now(
-        &self
-    ) -> pin::Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
+        &self,
+    ) -> pin::Pin<Box<dyn future::Future<Output = ()> + Send + 'static>> {
         self.0.yield_now()
     }
 

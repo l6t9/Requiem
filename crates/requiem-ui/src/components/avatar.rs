@@ -1,28 +1,16 @@
+use crate::classes::avatar as cls;
+use crate::style::ComputedStyle;
+use crate::widget::primitives;
 use std::rc::Rc;
 
-use skia_safe::{
-    Color,
-    Image,
-    Typeface,
-};
+use skia_safe::{Canvas, Color, Image, Typeface};
 
-use crate::{
-    classes::avatar as cls,
-    node::{
-        ImageBinding,
-        Node,
-    },
-    signal::Signal,
-    widget::{
-        primitives,
-        primitives::{
-            AvatarShape,
-            AvatarWidget,
-            FallbackIcon,
-            StatusCutout,
-        },
-    },
+use crate::node::{ImageBinding, Node};
+use crate::signal::Signal;
+use crate::widget::primitives::{
+    AvatarShape, AvatarWidget, FallbackIcon, ImageWidget, StatusCutout,
 };
+use crate::widget::{AbsoluteRect, Widget};
 
 #[derive(Default)]
 pub struct AvatarProps {
@@ -42,6 +30,20 @@ pub struct AvatarProps {
 
     /// Replaces `image` when the signal changes, without rebuilding the node.
     pub image_binding: Option<ImageBinding>,
+
+    /// Transparent collectible overlay drawn on top of the avatar.
+    pub decoration: Option<Image>,
+
+    /// Animated overlay, used when the decoration has a hover animation.
+    pub decoration_widget: Option<Rc<dyn Widget>>,
+}
+
+struct SharedWidget(Rc<dyn Widget>);
+
+impl Widget for SharedWidget {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
+        self.0.paint(canvas, rect, style);
+    }
 }
 
 crate::builder_fields!(AvatarProps {
@@ -52,15 +54,19 @@ crate::builder_fields!(AvatarProps {
     shape: AvatarShape,
     opt status_cutout: StatusCutout,
     opt fallback_icon: FallbackIcon,
+    opt decoration: Image,
 });
 
 impl AvatarProps {
-    #[must_use]
     pub fn build(self) -> Node {
         avatar(self)
     }
 
-    #[must_use]
+    pub fn decoration_widget(mut self, widget: Rc<dyn Widget>) -> Self {
+        self.decoration_widget = Some(widget);
+        self
+    }
+
     pub fn bind_image(
         mut self,
         tick: Signal<u64>,
@@ -74,11 +80,8 @@ impl AvatarProps {
     }
 }
 
-#[must_use]
 pub fn avatar(props: AvatarProps) -> Node {
-    let typeface = props
-        .typeface
-        .expect("AvatarProps::typeface is required");
+    let typeface = props.typeface.expect("AvatarProps::typeface is required");
     let widget = AvatarWidget::new(
         props.image,
         props.fallback_initial,
@@ -106,7 +109,6 @@ pub enum AvatarStatusSize {
     Px120,
 }
 
-#[must_use]
 pub fn avatar_with_status(
     props: AvatarProps,
     size: AvatarStatusSize,
@@ -144,6 +146,8 @@ pub fn avatar_with_status(
             StatusCutout::ROUND_120,
         ),
     };
+    let decoration = props.decoration.clone();
+    let decoration_widget = props.decoration_widget.clone();
     let props = match status {
         Some(_) => props.status_cutout(cutout),
         None => props,
@@ -151,6 +155,14 @@ pub fn avatar_with_status(
     let mut wrap = super::div()
         .class(wrap_class)
         .child(props.build().class(avatar_class));
+    if let Some(image) = decoration {
+        wrap = wrap.child(
+            Node::new("div", ImageWidget::new(Some(image))).class(cls::DECORATION),
+        );
+    }
+    if let Some(widget) = decoration_widget {
+        wrap = wrap.child(Node::new("div", SharedWidget(widget)).class(cls::DECORATION));
+    }
     if let Some(status) = status {
         wrap = wrap.child(super::status_indicator(status).class(dot_class));
     }

@@ -2,10 +2,7 @@ use serde::Deserialize;
 
 use super::id::{
     Id,
-    marker::{
-        ApplicationMarker,
-        CommandMarker,
-    },
+    marker::{ApplicationMarker, CommandMarker},
 };
 
 pub mod option_type {
@@ -22,7 +19,7 @@ pub mod option_type {
     pub const ATTACHMENT: u8 = 11;
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct CommandChoice {
     pub name: String,
     pub value: serde_json::Value,
@@ -41,12 +38,12 @@ pub struct CommandOption {
     pub choices: Vec<CommandChoice>,
 
     #[serde(default)]
-    pub options: Vec<Self>,
+    pub options: Vec<CommandOption>,
     #[serde(default)]
     pub autocomplete: bool,
 }
 
-const fn chat_input() -> u8 {
+fn chat_input() -> u8 {
     1
 }
 
@@ -66,7 +63,7 @@ pub struct ApplicationCommand {
     pub version: Option<Id<CommandMarker>>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct CommandApp {
     pub id: Id<ApplicationMarker>,
     pub name: String,
@@ -93,7 +90,6 @@ pub struct CommandEntry {
 }
 
 impl CommandEntry {
-    #[must_use]
     pub fn display(&self) -> String {
         let mut text = self.command.name.clone();
         for (_, name) in &self.path {
@@ -105,24 +101,15 @@ impl CommandEntry {
 }
 
 impl CommandIndex {
-    #[must_use]
-    pub fn app(
-        &self,
-        application_id: Id<ApplicationMarker>,
-    ) -> Option<&CommandApp> {
+    pub fn app(&self, application_id: Id<ApplicationMarker>) -> Option<&CommandApp> {
         self.applications
             .iter()
             .find(|app| app.id == application_id)
     }
 
-    #[must_use]
     pub fn entries(&self) -> Vec<CommandEntry> {
         let mut entries = Vec::new();
-        for command in self
-            .application_commands
-            .iter()
-            .filter(|c| c.kind == 1)
-        {
+        for command in self.application_commands.iter().filter(|c| c.kind == 1) {
             let has_subcommands = command.options.iter().any(|o| {
                 matches!(
                     o.kind,

@@ -1,51 +1,31 @@
+use requiem_core::ui::context_menu;
+use requiem_core::ui::context_menus;
+use requiem_core::ui::create_guild::Step;
+use requiem_core::ui::create_guild;
+use requiem_core::ui::devtools;
+use requiem_core::ui::inbox;
+use requiem_core::ui::message_keys;
+use requiem_core::ui::message_list;
+use requiem_core::ui::new_message;
+use requiem_core::ui::popouts;
+use requiem_core::ui::quick_switcher;
+use requiem_core::ui::shortcuts_dialog;
+use requiem_core::ui;
+use requiem_core::utils::link;
+use requiem_ui::event::EventResult;
+use requiem_ui::paint;
 use std::rc::Rc;
 
-use requiem_core::{
-    keybinds::{
-        self,
-        Action,
-    },
-    models::{
-        Id,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-        },
-    },
-    state::AppState,
-    ui,
-    ui::{
-        RootSignals,
-        context_menu,
-        context_menus,
-        create_guild,
-        create_guild::Step,
-        devtools,
-        emoji_picker::PickerTab,
-        inbox,
-        message_keys,
-        message_list,
-        navigation::{
-            self,
-            Place,
-        },
-        new_message,
-        popouts,
-        quick_switcher,
-        shortcuts_dialog,
-    },
-    utils::link,
-};
-use requiem_ui::{
-    event::{
-        EventResult,
-        MouseButton,
-        UiEvent,
-    },
-    keymap::Chord,
-    paint,
-    widget::WidgetTree,
-};
+use requiem_core::keybinds::{self, Action};
+use requiem_core::models::Id;
+use requiem_core::models::id::marker::{ChannelMarker, GuildMarker};
+use requiem_core::ui::emoji_picker::PickerTab;
+use requiem_core::ui::navigation::{self, Place};
+use requiem_core::state::AppState;
+use requiem_core::ui::RootSignals;
+use requiem_ui::event::{MouseButton, UiEvent};
+use requiem_ui::keymap::Chord;
+use requiem_ui::widget::WidgetTree;
 
 use crate::features::title_bar;
 
@@ -79,39 +59,27 @@ fn current_channel(env: &ShortcutEnv) -> Option<Id<ChannelMarker>> {
     ui::displayed_channel(&env.state, selected(env)).map(|c| c.id)
 }
 
-fn go_to_guild(
-    env: &ShortcutEnv,
-    guild: Option<Id<GuildMarker>>,
-) {
+fn go_to_guild(env: &ShortcutEnv, guild: Option<Id<GuildMarker>>) {
     match guild {
         None => {
             navigation::note_home();
             (env.open_home)();
         }
         Some(guild_id) => {
-            if let Some(channel) =
-                navigation::channel_for_guild(&env.state, guild_id)
-            {
+            if let Some(channel) = navigation::channel_for_guild(&env.state, guild_id) {
                 (env.signals.on_select_channel)(channel);
             }
         }
     }
 }
 
-fn select(
-    env: &ShortcutEnv,
-    channel: Option<Id<ChannelMarker>>,
-) {
+fn select(env: &ShortcutEnv, channel: Option<Id<ChannelMarker>>) {
     if let Some(channel) = channel {
         (env.signals.on_select_channel)(channel);
     }
 }
 
-pub fn run(
-    env: &ShortcutEnv,
-    tree: &mut WidgetTree,
-    action: Action,
-) -> bool {
+pub fn run(env: &ShortcutEnv, tree: &mut WidgetTree, action: Action) -> bool {
     let anywhere = matches!(
         action,
         Action::ToggleHotkeys
@@ -136,12 +104,8 @@ pub fn run(
             let step = if action == Action::ChannelNext { 1 } else { -1 };
             select(env, navigation::step_channel(&env.state, sel, step));
         }
-        Action::NavigateBack => {
-            title_bar::go_back(&env.signals.on_select_channel);
-        }
-        Action::NavigateForward => {
-            title_bar::go_forward(&env.signals.on_select_channel);
-        }
+        Action::NavigateBack => title_bar::go_back(&env.signals.on_select_channel),
+        Action::NavigateForward => title_bar::go_forward(&env.signals.on_select_channel),
         Action::UnreadNext | Action::UnreadPrev => {
             let step = if action == Action::UnreadNext { 1 } else { -1 };
             select(env, navigation::next_unread(&env.state, sel, step));
@@ -150,8 +114,7 @@ pub fn run(
             let step = if action == Action::MentionNext { 1 } else { -1 };
             select(env, navigation::next_mention(&env.state, sel, step));
         }
-        Action::TogglePreviousGuild => match navigation::place(&env.state, sel)
-        {
+        Action::TogglePreviousGuild => match navigation::place(&env.state, sel) {
             Place::Guild(_) => go_to_guild(env, None),
             Place::Home => {
                 if let Some(previous) = navigation::previous_guild() {
@@ -159,12 +122,10 @@ pub fn run(
                 }
             }
         },
-        Action::JumpToGuild(n) => {
-            match navigation::guild_slot(&env.state, usize::from(n)) {
-                Ok(guild) => go_to_guild(env, guild),
-                Err(()) => return false,
-            }
-        }
+        Action::JumpToGuild(n) => match navigation::guild_slot(&env.state, usize::from(n)) {
+            Ok(guild) => go_to_guild(env, guild),
+            Err(()) => return false,
+        },
         Action::QuickSwitcher => {
             if quick_switcher::is_open() {
                 quick_switcher::close();
@@ -172,11 +133,13 @@ pub fn run(
                 quick_switcher::open();
             }
         }
-        Action::CreateGuild => create_guild::open(if create_guild::is_open() {
-            Step::Join
-        } else {
-            Step::Templates
-        }),
+        Action::CreateGuild => {
+            create_guild::open(if create_guild::is_open() {
+                Step::Join
+            } else {
+                Step::Templates
+            })
+        }
         Action::CreateDmGroup => {
             if !matches!(navigation::place(&env.state, sel), Place::Home) {
                 go_to_guild(env, None);
@@ -185,37 +148,27 @@ pub fn run(
         }
         Action::MarkChannelRead => {
             if let Some(channel) = current_channel(env) {
-                env.state
-                    .read_states
-                    .mark_channel_read(channel);
+                env.state.read_states.mark_channel_read(channel);
             }
         }
         Action::MarkServerRead => match navigation::place(&env.state, sel) {
-            Place::Guild(guild) => env
-                .state
-                .read_states
-                .mark_guild_read(guild),
+            Place::Guild(guild) => env.state.read_states.mark_guild_read(guild),
             Place::Home => {
                 for channel in navigation::dm_channels(&env.state) {
-                    env.state
-                        .read_states
-                        .mark_channel_read(channel);
+                    env.state.read_states.mark_channel_read(channel);
                 }
             }
         },
         Action::ToggleInbox => {
-            let Some(anchor) =
-                paint::rect_of_dom_id(tree, title_bar::INBOX_BUTTON_DOM_ID)
-            else {
+            let Some(anchor) = paint::rect_of_dom_id(
+                tree,
+                title_bar::INBOX_BUTTON_DOM_ID,
+            ) else {
                 return false;
             };
             inbox::toggle(anchor);
         }
-        Action::ToggleUsers => env
-            .signals
-            .member_list
-            .open
-            .update(|open| *open = !*open),
+        Action::ToggleUsers => env.signals.member_list.open.update(|open| *open = !*open),
         Action::SearchEmojis | Action::SearchGifs => {
             if current_channel(env).is_none() {
                 return false;
@@ -259,10 +212,7 @@ pub fn run(
             if !ui::can_attach_files(&env.state, sel) {
                 return false;
             }
-            (env.signals
-                .attachments
-                .backend
-                .pick_files)(channel);
+            (env.signals.attachments.backend.pick_files)(channel);
         }
         Action::ToggleMute => (env.signals.on_toggle_mute)(),
         Action::ToggleDeafen => (env.signals.on_toggle_deafen)(),
@@ -271,21 +221,21 @@ pub fn run(
                 return false;
             };
 
-            if prefill_channel
-                && channel.guild_id.is_some()
-                && !channel.is_obfuscated()
-                && let Some(name) = &channel.name {
-                    env.signals
-                        .search
-                        .set_text(format!("in: {name} "));
+            if prefill_channel && channel.guild_id.is_some() && !channel.is_obfuscated() {
+                if let Some(name) = &channel.name {
+                    env.signals.search.set_text(format!("in: {name} "));
                 }
+            }
             env.signals.search.popout_open.set(true);
         }
         Action::ToggleHotkeys => shortcuts_dialog::toggle(),
         Action::ToggleHelp => link::open_url("https://support.discord.com"),
         Action::CopyChannelLink => {
             let Some((guild, channel)) = current_channel(env).map(|id| {
-                (ui::find_channel(&env.state, id).map(|(g, _)| g), id)
+                (
+                    ui::find_channel(&env.state, id).map(|(g, _)| g),
+                    id,
+                )
             }) else {
                 return false;
             };
@@ -300,10 +250,7 @@ pub fn run(
     true
 }
 
-fn scroll_messages(
-    tree: &mut WidgetTree,
-    up: bool,
-) -> bool {
+fn scroll_messages(tree: &mut WidgetTree, up: bool) -> bool {
     let Some(list) = message_keys::list_id(tree) else {
         return false;
     };
@@ -353,5 +300,8 @@ fn open_context_menu(tree: &mut WidgetTree) -> bool {
             button: MouseButton::Right,
         },
     );
-    matches!(result, EventResult::Handled)
+    matches!(
+        result,
+        EventResult::Handled
+    )
 }

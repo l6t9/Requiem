@@ -3,7 +3,6 @@ use serde_json::Value;
 pub const EMPTY_ANIMATION: &str =
     r#"{"v":"5.7.0","fr":60,"ip":0,"op":2,"w":24,"h":24,"layers":[]}"#;
 
-#[must_use]
 pub fn asset_json(name: &str) -> &'static str {
     requiem_asset_store::get()
         .and_then(|store| store.lottie(name))
@@ -36,18 +35,10 @@ pub fn fix_leading_subtract_masks(json: &str) -> serde_json::Result<String> {
     };
     lists.extend(layers);
     if let Some(Value::Array(assets)) = assets {
-        lists.extend(
-            assets
-                .iter_mut()
-                .filter_map(|a| a.get_mut("layers")),
-        );
+        lists.extend(assets.iter_mut().filter_map(|a| a.get_mut("layers")));
     }
     for list in lists {
-        for layer in list
-            .as_array_mut()
-            .into_iter()
-            .flatten()
-        {
+        for layer in list.as_array_mut().into_iter().flatten() {
             let Some(masks) = layer
                 .get_mut("masksProperties")
                 .and_then(Value::as_array_mut)
@@ -55,8 +46,7 @@ pub fn fix_leading_subtract_masks(json: &str) -> serde_json::Result<String> {
                 continue;
             };
             let leading_subtract = masks.first().is_some_and(|m| {
-                m["mode"] == "s"
-                    && m.get("inv").and_then(Value::as_bool) != Some(true)
+                m["mode"] == "s" && m.get("inv").and_then(Value::as_bool) != Some(true)
             });
             if leading_subtract {
                 const BIG: f64 = 100_000.0;
@@ -83,9 +73,7 @@ fn fix_mask_gaps_in_place(value: &mut Value) {
     match value {
         Value::Object(map) => {
             if let Some(Value::Array(masks)) = map.get_mut("masksProperties") {
-                masks.retain(|m| {
-                    m.get("mode").and_then(Value::as_str) == Some("s")
-                });
+                masks.retain(|m| m.get("mode").and_then(Value::as_str) == Some("s"));
                 for mask in masks {
                     collapse_one_mask_gap(mask);
                 }
@@ -153,9 +141,7 @@ fn collapse_one_mask_gap(mask: &mut Value) {
         return;
     };
 
-    let v_points: Vec<Value> = (0..vertex_count)
-        .map(|_| first_point.clone())
-        .collect();
+    let v_points: Vec<Value> = (0..vertex_count).map(|_| first_point.clone()).collect();
     let zero_tangents: Vec<Value> = (0..vertex_count)
         .map(|_| serde_json::json!([0, 0]))
         .collect();
@@ -172,41 +158,31 @@ fn collapse_one_mask_gap(mask: &mut Value) {
         {"t": expand_start, "s": [degenerate_shape], "i": ease, "o": ease_in},
     ]);
 
-    if let (Value::Object(map), Value::Array(new_kfs)) = (mask, new_keyframes)
-        && let Some(Value::Array(kfs)) = map
-            .get_mut("pt")
-            .and_then(|pt| pt.get_mut("k"))
-        {
+    if let (Value::Object(map), Value::Array(new_kfs)) = (mask, new_keyframes) {
+        if let Some(Value::Array(kfs)) = map.get_mut("pt").and_then(|pt| pt.get_mut("k")) {
             for (offset, kf) in new_kfs.into_iter().enumerate() {
                 kfs.insert(gap_start_idx + 1 + offset, kf);
             }
         }
+    }
 }
 
-pub fn recolor_fills_and_strokes(
-    json: &str,
-    r: f64,
-    g: f64,
-    b: f64,
-) -> serde_json::Result<String> {
+pub fn recolor_fills_and_strokes(json: &str, r: f64, g: f64, b: f64) -> serde_json::Result<String> {
     let mut value: Value = serde_json::from_str(json)?;
     recolor_in_place(&mut value, r, g, b);
     serde_json::to_string(&value)
 }
 
-fn recolor_in_place(
-    value: &mut Value,
-    r: f64,
-    g: f64,
-    b: f64,
-) {
+fn recolor_in_place(value: &mut Value, r: f64, g: f64, b: f64) {
     match value {
         Value::Object(map) => {
-            let is_fill_or_stroke = matches!(map.get("ty"), Some(Value::String(t)) if t == "fl" || t == "st");
-            if is_fill_or_stroke
-                && let Some(color_prop) = map.get_mut("c") {
+            let is_fill_or_stroke =
+                matches!(map.get("ty"), Some(Value::String(t)) if t == "fl" || t == "st");
+            if is_fill_or_stroke {
+                if let Some(color_prop) = map.get_mut("c") {
                     recolor_color_property(color_prop, r, g, b);
                 }
+            }
             for v in map.values_mut() {
                 recolor_in_place(v, r, g, b);
             }
@@ -220,12 +196,7 @@ fn recolor_in_place(
     }
 }
 
-fn recolor_color_property(
-    color_prop: &mut Value,
-    r: f64,
-    g: f64,
-    b: f64,
-) {
+fn recolor_color_property(color_prop: &mut Value, r: f64, g: f64, b: f64) {
     let Some(Value::Array(k)) = color_prop.get_mut("k") else {
         return;
     };
@@ -246,12 +217,7 @@ fn recolor_color_property(
     }
 }
 
-fn set_rgb(
-    rgba: &mut [Value],
-    r: f64,
-    g: f64,
-    b: f64,
-) {
+fn set_rgb(rgba: &mut [Value], r: f64, g: f64, b: f64) {
     if rgba.len() >= 3 {
         rgba[0] = serde_json::json!(r);
         rgba[1] = serde_json::json!(g);
@@ -261,32 +227,22 @@ fn set_rgb(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        env,
-        fs,
-    };
-
-    use skia_safe::{
-        AlphaType,
-        Color,
-        ColorType,
-        ImageInfo,
-        Rect,
-        skottie,
-        surfaces,
-    };
-
+    use skia_safe::AlphaType;
+    use skia_safe::Color;
+    use skia_safe::ColorType;
+    use skia_safe::ImageInfo;
+    use skia_safe::Rect;
+    use skia_safe::skottie;
+    use skia_safe::surfaces;
+    use std::env;
+    use std::fs;
     use super::*;
 
     #[test]
     fn leading_subtract_masks_get_a_full_add_mask_in_front() {
         let raw = r#"{"layers":[{"ty":4,"masksProperties":[{"mode":"s","pt":{"a":0,"k":{}}}]},{"ty":4,"masksProperties":[{"mode":"a","pt":{"a":0,"k":{}}}]}]}"#;
-        let fixed: Value =
-            serde_json::from_str(&fix_leading_subtract_masks(raw).unwrap())
-                .unwrap();
-        let first = fixed["layers"][0]["masksProperties"]
-            .as_array()
-            .unwrap();
+        let fixed: Value = serde_json::from_str(&fix_leading_subtract_masks(raw).unwrap()).unwrap();
+        let first = fixed["layers"][0]["masksProperties"].as_array().unwrap();
         assert_eq!(first.len(), 2);
         assert_eq!(first[0]["mode"], "a");
         assert_eq!(first[1]["mode"], "s");
@@ -309,20 +265,15 @@ mod tests {
     fn fixes_mask_gaps_on_the_real_mic_icon() {
         let Some(raw) = pristine("mic") else { return };
         let raw = raw.as_str();
-        let cleaned =
-            fix_mask_gaps(raw).expect("valid JSON in, valid JSON out");
+        let cleaned = fix_mask_gaps(raw).expect("valid JSON in, valid JSON out");
         let after: Value = serde_json::from_str(&cleaned).unwrap();
 
-        let comp0 = after["assets"][0]["layers"]
-            .as_array()
-            .unwrap();
+        let comp0 = after["assets"][0]["layers"].as_array().unwrap();
         let mprecomp = comp0
             .iter()
             .find(|l| l["nm"] == "Microphone_precomp")
             .unwrap();
-        let masks = mprecomp["masksProperties"]
-            .as_array()
-            .unwrap();
+        let masks = mprecomp["masksProperties"].as_array().unwrap();
         assert_eq!(
             masks.len(),
             1,
@@ -393,9 +344,7 @@ mod tests {
         let raw = r#"{"masksProperties":[{"mode":"a","pt":{"a":0,"k":{}},"o":{"a":0,"k":100}},{"mode":"s","pt":{"a":0,"k":{}},"o":{"a":0,"k":100}}]}"#;
         let cleaned = fix_mask_gaps(raw).unwrap();
         let after: Value = serde_json::from_str(&cleaned).unwrap();
-        let masks = after["masksProperties"]
-            .as_array()
-            .unwrap();
+        let masks = after["masksProperties"].as_array().unwrap();
         assert_eq!(masks.len(), 1);
         assert_eq!(masks[0]["mode"], "s");
     }
@@ -436,8 +385,7 @@ mod tests {
     fn recolors_real_mic_icon_fills() {
         let Some(raw) = pristine("mic") else { return };
         let raw = raw.as_str();
-        let cleaned =
-            recolor_fills_and_strokes(raw, 0.671, 0.675, 0.698).unwrap();
+        let cleaned = recolor_fills_and_strokes(raw, 0.671, 0.675, 0.698).unwrap();
         assert!(
             !cleaned.contains("0.345098039216"),
             "the original blurple fill should be gone"
@@ -456,33 +404,15 @@ mod tests {
         assert_eq!(after["o"]["k"], serde_json::json!(100));
     }
 
-    fn render(
-        json: &str,
-        frame: f64,
-        size: i32,
-    ) -> Vec<u8> {
-        let animation =
-            skottie::Animation::from_str(json).expect("valid lottie");
+    fn render(json: &str, frame: f64, size: i32) -> Vec<u8> {
+        let animation = skottie::Animation::from_str(json).expect("valid lottie");
         let mut surface = surfaces::raster_n32_premul((size, size)).unwrap();
-        surface
-            .canvas()
-            .clear(Color::TRANSPARENT);
+        surface.canvas().clear(Color::TRANSPARENT);
         animation.seek_frame(frame);
-        animation
-            .render(surface.canvas(), Rect::from_wh(size as f32, size as f32));
-        let info = ImageInfo::new(
-            (size, size),
-            ColorType::RGBA8888,
-            AlphaType::Premul,
-            None,
-        );
+        animation.render(surface.canvas(), Rect::from_wh(size as f32, size as f32));
+        let info = ImageInfo::new((size, size), ColorType::RGBA8888, AlphaType::Premul, None);
         let mut pixels = vec![0u8; (size * size * 4) as usize];
-        assert!(surface.read_pixels(
-            &info,
-            &mut pixels,
-            (size * 4) as usize,
-            (0, 0)
-        ));
+        assert!(surface.read_pixels(&info, &mut pixels, (size * 4) as usize, (0, 0)));
         pixels
     }
 
@@ -492,8 +422,7 @@ mod tests {
             let Some(raw) = pristine(name) else { return };
             let json = fix_mask_gaps(&raw).unwrap();
             let doc: Value = serde_json::from_str(&json).unwrap();
-            let (ip, op) =
-                (doc["ip"].as_f64().unwrap(), doc["op"].as_f64().unwrap());
+            let (ip, op) = (doc["ip"].as_f64().unwrap(), doc["op"].as_f64().unwrap());
             for i in 0..8 {
                 let frame = ip + (op - ip - 1.0) * i as f64 / 7.0;
                 let pixels = render(&json, frame, 96);

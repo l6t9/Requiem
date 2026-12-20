@@ -1,30 +1,16 @@
-use std::{
-    any::Any,
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::HashMap,
-    fmt as std_fmt,
-    hash,
-    mem,
-    path,
-    rc::{
-        Rc,
-        Weak,
-    },
-};
+use crate::paint;
+use crate::perf::Phase;
+use crate::perf;
+use std::any::Any;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::fmt as std_fmt;
+use std::hash;
+use std::mem;
+use std::path;
+use std::rc::{Rc, Weak};
 
-use crate::{
-    paint,
-    perf,
-    perf::Phase,
-    widget::{
-        Widget,
-        WidgetId,
-        WidgetTree,
-    },
-};
+use crate::widget::{Widget, WidgetId, WidgetTree};
 
 thread_local! {
 
@@ -43,7 +29,6 @@ pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
     out
 }
 
-#[must_use]
 pub fn set_owner(owner: u64) -> u64 {
     ACTIVE_OWNER.with(|o| o.replace(owner))
 }
@@ -66,13 +51,8 @@ struct EffectState {
     owner: u64,
 }
 
-fn run_effect(
-    effect: &Rc<EffectState>,
-    tree: &mut WidgetTree,
-) {
-    effect
-        .generation
-        .set(effect.generation.get() + 1);
+fn run_effect(effect: &Rc<EffectState>, tree: &mut WidgetTree) {
+    effect.generation.set(effect.generation.get() + 1);
     RUNNING.with(|stack| stack.borrow_mut().push(effect.clone()));
     (effect.run)(tree);
     RUNNING.with(|stack| {
@@ -87,10 +67,7 @@ fn run_effect(
 )]
 pub struct Effect(Rc<EffectState>);
 
-pub fn create_effect(
-    f: impl Fn(&mut WidgetTree) + 'static,
-    tree: &mut WidgetTree,
-) -> Effect {
+pub fn create_effect(f: impl Fn(&mut WidgetTree) + 'static, tree: &mut WidgetTree) -> Effect {
     let effect = Rc::new(EffectState {
         id: next_effect_id(),
         run: Box::new(f),
@@ -116,10 +93,7 @@ fn flush_pending(tree: &mut WidgetTree) -> bool {
             if pending.is_empty() {
                 return Vec::new();
             }
-            pending
-                .drain()
-                .map(|(_, effect)| effect)
-                .collect()
+            pending.drain().map(|(_, effect)| effect).collect()
         });
         if batch.is_empty() {
             break;
@@ -154,22 +128,19 @@ pub struct Signal<T>(Rc<RefCell<SignalInner<T>>>);
 
 impl<T> Clone for Signal<T> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Signal(self.0.clone())
     }
 }
 
 impl<T> std_fmt::Debug for Signal<T> {
-    fn fmt(
-        &self,
-        f: &mut std_fmt::Formatter<'_>,
-    ) -> std_fmt::Result {
+    fn fmt(&self, f: &mut std_fmt::Formatter<'_>) -> std_fmt::Result {
         f.write_str("Signal(..)")
     }
 }
 
 impl<T> Signal<T> {
     pub fn new(value: T) -> Self {
-        Self(Rc::new(RefCell::new(SignalInner {
+        Signal(Rc::new(RefCell::new(SignalInner {
             value,
             subscribers: Vec::new(),
         })))
@@ -185,38 +156,25 @@ impl<T> Signal<T> {
             match inner
                 .subscribers
                 .iter_mut()
-                .find(|(weak, _)| {
-                    weak.upgrade()
-                        .is_some_and(|e| e.id == effect.id)
-                }) {
+                .find(|(weak, _)| weak.upgrade().is_some_and(|e| e.id == effect.id))
+            {
                 Some(entry) => entry.1 = generation,
-                None => inner
-                    .subscribers
-                    .push((Rc::downgrade(&effect), generation)),
+                None => inner.subscribers.push((Rc::downgrade(&effect), generation)),
             }
         });
     }
 
-    pub fn with<R>(
-        &self,
-        f: impl FnOnce(&T) -> R,
-    ) -> R {
+    pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         self.track();
         f(&self.0.borrow().value)
     }
 
-    pub fn with_untracked<R>(
-        &self,
-        f: impl FnOnce(&T) -> R,
-    ) -> R {
+    pub fn with_untracked<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         f(&self.0.borrow().value)
     }
 
     #[track_caller]
-    pub fn set(
-        &self,
-        value: T,
-    ) {
+    pub fn set(&self, value: T) {
         if perf::profile_paint() {
             let at = std::panic::Location::caller();
             perf::record_widget_paint(
@@ -236,10 +194,7 @@ impl<T> Signal<T> {
     }
 
     #[track_caller]
-    pub fn update(
-        &self,
-        f: impl FnOnce(&mut T),
-    ) {
+    pub fn update(&self, f: impl FnOnce(&mut T)) {
         if perf::profile_paint() {
             let at = std::panic::Location::caller();
             perf::record_widget_paint(
@@ -259,10 +214,7 @@ impl<T> Signal<T> {
     }
 
     /// Changes the value without waking anyone. Pair it with `notify` or a narrower signal.
-    pub fn update_silent(
-        &self,
-        f: impl FnOnce(&mut T),
-    ) {
+    pub fn update_silent(&self, f: impl FnOnce(&mut T)) {
         f(&mut self.0.borrow_mut().value);
     }
 
@@ -274,12 +226,10 @@ impl<T> Signal<T> {
     fn schedule_subscribers(&self) {
         let mut inner = self.0.borrow_mut();
 
-        inner
-            .subscribers
-            .retain(|(weak, generation)| {
-                weak.upgrade()
-                    .is_some_and(|e| e.generation.get() == *generation)
-            });
+        inner.subscribers.retain(|(weak, generation)| {
+            weak.upgrade()
+                .is_some_and(|e| e.generation.get() == *generation)
+        });
         let live: Vec<Rc<EffectState>> = inner
             .subscribers
             .iter()
@@ -300,7 +250,6 @@ impl<T: Clone> Signal<T> {
         self.with(Clone::clone)
     }
 
-    #[must_use]
     pub fn holders(&self) -> usize {
         Rc::strong_count(&self.0)
     }
@@ -332,7 +281,6 @@ impl<K, V> Clone for KeyedSignal<K, V> {
 }
 
 impl<K: hash::Hash + Eq + Clone, V> KeyedSignal<K, V> {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             map: Signal::new(HashMap::new()),
@@ -341,10 +289,7 @@ impl<K: hash::Hash + Eq + Clone, V> KeyedSignal<K, V> {
     }
 
     /// Tracks `key` and nothing else.
-    pub fn watch(
-        &self,
-        key: &K,
-    ) {
+    pub fn watch(&self, key: &K) {
         let watched = self
             .keys
             .borrow_mut()
@@ -355,26 +300,16 @@ impl<K: hash::Hash + Eq + Clone, V> KeyedSignal<K, V> {
     }
 
     /// Reads the whole map, tracked on every key.
-    pub fn with<R>(
-        &self,
-        f: impl FnOnce(&HashMap<K, V>) -> R,
-    ) -> R {
+    pub fn with<R>(&self, f: impl FnOnce(&HashMap<K, V>) -> R) -> R {
         self.map.with(f)
     }
 
-    pub fn with_untracked<R>(
-        &self,
-        f: impl FnOnce(&HashMap<K, V>) -> R,
-    ) -> R {
+    pub fn with_untracked<R>(&self, f: impl FnOnce(&HashMap<K, V>) -> R) -> R {
         self.map.with_untracked(f)
     }
 
     /// Changes what is stored under `key` and wakes that key's readers and the whole-map readers.
-    pub fn update_key(
-        &self,
-        key: &K,
-        f: impl FnOnce(&mut HashMap<K, V>),
-    ) {
+    pub fn update_key(&self, key: &K, f: impl FnOnce(&mut HashMap<K, V>)) {
         self.map.update_silent(f);
         let watched = self.keys.borrow().get(key).cloned();
         if let Some(watched) = watched {
@@ -384,30 +319,18 @@ impl<K: hash::Hash + Eq + Clone, V> KeyedSignal<K, V> {
     }
 
     /// Changes the map in ways that can touch any key; wakes every reader.
-    pub fn update(
-        &self,
-        f: impl FnOnce(&mut HashMap<K, V>),
-    ) {
+    pub fn update(&self, f: impl FnOnce(&mut HashMap<K, V>)) {
         self.map.update_silent(f);
         self.wake_all();
     }
 
-    pub fn set(
-        &self,
-        value: HashMap<K, V>,
-    ) {
-        self.map
-            .update_silent(|current| *current = value);
+    pub fn set(&self, value: HashMap<K, V>) {
+        self.map.update_silent(|current| *current = value);
         self.wake_all();
     }
 
     fn wake_all(&self) {
-        let watched: Vec<Signal<()>> = self
-            .keys
-            .borrow()
-            .values()
-            .cloned()
-            .collect();
+        let watched: Vec<Signal<()>> = self.keys.borrow().values().cloned().collect();
         for watched in watched {
             watched.set(());
         }
@@ -422,12 +345,10 @@ impl<K: hash::Hash + Eq + Clone, V> Default for KeyedSignal<K, V> {
 }
 
 impl<K: hash::Hash + Eq + Clone, V: Clone> KeyedSignal<K, V> {
-    #[must_use]
     pub fn get(&self) -> HashMap<K, V> {
         self.map.get()
     }
 
-    #[must_use]
     pub fn peek(&self) -> HashMap<K, V> {
         self.map.peek()
     }
@@ -439,18 +360,14 @@ pub struct Memo<T> {
 }
 
 impl<T: Clone> Memo<T> {
-    #[must_use]
     pub fn get(&self) -> T {
         self.signal
-            .with(Clone::clone)
+            .with(|value| value.clone())
             .expect("Memo's effect always runs once, synchronously, before computed() returns")
     }
 }
 
-pub fn computed<T: Clone + 'static>(
-    f: impl Fn() -> T + 'static,
-    tree: &mut WidgetTree,
-) -> Memo<T> {
+pub fn computed<T: Clone + 'static>(f: impl Fn() -> T + 'static, tree: &mut WidgetTree) -> Memo<T> {
     let signal = Signal::new(None);
     let write = signal.clone();
     let effect = create_effect(
@@ -474,13 +391,12 @@ pub fn bind<W: Widget, T: Clone + 'static>(
     create_effect(
         move |tree| {
             let value = sig.get();
-            if let Some(node) = tree.nodes.get_mut(id)
-                && let Some(widget) =
-                    (&mut *node.widget as &mut dyn Any).downcast_mut::<W>()
-                {
+            if let Some(node) = tree.nodes.get_mut(id) {
+                if let Some(widget) = (&mut *node.widget as &mut dyn Any).downcast_mut::<W>() {
                     apply(widget, value);
                     tree.mark_dirty(id);
                 }
+            }
         },
         tree,
     )
@@ -488,23 +404,15 @@ pub fn bind<W: Widget, T: Clone + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        cell::RefCell,
-        rc::Rc,
-    };
-
+    use crate::font_system::make_font_system;
+    use crate::glyph_cache::GlyphCache;
+    use crate::widget::primitives::TextWidget;
     use skia_safe::Color;
-
+    use std::cell::RefCell;
+    use std::rc::Rc;
     use super::*;
-    use crate::{
-        font_system::make_font_system,
-        glyph_cache::GlyphCache,
-        style::ComputedStyle,
-        widget::primitives::{
-            BoxWidget,
-            TextWidget,
-        },
-    };
+    use crate::style::ComputedStyle;
+    use crate::widget::primitives::BoxWidget;
 
     fn test_tree() -> WidgetTree {
         WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default())
@@ -541,11 +449,7 @@ mod tests {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let (seen_write, count_read) = (seen.clone(), count.clone());
         let _effect = create_effect(
-            move |_tree| {
-                seen_write
-                    .borrow_mut()
-                    .push(count_read.get());
-            },
+            move |_tree| seen_write.borrow_mut().push(count_read.get()),
             &mut tree,
         );
         assert_eq!(
@@ -640,8 +544,7 @@ mod tests {
         let open = Signal::new(true);
         let tick = Signal::new(0u64);
         let runs = Rc::new(Cell::new(0));
-        let (open_read, tick_read, runs_write) =
-            (open.clone(), tick.clone(), runs.clone());
+        let (open_read, tick_read, runs_write) = (open.clone(), tick.clone(), runs.clone());
         let _effect = create_effect(
             move |_| {
                 runs_write.set(runs_write.get() + 1);
@@ -723,7 +626,7 @@ mod tests {
         let watched = signal(0);
         let unwatched = signal(0);
         let runs = Rc::new(RefCell::new(0));
-        let (runs_write, watched_read) = (runs.clone(), watched);
+        let (runs_write, watched_read) = (runs.clone(), watched.clone());
         let _effect = create_effect(
             move |_tree| {
                 *runs_write.borrow_mut() += 1;

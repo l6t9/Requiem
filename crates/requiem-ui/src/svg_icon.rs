@@ -1,25 +1,15 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    rc::Rc,
-};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use usvg::tiny_skia_path;
 
 use skia_safe::{
-    Color,
-    Matrix,
-    Paint,
-    PaintCap,
-    PaintJoin,
-    Path,
-    PathBuilder,
+    color_filters, BlendMode, Color, Matrix, Paint, PaintCap, PaintJoin, Path, PathBuilder,
     PathFillType,
 };
-use usvg::{
-    tiny_skia_path,
-    tiny_skia_path::PathSegment,
-};
+use usvg::tiny_skia_path::PathSegment;
 
-const TINT: (u8, u8, u8) = (0xFE, 0x00, 0xFE);
+const TINT: (u8, u8, u8) = (0xfe, 0x00, 0xfe);
 
 pub enum PartKind {
     Fill,
@@ -43,6 +33,9 @@ pub struct ParsedSvg {
     pub width: f32,
     pub height: f32,
     pub parts: Vec<SvgPart>,
+
+    /// Iconpacks ship bitmaps instead of Discord's vector paths.
+    pub image: Option<Rc<skia_safe::Image>>,
 }
 
 thread_local! {
@@ -53,7 +46,6 @@ pub fn parse(svg: &str) -> Option<Rc<ParsedSvg>> {
     cached(svg, parse_uncached)
 }
 
-#[must_use]
 pub fn from_path_data(d: &str) -> Option<Rc<ParsedSvg>> {
     cached(d, |d| {
         let mut path = Path::from_svg(d)?;
@@ -67,33 +59,49 @@ pub fn from_path_data(d: &str) -> Option<Rc<ParsedSvg>> {
                 color: None,
                 opacity: 1.0,
             }],
+            image: None,
         })
     })
 }
 
-fn cached(
-    key: &str,
-    make: impl FnOnce(&str) -> Option<ParsedSvg>,
-) -> Option<Rc<ParsedSvg>> {
+fn cached(key: &str, make: impl FnOnce(&str) -> Option<ParsedSvg>) -> Option<Rc<ParsedSvg>> {
     CACHE.with(|cache| {
         if let Some(hit) = cache.borrow().get(key) {
             return hit.clone();
         }
         let parsed = make(key).map(Rc::new);
-        cache
-            .borrow_mut()
-            .insert(key.to_string(), parsed.clone());
+        cache.borrow_mut().insert(key.to_string(), parsed.clone());
         parsed
     })
 }
 
 impl ParsedSvg {
-    pub fn draw(
-        &self,
-        canvas: &skia_safe::Canvas,
-        tint: Color,
-        alpha: f32,
-    ) {
+    pub fn raster(image: Rc<skia_safe::Image>) -> Self {
+        Self {
+            width: image.width() as f32,
+            height: image.height() as f32,
+            parts: Vec::new(),
+            image: Some(image),
+        }
+    }
+
+    pub fn draw(&self, canvas: &skia_safe::Canvas, tint: Color, alpha: f32) {
+        if let Some(image) = &self.image {
+            // Iconpacks ship opaque PNGs in their own palette. Treat them as
+            // masks, like ThemesPlus does, so every pack follows the same live
+            // theme icon color instead of forcing grey or black icons on dark
+            // themes.
+            let mut paint = Paint::default();
+            paint.set_alpha_f(alpha);
+            paint.set_color_filter(color_filters::blend(tint, BlendMode::SrcIn));
+            canvas.draw_image_rect(
+                image.as_ref(),
+                None,
+                skia_safe::Rect::from_wh(self.width, self.height),
+                &paint,
+            );
+            return;
+        }
         for part in &self.parts {
             let mut paint = part.paint(tint);
             paint.set_alpha_f(paint.alpha_f() * alpha);
@@ -112,15 +120,14 @@ impl ParsedSvg {
         let scale = (w / self.width).min(h / self.height);
         canvas.save();
         canvas.translate((
-            x + self.width.mul_add(-scale, w) / 2.0,
-            y + self.height.mul_add(-scale, h) / 2.0,
+            x + (w - self.width * scale) / 2.0,
+            y + (h - self.height * scale) / 2.0,
         ));
         canvas.scale((scale, scale));
         self.draw(canvas, tint, alpha);
         canvas.restore();
     }
 
-    #[must_use]
     pub fn glyph_bounds(&self) -> skia_safe::Rect {
         let mut bounds: Option<skia_safe::Rect> = None;
         for part in &self.parts {
@@ -133,9 +140,7 @@ impl ParsedSvg {
                 None => b,
             });
         }
-        bounds.unwrap_or_else(|| {
-            skia_safe::Rect::from_wh(self.width, self.height)
-        })
+        bounds.unwrap_or_else(|| skia_safe::Rect::from_wh(self.width, self.height))
     }
 }
 
@@ -161,13 +166,11 @@ fn parse_uncached(svg: &str) -> Option<ParsedSvg> {
         width: size.width(),
         height: size.height(),
         parts,
+        image: None,
     })
 }
 
-fn collect(
-    group: &usvg::Group,
-    parts: &mut Vec<SvgPart>,
-) {
+fn collect(group: &usvg::Group, parts: &mut Vec<SvgPart>) {
     for node in group.children() {
         match node {
             usvg::Node::Group(inner) => {
@@ -178,13 +181,9 @@ fn collect(
             }
             usvg::Node::Path(path) if path.is_visible() => {
                 let skia = to_skia(path.data(), path.abs_transform());
-                let fill_first = !matches!(
-                    path.paint_order(),
-                    usvg::PaintOrder::StrokeAndFill
-                );
+                let fill_first = !matches!(path.paint_order(), usvg::PaintOrder::StrokeAndFill);
                 let fill = path.fill().and_then(|fill| {
-                    let (color, opacity) =
-                        paint(fill.paint(), fill.opacity().get())?;
+                    let (color, opacity) = paint(fill.paint(), fill.opacity().get())?;
                     let mut p = skia.clone();
                     p.set_fill_type(match fill.rule() {
                         usvg::FillRule::EvenOdd => PathFillType::EvenOdd,
@@ -198,8 +197,7 @@ fn collect(
                     })
                 });
                 let stroke = path.stroke().and_then(|stroke| {
-                    let (color, opacity) =
-                        paint(stroke.paint(), stroke.opacity().get())?;
+                    let (color, opacity) = paint(stroke.paint(), stroke.opacity().get())?;
 
                     let scale = path.abs_transform().get_scale().0;
                     Some(SvgPart {
@@ -235,10 +233,7 @@ fn collect(
     }
 }
 
-fn paint(
-    paint: &usvg::Paint,
-    opacity: f32,
-) -> Option<(Option<Color>, f32)> {
+fn paint(paint: &usvg::Paint, opacity: f32) -> Option<(Option<Color>, f32)> {
     let usvg::Paint::Color(c) = paint else {
         return None;
     };
@@ -252,10 +247,7 @@ fn paint(
     })
 }
 
-fn to_skia(
-    data: &tiny_skia_path::Path,
-    transform: tiny_skia_path::Transform,
-) -> Path {
+fn to_skia(data: &tiny_skia_path::Path, transform: tiny_skia_path::Transform) -> Path {
     let mut builder = PathBuilder::new();
     for segment in data.segments() {
         match segment {
@@ -292,15 +284,10 @@ fn to_skia(
 }
 
 impl SvgPart {
-    pub fn paint(
-        &self,
-        tint: Color,
-    ) -> Paint {
+    pub fn paint(&self, tint: Color) -> Paint {
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
-        let base = self
-            .color
-            .map_or(tint, |c| c.with_a(255));
+        let base = self.color.map(|c| c.with_a(255)).unwrap_or(tint);
         paint.set_color(base);
         paint.set_alpha_f(base.a() as f32 / 255.0 * self.opacity);
         match &self.kind {
@@ -332,6 +319,25 @@ mod tests {
         assert!(parsed.parts[0].color.is_none());
         assert_eq!(parsed.parts[0].path.fill_type(), PathFillType::EvenOdd);
         assert_eq!(parsed.parts[1].color, Some(Color::from_rgb(255, 0, 0)));
+    }
+
+    #[test]
+    fn raster_icons_use_the_requested_tint() {
+        let mut source = skia_safe::surfaces::raster_n32_premul((2, 2)).expect("surface");
+        let mut paint = Paint::default();
+        paint.set_color(Color::from_argb(255, 255, 0, 0));
+        source
+            .canvas()
+            .draw_rect(skia_safe::Rect::from_wh(2.0, 2.0), &paint);
+
+        let parsed = ParsedSvg::raster(Rc::new(source.image_snapshot()));
+        let mut surface = skia_safe::surfaces::raster_n32_premul((2, 2)).expect("surface");
+        parsed.draw(surface.canvas(), Color::from_argb(255, 0, 0, 255), 1.0);
+
+        let info = skia_safe::ImageInfo::new_n32_premul((1, 1), None);
+        let mut pixel = [0u8; 4];
+        surface.read_pixels(&info, &mut pixel, 4, (0, 0));
+        assert_eq!(pixel, [255, 0, 0, 255]);
     }
 
     #[test]

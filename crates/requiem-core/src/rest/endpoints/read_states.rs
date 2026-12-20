@@ -1,37 +1,18 @@
-use std::{
-    fmt::Write as _,
-    future,
-    rc::Rc,
-    sync::Arc,
-    time::Duration,
-};
+use std::future;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::runtime;
+use tokio::sync::Mutex;
+use tokio::time;
 
-use serde::{
-    Deserialize,
-    Serialize,
-};
-use tokio::{
-    runtime,
-    sync::Mutex,
-    time,
-};
+use serde::{Deserialize, Serialize};
 
-use super::super::{
-    HttpClient,
-    RestError,
-};
-use crate::{
-    models::{
-        Id,
-        Message,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-            MessageMarker,
-        },
-    },
-    state::AckRequest,
-};
+use crate::models::id::marker::{ChannelMarker, GuildMarker, MessageMarker};
+use crate::models::{Id, Message};
+use crate::state::AckRequest;
+
+use super::super::{HttpClient, RestError};
 
 #[derive(Serialize)]
 struct AckBody<'a> {
@@ -113,7 +94,7 @@ pub async fn ack_bulk(
     Ok(())
 }
 
-async fn retried<T, Fut: Future<Output = Result<T, RestError>>>(
+async fn retried<T, Fut: future::Future<Output = Result<T, RestError>>>(
     what: &str,
     mut call: impl FnMut() -> Fut,
 ) -> Option<T> {
@@ -129,11 +110,7 @@ async fn retried<T, Fut: Future<Output = Result<T, RestError>>>(
     None
 }
 
-#[must_use]
-pub fn ack_sender(
-    runtime: runtime::Handle,
-    http: HttpClient,
-) -> Rc<dyn Fn(AckRequest)> {
+pub fn ack_sender(runtime: runtime::Handle, http: HttpClient) -> Rc<dyn Fn(AckRequest)> {
     let token: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     Rc::new(move |request| {
         let (http, token) = (http.clone(), token.clone());
@@ -147,34 +124,29 @@ pub fn ack_sender(
                 } => {
                     let mut token = token.lock().await;
                     let current = token.clone();
-                    if let Some(next) =
-                        retried("acknowledging a channel", || {
-                            ack_message(
-                                &http,
-                                channel_id,
-                                message_id,
-                                current.as_deref(),
-                                last_viewed,
-                                flags,
-                            )
-                        })
-                        .await
-                        && next.is_some() {
+                    if let Some(next) = retried("acknowledging a channel", || {
+                        ack_message(
+                            &http,
+                            channel_id,
+                            message_id,
+                            current.as_deref(),
+                            last_viewed,
+                            flags,
+                        )
+                    })
+                    .await
+                    {
+                        if next.is_some() {
                             *token = next;
                         }
+                    }
                 }
                 AckRequest::Bulk(channels) => {
-                    for (index, chunk) in channels
-                        .chunks(BULK_ACK_CHUNK)
-                        .enumerate()
-                    {
+                    for (index, chunk) in channels.chunks(BULK_ACK_CHUNK).enumerate() {
                         if index > 0 {
                             time::sleep(Duration::from_secs(1)).await;
                         }
-                        retried("acknowledging channels", || {
-                            ack_bulk(&http, chunk)
-                        })
-                        .await;
+                        retried("acknowledging channels", || ack_bulk(&http, chunk)).await;
                     }
                 }
             }
@@ -203,10 +175,10 @@ pub async fn recent_mentions(
         filter.roles, filter.everyone
     );
     if let Some(guild_id) = filter.guild_id {
-        let _ = write!(path, "&guild_id={guild_id}");
+        path.push_str(&format!("&guild_id={guild_id}"));
     }
     if let Some(before) = before {
-        let _ = write!(path, "&before={before}");
+        path.push_str(&format!("&before={before}"));
     }
     let response = http
         .request("GET /users/@me/mentions", wreq::Method::GET, &path)

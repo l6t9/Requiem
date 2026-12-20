@@ -1,10 +1,10 @@
+use crate::classes::progress_bar as cls;
+use crate::node::Node;
+use crate::widget::primitives::ProgressFillWidget;
+
 use super::container::div;
+
 pub use crate::widget::primitives::forget_progress;
-use crate::{
-    classes::progress_bar as cls,
-    node::Node,
-    widget::primitives::ProgressFillWidget,
-};
 
 pub struct ProgressBarProps {
     /// Identity for the fill animation. A new key restarts it.
@@ -15,21 +15,15 @@ pub struct ProgressBarProps {
 }
 
 impl ProgressBarProps {
-    #[must_use]
-    pub const fn new(
-        key: u64,
-        fraction: f32,
-    ) -> Self {
+    pub fn new(key: u64, fraction: f32) -> Self {
         Self { key, fraction }
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         progress_bar(self)
     }
 }
 
-#[must_use]
 pub fn progress_bar(props: ProgressBarProps) -> Node {
     div().class(cls::TRACK).child(
         Node::new(

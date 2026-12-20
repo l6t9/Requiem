@@ -1,29 +1,13 @@
-use std::{
-    mem,
-    sync::{
-        Mutex,
-        Once,
-        atomic::{
-            AtomicBool,
-            Ordering,
-        },
-    },
-    thread,
-    thread::Builder,
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use crate::sounds::Sound;
+use crate::sounds;
+use std::mem;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, Once};
+use std::thread::Builder;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use crate::{
-    sounds,
-    sounds::Sound,
-    utils::voice_settings::{
-        self,
-        InputMode,
-    },
-};
+use crate::utils::voice_settings::{self, InputMode};
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static IN_CALL: AtomicBool = AtomicBool::new(false);
@@ -47,16 +31,12 @@ pub(super) fn set_in_call(on: bool) {
 }
 
 pub fn start_recording() {
-    *RECORDING
-        .lock()
-        .expect("ptt recording poisoned") = Some(Recording::default());
+    *RECORDING.lock().expect("ptt recording poisoned") = Some(Recording::default());
     ensure_thread();
 }
 
 pub fn stop_recording() {
-    *RECORDING
-        .lock()
-        .expect("ptt recording poisoned") = None;
+    *RECORDING.lock().expect("ptt recording poisoned") = None;
 }
 
 pub fn is_recording() -> bool {
@@ -72,13 +52,12 @@ pub fn recording_keys() -> Vec<u32> {
         .lock()
         .expect("ptt recording poisoned")
         .as_ref()
-        .map_or_default(|r| r.keys.clone())
+        .map(|r| r.keys.clone())
+        .unwrap_or_default()
 }
 
 pub fn take_recorded() -> Option<Vec<u32>> {
-    let mut slot = RECORDING
-        .lock()
-        .expect("ptt recording poisoned");
+    let mut slot = RECORDING.lock().expect("ptt recording poisoned");
     let done = slot.as_mut()?.done.take()?;
     *slot = None;
     Some(done)
@@ -108,15 +87,10 @@ fn run() {
         }
         let settings = voice_settings::effective();
         let wanted = settings.mode == InputMode::PushToTalk
-            && !settings
-                .mode_options
-                .shortcut
-                .is_empty()
+            && !settings.mode_options.shortcut.is_empty()
             && super::engine::measuring();
         if !wanted {
-            if ACTIVE.swap(false, Ordering::Relaxed)
-                && IN_CALL.load(Ordering::Relaxed)
-            {
+            if ACTIVE.swap(false, Ordering::Relaxed) && IN_CALL.load(Ordering::Relaxed) {
                 sounds::play(Sound::PttStop);
             }
             held = false;
@@ -132,35 +106,28 @@ fn run() {
         if down && !held {
             held = true;
             released_at = None;
-            if !ACTIVE.swap(true, Ordering::Relaxed)
-                && IN_CALL.load(Ordering::Relaxed)
-            {
+            if !ACTIVE.swap(true, Ordering::Relaxed) && IN_CALL.load(Ordering::Relaxed) {
                 sounds::play(Sound::PttStart);
             }
         } else if !down && held {
             held = false;
             released_at = Some(Instant::now());
         }
-        if let Some(at) = released_at
-            && at.elapsed()
-                >= Duration::from_millis(u64::from(settings.mode_options.delay))
-            {
+        if let Some(at) = released_at {
+            if at.elapsed() >= Duration::from_millis(u64::from(settings.mode_options.delay)) {
                 released_at = None;
-                if ACTIVE.swap(false, Ordering::Relaxed)
-                    && IN_CALL.load(Ordering::Relaxed)
-                {
+                if ACTIVE.swap(false, Ordering::Relaxed) && IN_CALL.load(Ordering::Relaxed) {
                     sounds::play(Sound::PttStop);
                 }
             }
+        }
         thread::sleep(Duration::from_millis(4));
     }
 }
 
 fn record_step() {
     let down = keys::pressed();
-    let mut slot = RECORDING
-        .lock()
-        .expect("ptt recording poisoned");
+    let mut slot = RECORDING.lock().expect("ptt recording poisoned");
     let Some(recording) = slot.as_mut() else {
         return;
     };
@@ -174,7 +141,6 @@ fn record_step() {
     }
 }
 
-#[must_use]
 pub fn shortcut_label(shortcut: &[u32]) -> String {
     shortcut
         .iter()
@@ -186,10 +152,7 @@ pub fn shortcut_label(shortcut: &[u32]) -> String {
 #[cfg(windows)]
 mod keys {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState,
-        GetKeyNameTextW,
-        MAPVK_VK_TO_VSC,
-        MapVirtualKeyW,
+        GetAsyncKeyState, GetKeyNameTextW, MAPVK_VK_TO_VSC, MapVirtualKeyW,
     };
 
     pub fn is_down(vk: u32) -> bool {
@@ -227,13 +190,9 @@ mod keys {
 
             let extended = matches!(vk, 0x21..=0x2E | 0x6F | 0x90) as i32;
             let mut buffer = [0u16; 64];
-            let len = GetKeyNameTextW(
-                ((scan as i32) << 16) | (extended << 24),
-                &mut buffer,
-            );
+            let len = GetKeyNameTextW(((scan as i32) << 16) | (extended << 24), &mut buffer);
             if len > 0 {
-                return String::from_utf16_lossy(&buffer[..len as usize])
-                    .to_uppercase();
+                return String::from_utf16_lossy(&buffer[..len as usize]).to_uppercase();
             }
         }
         format!("KEY {vk}")

@@ -29,6 +29,8 @@ pub mod state;
 #[cfg(test)]
 mod test_assets;
 pub mod typing_local;
+pub mod ui_state;
+pub mod ui_tsx;
 pub mod ui;
 pub mod uploads;
 pub mod utils;

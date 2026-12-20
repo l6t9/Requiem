@@ -1,38 +1,19 @@
-use std::{
-    env,
-    fs,
-    path::Path,
-    process::Command,
-};
-
-use anyhow::{
-    Context,
-    Result,
-    bail,
-};
 use base64::engine::general_purpose;
-use requiem_core::{
-    properties,
-    properties::SuperProperties,
-    rest,
-    rest::RequestExtras,
-};
-use serde_json::{
-    Map,
-    Value,
-};
+use requiem_core::properties::SuperProperties;
+use requiem_core::properties;
+use requiem_core::rest::RequestExtras;
+use requiem_core::rest;
+use std::path::Path;
 use wreq::header;
 
-use crate::util::{
-    BOLD,
-    DIM,
-    RESET,
-    bad,
-    hint,
-    ok,
-    step,
-    warn,
-};
+use anyhow::{Context, Result, bail};
+use serde_json::Value;
+
+use crate::util::{BOLD, DIM, RESET, bad, hint, ok, step, warn};
+use serde_json::Map;
+use std::env;
+use std::fs;
+use std::process::Command;
 
 const REFERENCE_REPO: &str = "https://github.com/dolfies/discord.py-self";
 
@@ -59,7 +40,7 @@ async def main():
         browser_major_version=int(ours['chrome_version'].split('.')[0]),
     )
     http = HTTPClient(loop=asyncio.get_running_loop(), headers_context=ctx)
-    http.token = '.'.join(['A' * 24, 'B' * 6, 'C' * 27])
+    http.token = 'local-echo-placeholder'
     Route.BASE = echo_base
     captures = {}
     captures['get'] = await http.request(Route('GET', '/all'))
@@ -116,16 +97,13 @@ pub async fn run(
                 "install",
                 "-q",
                 "-r",
-                &checkout
-                    .join("requirements.txt")
-                    .to_string_lossy(),
+                &checkout.join("requirements.txt").to_string_lossy(),
             ],
             None,
         )?;
     }
     let sha =
-        capture("git", &["rev-parse", "--short", "HEAD"], Some(&checkout))
-            .unwrap_or_default();
+        capture("git", &["rev-parse", "--short", "HEAD"], Some(&checkout)).unwrap_or_default();
     ok(&format!("discord.py-self {}", sha.trim()));
 
     step("Ours: sending through build_client + api_headers");
@@ -141,10 +119,7 @@ pub async fn run(
         })
         .filter(|m| !m.is_empty())
     {
-        // SAFETY: dev CLI tool
-        unsafe {
-            env::set_var("FINGERPRINT_CHROME_MAJOR", major);
-        };
+        env::set_var("FINGERPRINT_CHROME_MAJOR", major);
     }
     capture_ours(&ours_path, &format!("{echo}/all")).await?;
 
@@ -170,25 +145,16 @@ pub async fn run(
     let theirs: Value = serde_json::from_slice(&fs::read(&theirs_path)?)?;
     println!(
         "  {DIM}ours: {} ({}) · reference: curl_cffi {} impersonating {}{RESET}",
-        ours["tls_profile"]
-            .as_str()
-            .unwrap_or("?"),
-        ours["chrome_version"]
-            .as_str()
-            .unwrap_or("?"),
-        theirs["curl_cffi"]
-            .as_str()
-            .unwrap_or("?"),
-        theirs["impersonate"]
-            .as_str()
-            .unwrap_or("?")
+        ours["tls_profile"].as_str().unwrap_or("?"),
+        ours["chrome_version"].as_str().unwrap_or("?"),
+        theirs["curl_cffi"].as_str().unwrap_or("?"),
+        theirs["impersonate"].as_str().unwrap_or("?")
     );
 
     let mut failures = 0;
     for request in ["get", "post_json"] {
         step(&format!("Comparing {request}"));
-        failures +=
-            compare(&ours["captures"][request], &theirs["captures"][request]);
+        failures += compare(&ours["captures"][request], &theirs["captures"][request]);
     }
     println!();
     if failures == 0 {
@@ -206,11 +172,7 @@ pub async fn run(
     }
 }
 
-fn run_tool(
-    program: &str,
-    args: &[&str],
-    cwd: Option<&Path>,
-) -> Result<()> {
+fn run_tool(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<()> {
     let mut command = Command::new(program);
     command.args(args);
     if let Some(cwd) = cwd {
@@ -225,10 +187,7 @@ fn run_tool(
     Ok(())
 }
 
-async fn capture_ours(
-    out: &Path,
-    url: &str,
-) -> Result<()> {
+async fn capture_ours(out: &Path, url: &str) -> Result<()> {
     if let Some(major) = env::var("FINGERPRINT_CHROME_MAJOR")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -237,11 +196,9 @@ async fn capture_ours(
     }
     let client = rest::build_client().context("building the client")?;
     let xsp = SuperProperties::desktop_like();
-    let token = ["A".repeat(24), "B".repeat(6), "C".repeat(27)].join(".");
+    let token = "local-echo-placeholder";
     let mut captures = Map::new();
-    let json = || {
-        Some(serde_json::json!({"content": "x", "nonce": "1", "tts": false}))
-    };
+    let json = || Some(serde_json::json!({"content": "x", "nonce": "1", "tts": false}));
     for (name, method, body) in [
         ("get", wreq::Method::GET, None),
         ("post_json", wreq::Method::POST, json()),
@@ -254,16 +211,14 @@ async fn capture_ours(
             "https://discord.com",
             &xsp,
             &method,
-            &token,
+            token,
             body.is_some(),
             &RequestExtras::default(),
         );
         if let Ok(cookie) = env::var("FINGERPRINT_COOKIE") {
             headers.insert(
                 header::COOKIE,
-                cookie
-                    .parse()
-                    .context("cookie header")?,
+                cookie.parse().context("cookie header")?,
             );
         }
         let mut request = client
@@ -306,11 +261,7 @@ async fn capture_ours(
     Ok(())
 }
 
-fn capture(
-    program: &str,
-    args: &[&str],
-    cwd: Option<&Path>,
-) -> Result<String> {
+fn capture(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String> {
     let mut command = Command::new(program);
     command.args(args);
     if let Some(cwd) = cwd {
@@ -348,18 +299,13 @@ fn normalise(value: &Value) -> Value {
     Value::Object(root)
 }
 
-fn clean(
-    value: &Value,
-    key: &str,
-) -> Value {
+fn clean(value: &Value, key: &str) -> Value {
     match value {
-        Value::Object(map) if key == "shared_keys" || key == "data" => {
-            Value::Object(
-                map.iter()
-                    .map(|(k, _)| (grease(k), Value::String(String::new())))
-                    .collect(),
-            )
-        }
+        Value::Object(map) if key == "shared_keys" || key == "data" => Value::Object(
+            map.iter()
+                .map(|(k, _)| (grease(k), Value::String(String::new())))
+                .collect(),
+        ),
         Value::Object(map) => Value::Object(
             map.iter()
                 .filter(|(k, _)| !VOLATILE.contains(&k.as_str()))
@@ -367,9 +313,7 @@ fn clean(
                 .collect(),
         ),
 
-        Value::String(s) if key == "data" => {
-            Value::String(format!("{} hex chars", s.len()))
-        }
+        Value::String(s) if key == "data" => Value::String(format!("{} hex chars", s.len())),
         Value::Array(items) => {
             let mut items: Vec<Value> = items
                 .iter()
@@ -379,22 +323,24 @@ fn clean(
                     if v.get("name")
                         .and_then(Value::as_str)
                         .is_some_and(|n| n.contains("EncryptedClientHello"))
-                        && let Some(map) = v.as_object_mut() {
+                    {
+                        if let Some(map) = v.as_object_mut() {
                             map.remove("data");
                         }
+                    }
                     v
                 })
                 .collect();
             if key == "extensions" {
                 items.sort_by_key(|v| {
-                    v.get("name").map_or_else(|| v.to_string(), ToString::to_string)
+                    v.get("name")
+                        .map(|n| n.to_string())
+                        .unwrap_or_else(|| v.to_string())
                 });
             }
             Value::Array(items)
         }
-        Value::String(s) if s.contains("GREASE") => {
-            Value::String("GREASE".into())
-        }
+        Value::String(s) if s.contains("GREASE") => Value::String("GREASE".into()),
         other => other.clone(),
     }
 }
@@ -407,10 +353,7 @@ fn grease(key: &str) -> String {
     }
 }
 
-fn compare(
-    ours: &Value,
-    theirs: &Value,
-) -> usize {
+fn compare(ours: &Value, theirs: &Value) -> usize {
     let (a, b) = (normalise(ours), normalise(theirs));
     let mut diffs = Vec::new();
     diff("", &a, &b, &mut diffs);
@@ -425,10 +368,8 @@ fn compare(
         bad("headers differ (ours, then reference), in wire order");
         for i in 0..oh.len().max(th.len()) {
             let (o, t) = (
-                oh.get(i)
-                    .map_or("-", String::as_str),
-                th.get(i)
-                    .map_or("-", String::as_str),
+                oh.get(i).map(String::as_str).unwrap_or("-"),
+                th.get(i).map(String::as_str).unwrap_or("-"),
             );
             if o != t {
                 println!("      {BOLD}{i:>2}{RESET} {o}\n         {t}");
@@ -458,29 +399,19 @@ fn header_lines(value: &Value) -> Vec<String> {
         .as_array()
         .into_iter()
         .flatten()
-        .find_map(|f| {
-            f.get("headers")
-                .and_then(|h| h.as_array())
-        })
-        .map_or_default(|h| {
+        .find_map(|f| f.get("headers").and_then(|h| h.as_array()))
+        .map(|h| {
             h.iter()
                 .filter_map(|l| l.as_str().map(String::from))
                 .collect()
         })
+        .unwrap_or_default()
 }
 
-fn diff(
-    path: &str,
-    a: &Value,
-    b: &Value,
-    out: &mut Vec<String>,
-) {
+fn diff(path: &str, a: &Value, b: &Value, out: &mut Vec<String>) {
     match (a, b) {
         (Value::Object(x), Value::Object(y)) => {
-            for key in x
-                .keys()
-                .chain(y.keys().filter(|k| !x.contains_key(*k)))
-            {
+            for key in x.keys().chain(y.keys().filter(|k| !x.contains_key(*k))) {
                 let p = if path.is_empty() {
                     key.clone()
                 } else {
@@ -503,20 +434,11 @@ fn diff(
     }
 }
 
-fn side(
-    path: &str,
-    ours: Option<&Value>,
-    theirs: Option<&Value>,
-    out: &mut Vec<String>,
-) {
+fn side(path: &str, ours: Option<&Value>, theirs: Option<&Value>, out: &mut Vec<String>) {
     match (ours, theirs) {
         (Some(l), Some(r)) => diff(path, l, r, out),
-        (Some(l), None) => {
-            out.push(format!("{path}: only ours = {}", short(l)));
-        }
-        (None, Some(r)) => {
-            out.push(format!("{path}: only reference = {}", short(r)));
-        }
+        (Some(l), None) => out.push(format!("{path}: only ours = {}", short(l))),
+        (None, Some(r)) => out.push(format!("{path}: only reference = {}", short(r))),
         (None, None) => {}
     }
 }

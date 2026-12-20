@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use requiem_core::ui;
 use serde_json::json;
 
@@ -7,44 +6,47 @@ use super::Request;
 const TEMPLATE: &str = include_str!("page.html");
 
 fn theme_tokens() -> String {
-    let theme = requiem_ui::theme_name();
-    let class = format!(".theme-{theme}");
-    let css = ui::THEME_CSS;
-    let Some(start) = css.find(&class) else {
-        return include_str!("../../../../../requiem-ui/src/tokens.css")
-            .to_string();
-    };
-    let body = &css[start + class.len()..];
-    let Some(open) = body.find('{') else {
-        return include_str!("../../../../../requiem-ui/src/tokens.css")
-            .to_string();
-    };
-    let mut depth = 0usize;
-    let mut end = None;
-    for (i, ch) in body[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    end = Some(open + i);
-                    break;
+    fn base_tokens() -> String {
+        let theme = requiem_ui::theme_name();
+        let class = format!(".theme-{theme}");
+        let css = ui::THEME_CSS;
+        let Some(start) = css.find(&class) else {
+            return include_str!("../../../../../requiem-ui/src/tokens.css").to_string();
+        };
+        let body = &css[start + class.len()..];
+        let Some(open) = body.find('{') else {
+            return include_str!("../../../../../requiem-ui/src/tokens.css").to_string();
+        };
+        let mut depth = 0usize;
+        let mut end = None;
+        for (i, ch) in body[open..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(open + i);
+                        break;
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
+        let Some(end) = end else {
+            return include_str!("../../../../../requiem-ui/src/tokens.css").to_string();
+        };
+        format!(".mana-tokens {{\n{}\n}}", &body[open + 1..end])
     }
-    let Some(end) = end else {
-        return include_str!("../../../../../requiem-ui/src/tokens.css")
-            .to_string();
-    };
-    format!(".mana-tokens {{\n{}\n}}", &body[open + 1..end])
+
+    let overrides = requiem_ui::theme_override_declarations();
+    if overrides.is_empty() {
+        base_tokens()
+    } else {
+        format!("{}\n.mana-tokens {{\n{}}}", base_tokens(), overrides)
+    }
 }
 
-pub fn html(
-    request: &Request,
-    standalone: bool,
-) -> String {
+pub fn html(request: &Request, standalone: bool) -> String {
     let host = standalone.then(|| {
         request
             .origin
@@ -52,7 +54,7 @@ pub fn html(
             .map_or(request.origin.as_str(), |(_, host)| host)
             .to_string()
     });
-    let theme = if requiem_ui::theme_name() == "light" {
+    let theme = if requiem_ui::is_light_theme_name(&requiem_ui::theme_name()) {
         "light"
     } else {
         "dark"
@@ -67,19 +69,14 @@ pub fn html(
         "graphic": request.graphic.is_some(),
         "theme": theme,
     });
-    let fonts = request
+    let fonts: String = request
         .fonts
         .iter()
-        .fold(String::new(), |mut acc, font| {
-            write!(acc, "@font-face {{ font-family: \"gg sans\"; font-weight: {}; src: url(data:font/woff2;base64,{}) format(\"woff2\"); }}\n", font.weight, font.woff2);
-            acc
-        });
-    let graphic = request
-        .graphic
-        .as_ref()
-        .map_or_else(String::new, |svg| {
-            format!("data:image/svg+xml;base64,{svg}")
-        });
+        .map(|font| format!("@font-face {{ font-family: \"gg sans\"; font-weight: {}; src: url(data:font/woff2;base64,{}) format(\"woff2\"); }}\n", font.weight, font.woff2))
+        .collect();
+    let graphic = request.graphic.as_ref().map_or_else(String::new, |svg| {
+        format!("data:image/svg+xml;base64,{svg}")
+    });
     TEMPLATE
         .replace("@LANG@", &escape(&request.language))
         .replace("@TITLE@", &escape(&requiem_i18n::t!("captcha-title")))
@@ -102,10 +99,7 @@ fn escape(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use requiem_core::auth::{
-        CaptchaChallenge,
-        CaptchaService,
-    };
+    use requiem_core::auth::{CaptchaChallenge, CaptchaService};
 
     use super::*;
 
@@ -128,8 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_left_unfilled_and_server_text_cannot_break_out_of_the_script()
-    {
+    fn nothing_is_left_unfilled_and_server_text_cannot_break_out_of_the_script() {
         let page = html(
             &request("</script><script>alert(1)</script> @TOKENS@"),
             false,

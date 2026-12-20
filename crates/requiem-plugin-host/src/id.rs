@@ -1,7 +1,5 @@
-use std::{
-    fmt,
-    marker::PhantomData,
-};
+use std::fmt;
+use std::marker::PhantomData;
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct Id<T> {
@@ -10,7 +8,6 @@ pub struct Id<T> {
 }
 
 impl<T> Id<T> {
-    #[must_use]
     pub const fn new(raw: u64) -> Self {
         Self {
             raw,
@@ -18,7 +15,6 @@ impl<T> Id<T> {
         }
     }
 
-    #[must_use]
     pub const fn get(self) -> u64 {
         self.raw
     }
@@ -33,19 +29,13 @@ impl<T> Default for Id<T> {
 }
 
 impl<T> fmt::Debug for Id<T> {
-    fn fmt(
-        &self,
-        f: &mut fmt::Formatter<'_>,
-    ) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Id({})", self.raw)
     }
 }
 
 impl<T> fmt::Display for Id<T> {
-    fn fmt(
-        &self,
-        f: &mut fmt::Formatter<'_>,
-    ) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.raw)
     }
 }

@@ -1,24 +1,10 @@
+use requiem_ui::signal::{Signal, signal};
 use std::cmp;
 
-use requiem_ui::signal::{
-    Signal,
-    signal,
-};
-
-use super::{
-    Action,
-    Store,
-    wire::ChannelWire,
-};
-use crate::models::{
-    Channel,
-    Id,
-    id::marker::{
-        ChannelMarker,
-        MessageMarker,
-        UserMarker,
-    },
-};
+use super::wire::ChannelWire;
+use super::{Action, Store};
+use crate::models::id::marker::{ChannelMarker, MessageMarker, UserMarker};
+use crate::models::{Channel, Id};
 
 #[derive(Clone, Debug)]
 pub struct DmChannel {
@@ -32,12 +18,10 @@ pub struct DmChannel {
 }
 
 impl DmChannel {
-    #[must_use]
-    pub const fn is_group(&self) -> bool {
+    pub fn is_group(&self) -> bool {
         self.kind == 3
     }
 
-    #[must_use]
     pub fn as_channel(&self) -> Channel {
         Channel {
             id: self.id,
@@ -73,30 +57,18 @@ impl Default for DmStore {
 }
 
 impl DmStore {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             list: signal(Vec::new()),
         }
     }
 
-    #[must_use]
-    pub fn find(
-        &self,
-        id: Id<ChannelMarker>,
-    ) -> Option<DmChannel> {
-        self.list.with_untracked(|list| {
-            list.iter()
-                .find(|c| c.id == id)
-                .cloned()
-        })
+    pub fn find(&self, id: Id<ChannelMarker>) -> Option<DmChannel> {
+        self.list
+            .with_untracked(|list| list.iter().find(|c| c.id == id).cloned())
     }
 
-    #[must_use]
-    pub fn with_user(
-        &self,
-        user_id: Id<UserMarker>,
-    ) -> Option<DmChannel> {
+    pub fn with_user(&self, user_id: Id<UserMarker>) -> Option<DmChannel> {
         self.list.with_untracked(|list| {
             list.iter()
                 .find(|c| c.kind == 1 && c.recipients == [user_id])
@@ -105,23 +77,12 @@ impl DmStore {
     }
 
     fn sort(list: &mut [DmChannel]) {
-        list.sort_by_key(|c| {
-            cmp::Reverse(
-                c.last_message_id
-                    .map_or(c.id.get(), Id::get),
-            )
-        });
+        list.sort_by_key(|c| cmp::Reverse(c.last_message_id.map_or(c.id.get(), |m| m.get())));
     }
 
-    fn upsert(
-        &self,
-        channel: DmChannel,
-    ) {
+    fn upsert(&self, channel: DmChannel) {
         self.list.update(|list| {
-            match list
-                .iter_mut()
-                .find(|c| c.id == channel.id)
-            {
+            match list.iter_mut().find(|c| c.id == channel.id) {
                 Some(slot) => *slot = channel,
                 None => list.push(channel),
             }
@@ -131,10 +92,7 @@ impl DmStore {
 }
 
 impl Store for DmStore {
-    fn handle(
-        &self,
-        action: &Action,
-    ) {
+    fn handle(&self, action: &Action) {
         match action {
             Action::ConnectionOpen { ready, .. } => {
                 let mut list: Vec<DmChannel> = ready
@@ -152,8 +110,7 @@ impl Store for DmStore {
             }
             Action::ChannelDelete(data) => {
                 let id = data.id;
-                self.list
-                    .update(|list| list.retain(|c| c.id != id));
+                self.list.update(|list| list.retain(|c| c.id != id));
             }
             Action::MessageCreate(message) => {
                 if let Some(mut channel) = self.find(message.channel_id) {

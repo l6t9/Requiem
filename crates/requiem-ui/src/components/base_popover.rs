@@ -1,17 +1,7 @@
-use std::fmt::Write as _;
-
-use crate::{
-    classes::base_popover as cls,
-    node::Node,
-    widget::{
-        AbsoluteRect,
-        primitives::{
-            PointerEdge,
-            PopoverCaretWidget,
-            PopoverPanelWidget,
-        },
-    },
-};
+use crate::classes::base_popover as cls;
+use crate::node::Node;
+use crate::widget::AbsoluteRect;
+use crate::widget::primitives::{PointerEdge, PopoverCaretWidget, PopoverPanelWidget};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PopoverSide {
@@ -23,17 +13,17 @@ pub enum PopoverSide {
 }
 
 impl PopoverSide {
-    const fn opposite(self) -> Self {
+    fn opposite(self) -> Self {
         match self {
-            Self::Top => Self::Bottom,
-            Self::Bottom => Self::Top,
-            Self::Left => Self::Right,
-            Self::Right => Self::Left,
+            PopoverSide::Top => PopoverSide::Bottom,
+            PopoverSide::Bottom => PopoverSide::Top,
+            PopoverSide::Left => PopoverSide::Right,
+            PopoverSide::Right => PopoverSide::Left,
         }
     }
 
-    const fn horizontal(self) -> bool {
-        matches!(self, Self::Top | Self::Bottom)
+    fn horizontal(self) -> bool {
+        matches!(self, PopoverSide::Top | PopoverSide::Bottom)
     }
 }
 
@@ -54,7 +44,6 @@ const GUTTER: f32 = 14.0;
 
 const WINDOW_MARGIN: f32 = 8.0;
 
-#[must_use]
 pub fn fit(
     anchor: AbsoluteRect,
     panel: (f32, f32),
@@ -65,9 +54,7 @@ pub fn fit(
     let (w, h) = panel;
     let fits = |side: PopoverSide| match side {
         PopoverSide::Top => anchor.y - h - GUTTER >= 0.0,
-        PopoverSide::Bottom => {
-            anchor.y + anchor.height + GUTTER + h <= window.1
-        }
+        PopoverSide::Bottom => anchor.y + anchor.height + GUTTER + h <= window.1,
         PopoverSide::Left => anchor.x - w - GUTTER >= 0.0,
         PopoverSide::Right => anchor.x + anchor.width + GUTTER + w <= window.0,
     };
@@ -110,8 +97,7 @@ pub struct BasePopoverProps {
 }
 
 impl BasePopoverProps {
-    #[must_use]
-    pub const fn new(children: Vec<Node>) -> Self {
+    pub fn new(children: Vec<Node>) -> Self {
         Self {
             side: PopoverSide::Top,
             align: PopoverAlign::Center,
@@ -124,76 +110,46 @@ impl BasePopoverProps {
         }
     }
 
-    #[must_use]
-    pub const fn side(
-        mut self,
-        side: PopoverSide,
-    ) -> Self {
+    pub fn side(mut self, side: PopoverSide) -> Self {
         self.side = side;
         self
     }
 
-    #[must_use]
-    pub const fn align(
-        mut self,
-        align: PopoverAlign,
-    ) -> Self {
+    pub fn align(mut self, align: PopoverAlign) -> Self {
         self.align = align;
         self
     }
 
-    #[must_use]
-    pub const fn width(
-        mut self,
-        width: f32,
-    ) -> Self {
+    pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
     }
 
-    #[must_use]
-    pub const fn hide_caret(
-        mut self,
-        hide: bool,
-    ) -> Self {
+    pub fn hide_caret(mut self, hide: bool) -> Self {
         self.hide_caret = hide;
         self
     }
 
-    #[must_use]
-    pub const fn caret_offset(
-        mut self,
-        offset: f32,
-    ) -> Self {
+    pub fn caret_offset(mut self, offset: f32) -> Self {
         self.caret_offset = Some(offset);
         self
     }
 
-    #[must_use]
-    pub const fn shift(
-        mut self,
-        shift: f32,
-    ) -> Self {
+    pub fn shift(mut self, shift: f32) -> Self {
         self.shift = shift;
         self
     }
 
-    #[must_use]
-    pub fn dom_id(
-        mut self,
-        id: impl Into<String>,
-    ) -> Self {
+    pub fn dom_id(mut self, id: impl Into<String>) -> Self {
         self.dom_id = Some(id.into());
         self
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         base_popover(self)
     }
 }
 
-#[must_use]
 pub fn base_popover(props: BasePopoverProps) -> Node {
     let BasePopoverProps {
         side,
@@ -207,18 +163,10 @@ pub fn base_popover(props: BasePopoverProps) -> Node {
     } = props;
     let horizontal = side.horizontal();
     let (place_class, caret_class, caret_edge) = match side {
-        PopoverSide::Top => {
-            (cls::PLACE_TOP, cls::CARET_BOTTOM, PointerEdge::Bottom)
-        }
-        PopoverSide::Bottom => {
-            (cls::PLACE_BOTTOM, cls::CARET_TOP, PointerEdge::Top)
-        }
-        PopoverSide::Left => {
-            (cls::PLACE_LEFT, cls::CARET_RIGHT, PointerEdge::Right)
-        }
-        PopoverSide::Right => {
-            (cls::PLACE_RIGHT, cls::CARET_LEFT, PointerEdge::Left)
-        }
+        PopoverSide::Top => (cls::PLACE_TOP, cls::CARET_BOTTOM, PointerEdge::Bottom),
+        PopoverSide::Bottom => (cls::PLACE_BOTTOM, cls::CARET_TOP, PointerEdge::Top),
+        PopoverSide::Left => (cls::PLACE_LEFT, cls::CARET_RIGHT, PointerEdge::Right),
+        PopoverSide::Right => (cls::PLACE_RIGHT, cls::CARET_LEFT, PointerEdge::Left),
     };
 
     let align = if horizontal {
@@ -239,20 +187,12 @@ pub fn base_popover(props: BasePopoverProps) -> Node {
 
     match (horizontal, align) {
         (true, PopoverAlign::Center) => {
-            let _ = write!(style, "; margin-left: {}px", shift - width / 2.0);
+            style.push_str(&format!("; margin-left: {}px", shift - width / 2.0))
         }
-        (true, PopoverAlign::Start) => {
-            let _ = write!(style, "; margin-left: {shift}px");
-        }
-        (true, PopoverAlign::End) => {
-            let _ = write!(style, "; margin-right: {}px", -shift);
-        }
-        (false, PopoverAlign::End) => {
-            let _ = write!(style, "; margin-bottom: {}px", -shift);
-        }
-        (false, _) => {
-            let _ = write!(style, "; margin-top: {shift}px");
-        }
+        (true, PopoverAlign::Start) => style.push_str(&format!("; margin-left: {shift}px")),
+        (true, PopoverAlign::End) => style.push_str(&format!("; margin-right: {}px", -shift)),
+        (false, PopoverAlign::End) => style.push_str(&format!("; margin-bottom: {}px", -shift)),
+        (false, _) => style.push_str(&format!("; margin-top: {shift}px")),
     }
     let mut panel = Node::new("div", PopoverPanelWidget::new())
         .class(cls::PANEL)
@@ -267,19 +207,12 @@ pub fn base_popover(props: BasePopoverProps) -> Node {
         let offset = caret_offset.unwrap_or(CARET_EDGE_OFFSET);
 
         let caret_style = match (horizontal, align) {
-            (true, PopoverAlign::Start) => {
-                format!("left: {}px", offset - shift)
-            }
+            (true, PopoverAlign::Start) => format!("left: {}px", offset - shift),
             (true, PopoverAlign::End) => format!("right: {}px", offset + shift),
             (true, PopoverAlign::Center) => {
-                format!(
-                    "left: 50%; margin-left: {}px",
-                    -CARET_LONG / 2.0 - shift
-                )
+                format!("left: 50%; margin-left: {}px", -CARET_LONG / 2.0 - shift)
             }
-            (false, PopoverAlign::End) => {
-                format!("bottom: {}px", offset + shift)
-            }
+            (false, PopoverAlign::End) => format!("bottom: {}px", offset + shift),
             (false, _) => format!("top: {}px", offset - shift),
         };
 
@@ -299,10 +232,7 @@ mod tests {
 
     const WINDOW: (f32, f32) = (1000.0, 800.0);
 
-    fn anchor(
-        x: f32,
-        y: f32,
-    ) -> AbsoluteRect {
+    fn anchor(x: f32, y: f32) -> AbsoluteRect {
         AbsoluteRect {
             x,
             y,

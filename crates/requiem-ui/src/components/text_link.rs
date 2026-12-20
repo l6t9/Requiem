@@ -1,27 +1,16 @@
-use skia_safe::{
-    Color,
-    font_style::Weight,
-};
+use crate::classes::text_link as classes_text_link;
+use crate::colors::{TEXT_ANCHOR, TEXT_LINK};
+use crate::font_system;
+use crate::typography;
+use skia_safe::Color;
+use skia_safe::font_style::Weight;
 
-use super::{
-    button::OnClick,
-    text::{
-        TextProps,
-        text,
-    },
-};
-use crate::{
-    classes::text_link as classes_text_link,
-    colors::{
-        TEXT_ANCHOR,
-        TEXT_LINK,
-    },
-    font_system,
-    font_system::TextFonts,
-    node::Node,
-    typography,
-    widget::primitives::ButtonWidget,
-};
+use crate::font_system::TextFonts;
+use crate::node::Node;
+use crate::widget::primitives::ButtonWidget;
+
+use super::button::OnClick;
+use super::text::{TextProps, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TextLinkVariant {
@@ -40,14 +29,13 @@ pub enum TextLinkVariant {
 }
 
 impl TextLinkVariant {
-    #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name {
-            "primary" => Self::Primary,
-            "secondary" => Self::Secondary,
-            "always-white" => Self::AlwaysWhite,
-            "critical" => Self::Critical,
-            "anchor" => Self::Anchor,
+            "primary" => TextLinkVariant::Primary,
+            "secondary" => TextLinkVariant::Secondary,
+            "always-white" => TextLinkVariant::AlwaysWhite,
+            "critical" => TextLinkVariant::Critical,
+            "anchor" => TextLinkVariant::Anchor,
             _ => return None,
         })
     }
@@ -81,10 +69,7 @@ crate::builder_fields!(TextLinkProps {
 });
 
 impl TextLinkProps {
-    pub fn new(
-        label: impl Into<String>,
-        on_click: impl Into<OnClick>,
-    ) -> Self {
+    pub fn new(label: impl Into<String>, on_click: impl Into<OnClick>) -> Self {
         Self {
             label: label.into(),
             on_click: on_click.into(),
@@ -92,20 +77,18 @@ impl TextLinkProps {
         }
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         text_link(self)
     }
 }
 
-#[must_use]
 pub fn text_link(props: TextLinkProps) -> Node {
     let fonts = font_system::resolve(props.fonts);
     let color = match props.variant {
         TextLinkVariant::Primary => TEXT_LINK,
-        TextLinkVariant::Secondary => Color::from_argb(255, 0xFB, 0xFB, 0xFB),
+        TextLinkVariant::Secondary => Color::from_argb(255, 0xfb, 0xfb, 0xfb),
         TextLinkVariant::AlwaysWhite => Color::WHITE,
-        TextLinkVariant::Critical => Color::from_argb(255, 0xF8, 0x7E, 0x7A),
+        TextLinkVariant::Critical => Color::from_argb(255, 0xf8, 0x7e, 0x7a),
         TextLinkVariant::Anchor => TEXT_ANCHOR,
     };
     let (size, weight) = if let Some(variant) = props.inline_variant {
@@ -115,15 +98,9 @@ pub fn text_link(props: TextLinkProps) -> Node {
     } else {
         (16.0, Weight::MEDIUM)
     };
-    let line_height = props
-        .inline_variant
-        .map(|variant| variant.line_height);
+    let line_height = props.inline_variant.map(|variant| variant.line_height);
     let mut widget = ButtonWidget::new();
-    if let Some(on_click) = props
-        .on_click
-        .0
-        .filter(|_| !props.disabled)
-    {
+    if let Some(on_click) = props.on_click.0.filter(|_| !props.disabled) {
         widget = widget.with_on_click(on_click);
     }
     let mut node = Node::new("button", widget)

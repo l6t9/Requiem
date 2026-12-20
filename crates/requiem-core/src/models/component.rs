@@ -1,7 +1,4 @@
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
 pub mod component_type {
     pub const ACTION_ROW: u32 = 1;
@@ -32,11 +29,11 @@ pub struct Component {
 
     /// Children of a row, section, or container.
     #[serde(default)]
-    pub components: Vec<Self>,
+    pub components: Vec<Component>,
 
     /// A section's button or thumbnail.
     #[serde(default)]
-    pub accessory: Option<Box<Self>>,
+    pub accessory: Option<Box<Component>>,
 
     /// Text display markdown.
     #[serde(default)]
@@ -109,11 +106,8 @@ pub struct ComponentMedia {
 }
 
 impl ComponentMedia {
-    #[must_use]
     pub fn source(&self) -> &str {
-        self.proxy_url
-            .as_deref()
-            .unwrap_or(&self.url)
+        self.proxy_url.as_deref().unwrap_or(&self.url)
     }
 }
 
@@ -138,36 +132,22 @@ pub struct ComponentEmoji {
 }
 
 /// A snowflake that arrives as a string or as a bare number.
-fn id_text<'de, D: serde::Deserializer<'de>>(
-    deserializer: D
-) -> Result<Option<String>, D::Error> {
-    Ok(
-        match Option::<serde_json::Value>::deserialize(deserializer)? {
-            Some(serde_json::Value::String(text)) => Some(text),
-            Some(serde_json::Value::Number(number)) => Some(number.to_string()),
-            _ => None,
-        },
-    )
+fn id_text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Ok(match Option::<serde_json::Value>::deserialize(deserializer)? {
+        Some(serde_json::Value::String(text)) => Some(text),
+        Some(serde_json::Value::Number(number)) => Some(number.to_string()),
+        _ => None,
+    })
 }
 
 impl Component {
-    #[must_use]
     pub fn text(&self) -> &str {
-        self.content
-            .as_deref()
-            .unwrap_or_default()
+        self.content.as_deref().unwrap_or_default()
     }
 
     /// Text a component contributes to the message for search and copy.
-    pub fn collect_text(
-        &self,
-        out: &mut Vec<String>,
-    ) {
-        if let Some(content) = self
-            .content
-            .as_deref()
-            .filter(|c| !c.is_empty())
-        {
+    pub fn collect_text(&self, out: &mut Vec<String>) {
+        if let Some(content) = self.content.as_deref().filter(|c| !c.is_empty()) {
             out.push(content.to_string());
         }
         for child in &self.components {
@@ -194,12 +174,7 @@ mod tests {
         assert_eq!(component.kind, component_type::CONTAINER);
         assert_eq!(component.components.len(), 4);
         assert_eq!(
-            component.components[1]
-                .accessory
-                .as_ref()
-                .unwrap()
-                .label
-                .as_deref(),
+            component.components[1].accessory.as_ref().unwrap().label.as_deref(),
             Some("Go")
         );
         let mut text = Vec::new();

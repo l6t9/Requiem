@@ -1,12 +1,7 @@
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
-use crate::models::{
-    Id,
-    id::marker::UserMarker,
-};
+use crate::models::Id;
+use crate::models::id::marker::UserMarker;
 
 pub mod op {
     pub const IDENTIFY: u8 = 0;
@@ -67,15 +62,10 @@ pub mod close {
     pub const RESET_BACKOFF: u16 = 4802;
     pub const REPEATED_MLS_INVALID_MESSAGES: u16 = 4803;
 
-    #[must_use]
-    pub const fn is_fatal(code: u16) -> bool {
+    pub fn is_fatal(code: u16) -> bool {
         matches!(
             code,
-            AUTHENTICATION_FAILED
-                | INVALID_SESSION
-                | SERVER_NOT_FOUND
-                | SERVER_CRASH
-                | CANCELED
+            AUTHENTICATION_FAILED | INVALID_SESSION | SERVER_NOT_FOUND | SERVER_CRASH | CANCELED
         )
     }
 }
@@ -142,7 +132,6 @@ pub struct Codec {
     pub decode: Option<bool>,
 }
 
-#[must_use]
 pub fn opus_codec() -> Codec {
     Codec {
         name: "opus".into(),
@@ -335,8 +324,7 @@ pub enum ProposalsOperationType {
 }
 
 impl ProposalsOperationType {
-    #[must_use]
-    pub const fn from_byte(byte: u8) -> Option<Self> {
+    pub fn from_byte(byte: u8) -> Option<Self> {
         match byte {
             0 => Some(Self::Append),
             1 => Some(Self::Revoke),
@@ -353,7 +341,6 @@ pub struct BinaryFrame<'a> {
 }
 
 impl<'a> BinaryFrame<'a> {
-    #[must_use]
     pub fn parse(buf: &'a [u8]) -> Option<Self> {
         if buf.len() < 3 {
             return None;

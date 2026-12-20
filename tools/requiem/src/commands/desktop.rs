@@ -1,26 +1,12 @@
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::Path,
-};
+use std::collections::BTreeMap;
+use std::path::Path;
 
-use anyhow::{
-    Context,
-    Result,
-    bail,
-};
-use requiem_asset_build::desktop::{
-    self,
-    DesktopInfo,
-};
+use anyhow::{Context, Result, bail};
+use requiem_asset_build::desktop::{self, DesktopInfo};
+
+use crate::util::{bad, ok, step, warn};
 use reqwest::Client;
-
-use crate::util::{
-    bad,
-    ok,
-    step,
-    warn,
-};
+use std::fs;
 
 const PLATFORMS: [(&str, &str, &str); 3] = [
     ("windows", "win", "x64"),
@@ -37,17 +23,14 @@ pub async fn run(
     check: bool,
     out: Option<&Path>,
 ) -> Result<i32> {
-    let path = out.map_or_else(|| {
-            root.join(".cache")
-                .join("desktop-identity.json")
-        }, Path::to_path_buf);
+    let path = out
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| root.join(".cache").join("desktop-identity.json"));
     let current: Identities = fs::read_to_string(&path)
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
-    let client = Client::builder()
-        .user_agent("Mozilla/5.0")
-        .build()?;
+    let client = Client::builder().user_agent("Mozilla/5.0").build()?;
 
     step(&format!("Reading the {channel} update manifests"));
     let mut manifests = BTreeMap::new();
@@ -76,9 +59,7 @@ pub async fn run(
                         "scanning the host package failed ({err}); trying cordapi"
                     ));
                     match cordapi(&client, "windows").await {
-                        Some(api)
-                            if api.host_version == windows.host_version =>
-                        {
+                        Some(api) if api.host_version == windows.host_version => {
                             (api.electron_version, api.chrome_version)
                         }
                         Some(api) => bail!(
@@ -86,9 +67,7 @@ pub async fn run(
                             api.host_version,
                             windows.host_version
                         ),
-                        None => bail!(
-                            "package scan failed and cordapi is unavailable: {err}"
-                        ),
+                        None => bail!("package scan failed and cordapi is unavailable: {err}"),
                     }
                 }
             }
@@ -117,12 +96,10 @@ pub async fn run(
             },
         );
         match cordapi(&client, key).await {
-            Some(api) if api.host_version != manifest.host_version => {
-                warn(&format!(
-                    "{key}: cordapi is on host {} (manifest {}); not comparing",
-                    api.host_version, manifest.host_version
-                ));
-            }
+            Some(api) if api.host_version != manifest.host_version => warn(&format!(
+                "{key}: cordapi is on host {} (manifest {}); not comparing",
+                api.host_version, manifest.host_version
+            )),
             Some(api)
                 if api.electron_version != electron_version
                     || api.chrome_version != chrome_version =>
@@ -130,12 +107,10 @@ pub async fn run(
                 warn(&format!(
                     "{key}: cordapi disagrees: Electron {} / Chromium {}",
                     api.electron_version, api.chrome_version
-                ));
+                ))
             }
             Some(_) => ok(&format!("{key}: cordapi agrees")),
-            None => warn(&format!(
-                "{key}: cordapi unreachable (cross-check skipped)"
-            )),
+            None => warn(&format!("{key}: cordapi unreachable (cross-check skipped)")),
         }
     }
 
@@ -143,15 +118,14 @@ pub async fn run(
         ok("desktop identity is up to date");
         return Ok(0);
     }
-    if let Some(known) = current.get("windows")
-        && (known.electron_version != electron_version
-            || known.chrome_version != chrome_version)
-        {
+    if let Some(known) = current.get("windows") {
+        if known.electron_version != electron_version || known.chrome_version != chrome_version {
             warn(&format!(
                 "Electron/Chromium moved: {} / {} -> {electron_version} / {chrome_version}",
                 known.electron_version, known.chrome_version
             ));
         }
+    }
     if check {
         bad("desktop identity is stale");
         return Ok(1);
@@ -161,10 +135,7 @@ pub async fn run(
     Ok(0)
 }
 
-async fn cordapi(
-    client: &Client,
-    slug: &str,
-) -> Option<DesktopInfo> {
+async fn cordapi(client: &Client, slug: &str) -> Option<DesktopInfo> {
     let body: serde_json::Value = client
         .post(format!("https://cordapi.dolfi.es/api/v2/properties/{slug}"))
         .json(&serde_json::json!({}))
@@ -177,13 +148,9 @@ async fn cordapi(
         .await
         .ok()?;
     Some(DesktopInfo {
-        host_version: body["properties"]["client_version"]
-            .as_str()?
-            .to_string(),
+        host_version: body["properties"]["client_version"].as_str()?.to_string(),
         native_build_number: body["properties"]["native_build_number"].as_u64(),
-        electron_version: body["metadata"]["electron_version"]
-            .as_str()?
-            .to_string(),
+        electron_version: body["metadata"]["electron_version"].as_str()?.to_string(),
         chrome_version: body["metadata"]["native_chrome_version"]
             .as_str()?
             .to_string(),

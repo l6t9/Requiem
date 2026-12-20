@@ -1,59 +1,26 @@
-use std::{
-    cell::RefCell,
-    rc::Rc,
-    time,
-    time::{
-        Duration,
-        SystemTime,
-    },
-};
+use crate::updater;
+use requiem_updater::custom;
+use requiem_updater::run;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+use std::time::SystemTime;
+use std::time;
 
-use requiem_core::ui::context_menu::{
-    ConfirmRequest,
-    confirm,
+use requiem_core::ui::context_menu::{ConfirmRequest, confirm};
+use requiem_ui::colors::{TEXT_CRITICAL, TEXT_STRONG};
+use requiem_ui::components::{
+    AccordionProps, ButtonProps, ButtonVariant, FormItemProps, SwitchProps, TextInputProps,
+    TextProps, TextVariant, div,
 };
-use requiem_ui::{
-    colors::{
-        TEXT_CRITICAL,
-        TEXT_STRONG,
-    },
-    components::{
-        AccordionProps,
-        ButtonProps,
-        ButtonVariant,
-        FormItemProps,
-        SwitchProps,
-        TextInputProps,
-        TextProps,
-        TextVariant,
-        div,
-    },
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-};
-use requiem_updater::{
-    KeyEntry,
-    custom,
-    run,
-    run::State,
-};
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Signal, signal};
+use requiem_updater::KeyEntry;
+use requiem_updater::run::State;
 
-use super::settings_page::{
-    self,
-    Switches,
-    category,
-    plain,
-    rich,
-    setting,
-};
-use crate::{
-    shell::classes::update_settings as cls,
-    updater,
-    updater::UpdateEvent,
-};
+use super::settings_page::{self, Switches, category, plain, rich, setting};
+use crate::shell::classes::update_settings as cls;
+use crate::updater::UpdateEvent;
 
 const ARM_DELAY: Duration = Duration::from_secs(10);
 
@@ -131,12 +98,10 @@ pub fn on_event(event: UpdateEvent) {
                     }));
                     updater::arm_after(ARM_DELAY);
                 }
-                Err(reason) => page
-                    .add
-                    .set(Add::Failed(requiem_i18n::t!(
-                        "update-settings-fetch-failed",
-                        reason = reason
-                    ))),
+                Err(reason) => page.add.set(Add::Failed(requiem_i18n::t!(
+                    "update-settings-fetch-failed",
+                    reason = reason
+                ))),
             }
         }
         UpdateEvent::Armed => {
@@ -155,9 +120,7 @@ fn status(state: &State) -> String {
     match state {
         State::Idle => requiem_i18n::t!("update-settings-status-idle"),
         State::Checking => requiem_i18n::t!("update-settings-status-checking"),
-        State::UpToDate => {
-            requiem_i18n::t!("update-settings-status-up-to-date")
-        }
+        State::UpToDate => requiem_i18n::t!("update-settings-status-up-to-date"),
         State::Downloading { version, .. } => requiem_i18n::t!(
             "update-settings-status-downloading",
             version = version.clone()
@@ -167,10 +130,7 @@ fn status(state: &State) -> String {
             version = staged.version.clone()
         ),
         State::Failed(reason) => {
-            requiem_i18n::t!(
-                "update-settings-status-failed",
-                reason = reason.clone()
-            )
+            requiem_i18n::t!("update-settings-status-failed", reason = reason.clone())
         }
     }
 }
@@ -179,9 +139,7 @@ fn updates_category() -> Node {
     let db = requiem_db::Db::shared();
     let auto = run::auto_update(db);
     let mut switch = SwitchProps::new(
-        page()
-            .switches
-            .state("auto-update", auto),
+        page().switches.state("auto-update", auto),
         move |on: bool| {
             run::set_auto_update(requiem_db::Db::shared(), on);
             if let Some(handle) = updater::handle() {
@@ -191,8 +149,7 @@ fn updates_category() -> Node {
         },
     )
     .label(requiem_i18n::t!("update-settings-auto"));
-    switch.description_node =
-        plain(requiem_i18n::t!("update-settings-auto-description"));
+    switch.description_node = plain(requiem_i18n::t!("update-settings-auto-description"));
 
     let state = updater::state();
     let version_line = format!(
@@ -290,10 +247,7 @@ fn address_step(error: Option<String>) -> Node {
         },
     )
     .build();
-    div()
-        .class(cls::STEPS)
-        .child(field)
-        .child(next)
+    div().class(cls::STEPS).child(field).child(next)
 }
 
 fn review_step(review: Review) -> Node {
@@ -329,7 +283,7 @@ fn review_step(review: Review) -> Node {
 
     let ready = review.armed && page().host_matches.get();
     let use_it = {
-        let review = review;
+        let review = review.clone();
         ButtonProps::new(
             ButtonVariant::CriticalPrimary,
             requiem_i18n::t!("update-settings-use-server"),
@@ -344,13 +298,12 @@ fn review_step(review: Review) -> Node {
                         "update-settings-final-body",
                         host = review.host.clone()
                     ),
-                    confirm_label: requiem_i18n::t!(
-                        "update-settings-use-server"
-                    ),
+                    confirm_label: requiem_i18n::t!("update-settings-use-server"),
                     on_confirm: Rc::new(move || {
                         let confirmed_at = SystemTime::now()
                             .duration_since(time::UNIX_EPOCH)
-                            .map_or(0, |d| d.as_secs());
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
                         custom::set(
                             requiem_db::Db::shared(),
                             &custom::CustomSource {
@@ -391,39 +344,24 @@ fn review_step(review: Review) -> Node {
             .color(TEXT_STRONG)
             .build(),
         )
-        .child(
-            div()
-                .class(cls::FINGERPRINTS)
-                .children(fingerprints),
-        )
+        .child(div().class(cls::FINGERPRINTS).children(fingerprints))
         .child(rich(requiem_i18n::t!("update-settings-review-hint"), None))
         .child(field)
-        .child(
-            div()
-                .class(cls::ACTIONS)
-                .child(use_it)
-                .child(cancel),
-        )
+        .child(div().class(cls::ACTIONS).child(use_it).child(cancel))
 }
 
 fn danger_category() -> Node {
-    let mut content = div()
-        .class(cls::STEPS)
-        .child(warning_box());
+    let mut content = div().class(cls::STEPS).child(warning_box());
     content = content.child(match page().add.get() {
         Add::Idle => address_step(None),
         Add::Failed(reason) => address_step(Some(reason)),
-        Add::Fetching => {
-            rich(requiem_i18n::t!("update-settings-fetching"), None)
-        }
+        Add::Fetching => rich(requiem_i18n::t!("update-settings-fetching"), None),
         Add::Review(review) => review_step(review),
     });
     let accordion = AccordionProps {
         title_closed: requiem_i18n::t!("update-settings-danger-show"),
         title_open: requiem_i18n::t!("update-settings-danger-hide"),
-        subtitle_closed: Some(requiem_i18n::t!(
-            "update-settings-danger-subtitle"
-        )),
+        subtitle_closed: Some(requiem_i18n::t!("update-settings-danger-subtitle")),
         open: page().danger_open.get(),
         on_toggle: Rc::new(|| page().danger_open.update(|o| *o = !*o)),
         content,
@@ -432,7 +370,6 @@ fn danger_category() -> Node {
     category(None, vec![accordion])
 }
 
-#[must_use]
 pub fn build_page() -> Node {
     let content = Node::reactive(move || {
         let _ = page().revision.get();
@@ -440,7 +377,9 @@ pub fn build_page() -> Node {
         if let Some(custom) = custom::get(requiem_db::Db::shared()) {
             categories.push(category(
                 None,
-                vec![custom_notice(custom::host_of(&custom.base))],
+                vec![custom_notice(custom::host_of(
+                    &custom.base,
+                ))],
             ));
         }
 

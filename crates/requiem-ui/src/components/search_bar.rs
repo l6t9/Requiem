@@ -1,23 +1,13 @@
-use super::{
-    div,
-    icon,
-};
-use crate::{
-    classes::search_bar as cls,
-    colors::{
-        INPUT_PLACEHOLDER,
-        TEXT_DEFAULT,
-    },
-    font_system,
-    icons,
-    node::Node,
-    widget::primitives::TextInputWidget,
-};
+use crate::classes::search_bar as cls;
+use crate::colors::{INPUT_PLACEHOLDER, TEXT_DEFAULT};
+use crate::font_system;
+use crate::icons;
 
-pub fn search_bar(
-    placeholder: &str,
-    on_change: impl FnMut(&str) + 'static,
-) -> Node {
+use super::{div, icon};
+use crate::node::Node;
+use crate::widget::primitives::TextInputWidget;
+
+pub fn search_bar(placeholder: &str, on_change: impl FnMut(&str) + 'static) -> Node {
     SearchBarProps::new(placeholder, on_change).build()
 }
 
@@ -31,10 +21,7 @@ pub struct SearchBarProps {
 }
 
 impl SearchBarProps {
-    pub fn new(
-        placeholder: &str,
-        on_change: impl FnMut(&str) + 'static,
-    ) -> Self {
+    pub fn new(placeholder: &str, on_change: impl FnMut(&str) + 'static) -> Self {
         Self {
             placeholder: placeholder.to_string(),
             text: String::new(),
@@ -46,45 +33,28 @@ impl SearchBarProps {
     }
 
     /// The query already typed, for a bar rebuilt while open.
-    #[must_use]
-    pub fn text(
-        mut self,
-        text: impl Into<String>,
-    ) -> Self {
+    pub fn text(mut self, text: impl Into<String>) -> Self {
         self.text = text.into();
         self
     }
 
     /// Enter.
-    #[must_use]
-    pub fn on_submit(
-        mut self,
-        on_submit: impl FnMut(String) + 'static,
-    ) -> Self {
+    pub fn on_submit(mut self, on_submit: impl FnMut(String) + 'static) -> Self {
         self.on_submit = Some(Box::new(on_submit));
         self
     }
 
-    #[must_use]
-    pub const fn autofocus(
-        mut self,
-        autofocus: bool,
-    ) -> Self {
+    pub fn autofocus(mut self, autofocus: bool) -> Self {
         self.autofocus = autofocus;
         self
     }
 
     /// An X that empties the query while it has text.
-    #[must_use]
-    pub const fn clearable(
-        mut self,
-        clearable: bool,
-    ) -> Self {
+    pub fn clearable(mut self, clearable: bool) -> Self {
         self.clearable = clearable;
         self
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         let fonts = &font_system::resolve(None);
         let mut widget = TextInputWidget::new(
@@ -114,8 +84,7 @@ impl SearchBarProps {
             .focus_ring_host()
             .child(
                 div().class(cls::GLYPH).child(
-                    icon(icons::MAGNIFYING_GLASS, TEXT_DEFAULT)
-                        .class(cls::GLYPH_ICON),
+                    icon(icons::MAGNIFYING_GLASS, TEXT_DEFAULT).class(cls::GLYPH_ICON),
                 ),
             )
             .child(input)

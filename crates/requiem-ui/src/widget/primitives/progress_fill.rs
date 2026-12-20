@@ -1,28 +1,12 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use crate::paint as crate_paint;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
-use skia_safe::{
-    Canvas,
-    Color,
-    Paint,
-    RRect,
-    Rect,
-};
+use skia_safe::{Canvas, Color, Paint, RRect, Rect};
 
-use crate::{
-    paint as crate_paint,
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-    },
-};
+use crate::style::ComputedStyle;
+use crate::widget::{AbsoluteRect, Widget};
 
 const FILL_TRANSITION: Duration = Duration::from_millis(200);
 
@@ -35,12 +19,10 @@ struct FillAnim {
 
 impl FillAnim {
     fn current(&self) -> f32 {
-        let t = (self.started.elapsed().as_secs_f32()
-            / FILL_TRANSITION.as_secs_f32())
-        .min(1.0);
+        let t = (self.started.elapsed().as_secs_f32() / FILL_TRANSITION.as_secs_f32()).min(1.0);
 
-        let eased = (1.0 - t).mul_add(-(1.0 - t), 1.0);
-        (self.to - self.from).mul_add(eased, self.from)
+        let eased = 1.0 - (1.0 - t) * (1.0 - t);
+        self.from + (self.to - self.from) * eased
     }
 }
 
@@ -58,11 +40,7 @@ pub struct ProgressFillWidget {
 }
 
 impl ProgressFillWidget {
-    #[must_use]
-    pub fn new(
-        key: u64,
-        fraction: f32,
-    ) -> Self {
+    pub fn new(key: u64, fraction: f32) -> Self {
         FILLS.with(|fills| {
             let mut fills = fills.borrow_mut();
             match fills.get_mut(&key) {
@@ -91,15 +69,8 @@ impl ProgressFillWidget {
 }
 
 impl Widget for ProgressFillWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
-        let Some(anim) =
-            FILLS.with(|fills| fills.borrow().get(&self.key).copied())
-        else {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
+        let Some(anim) = FILLS.with(|fills| fills.borrow().get(&self.key).copied()) else {
             return;
         };
         let width = rect.width * anim.current().clamp(0.0, 1.0);
@@ -109,7 +80,7 @@ impl Widget for ProgressFillWidget {
             paint.set_color(
                 style
                     .text_color
-                    .unwrap_or(Color::from_rgb(0x58, 0x65, 0xF2)),
+                    .unwrap_or(Color::from_rgb(0x58, 0x65, 0xf2)),
             );
             let radius = rect.height / 2.0;
             canvas.draw_rrect(

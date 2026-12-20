@@ -1,26 +1,16 @@
-use std::{
-    env,
-    path::PathBuf,
-    time::Instant,
-};
-
+use crate::net_profile::Resource;
+use crate::net_profile;
 use futures_util::future;
-pub use requiem_asset_store::{
-    Progress,
-    Stage,
-};
 use requiem_db::paths;
-use requiem_ui::{
-    fonts,
-    fonts::FontFiles,
-    icon_handle,
-    icons,
-};
+use requiem_ui::fonts::FontFiles;
+use requiem_ui::fonts;
+use requiem_ui::icon_handle;
+use requiem_ui::icons;
+use std::env;
+use std::path::PathBuf;
+use std::time::Instant;
 
-use crate::{
-    net_profile,
-    net_profile::Resource,
-};
+pub use requiem_asset_store::{Progress, Stage};
 
 #[derive(Debug, Clone)]
 pub struct AssetsConfig {
@@ -34,10 +24,7 @@ pub struct AssetsConfig {
 }
 
 impl AssetsConfig {
-    pub fn from_env(
-        app_version: &str,
-        embedded_manifest: &'static str,
-    ) -> Self {
+    pub fn from_env(app_version: &str, embedded_manifest: &'static str) -> Self {
         let cache_dir = env::var_os("REQUIEM_ASSET_CACHE_DIR")
             .map(PathBuf::from)
             .or_else(Self::default_cache_dir)
@@ -52,14 +39,12 @@ impl AssetsConfig {
         }
     }
 
-    #[must_use]
     pub fn default_cache_dir() -> Option<PathBuf> {
         paths::cache_root().map(|dir| dir.join("assets"))
     }
 }
 
 impl AssetsConfig {
-    #[must_use]
     pub fn store_config(&self) -> requiem_asset_store::Config {
         requiem_asset_store::Config {
             embedded_manifest: self.embedded_manifest,
@@ -72,16 +57,9 @@ impl AssetsConfig {
 
 pub const LOGO_ASSET: &str = "video/app_spinner";
 
-pub async fn needs_splash(
-    client: &wreq::Client,
-    config: &AssetsConfig,
-) -> bool {
-    match requiem_asset_store::fetch_manifest(client, &config.store_config())
-        .await
-    {
-        Ok((manifest, _)) => {
-            !requiem_asset_store::cache_ready(&manifest, &config.cache_dir)
-        }
+pub async fn needs_splash(client: &wreq::Client, config: &AssetsConfig) -> bool {
+    match requiem_asset_store::fetch_manifest(client, &config.store_config()).await {
+        Ok((manifest, _)) => !requiem_asset_store::cache_ready(&manifest, &config.cache_dir),
         Err(_) => true,
     }
 }
@@ -111,12 +89,8 @@ pub async fn prefetch(
         &on_progress,
     )
     .await?;
-    store
-        .warm_files(client, &on_progress)
-        .await?;
-    store
-        .warm_fonts(client, &on_progress)
-        .await
+    store.warm_files(client, &on_progress).await?;
+    store.warm_fonts(client, &on_progress).await
 }
 
 #[tracing::instrument(skip(client, config), fields(release = %config.app_version))]
@@ -126,9 +100,7 @@ pub async fn init(
 ) -> Result<(), requiem_asset_store::Error> {
     let started = Instant::now();
     install_request_hook();
-    let store =
-        requiem_asset_store::AssetStore::load(client, &config.store_config())
-            .await?;
+    let store = requiem_asset_store::AssetStore::load(client, &config.store_config()).await?;
     let info = store.client_info();
     log::info!(
         "assets: release {} -> client build {:?} ({}), manifest from {:?}, {} entries, loaded in {:?}",
@@ -159,9 +131,7 @@ pub async fn init(
     install_fonts(client).await
 }
 
-async fn install_fonts(
-    client: &wreq::Client
-) -> Result<(), requiem_asset_store::Error> {
+async fn install_fonts(client: &wreq::Client) -> Result<(), requiem_asset_store::Error> {
     let Some(store) = requiem_asset_store::get() else {
         return Ok(());
     };
@@ -172,12 +142,11 @@ async fn install_fonts(
         .map(|e| e.name.as_str())
         .filter(|n| n.starts_with("font/"))
         .collect();
-    let loaded = future::try_join_all(names.iter().map(|name| async move {
-        store
-            .font_ttf(client, name)
-            .await
-            .map(|ttf| (*name, ttf))
-    }))
+    let loaded = future::try_join_all(
+        names
+            .iter()
+            .map(|name| async move { store.font_ttf(client, name).await.map(|ttf| (*name, ttf)) }),
+    )
     .await?;
     let mut files = FontFiles::default();
     for (name, ttf) in loaded {
@@ -200,13 +169,9 @@ async fn install_fonts(
 
 #[cfg(test)]
 mod icon_tests {
-    use requiem_ui::svg_icon;
-    use skia_safe::{
-        Color,
-        surfaces,
-    };
-
     use crate::test_assets;
+    use requiem_ui::svg_icon;
+    use skia_safe::{Color, surfaces};
 
     #[test]
     fn every_icon_in_the_manifest_draws_something() {
@@ -224,28 +189,14 @@ mod icon_tests {
                 .unwrap_or_else(|| panic!("{name} has no SVG"));
             let art = svg_icon::parse(svg)
                 .unwrap_or_else(|| panic!("{name} does not parse: {svg}"));
-            let mut surface =
-                surfaces::raster_n32_premul((48, 48)).expect("surface");
-            surface
-                .canvas()
-                .clear(Color::TRANSPARENT);
-            art.draw_fitted(
-                surface.canvas(),
-                (0.0, 0.0, 48.0, 48.0),
-                Color::WHITE,
-                1.0,
-            );
+            let mut surface = surfaces::raster_n32_premul((48, 48)).expect("surface");
+            surface.canvas().clear(Color::TRANSPARENT);
+            art.draw_fitted(surface.canvas(), (0.0, 0.0, 48.0, 48.0), Color::WHITE, 1.0);
             let info = skia_safe::ImageInfo::new_n32_premul((48, 48), None);
             let mut pixels = vec![0u8; 48 * 48 * 4];
             assert!(surface.read_pixels(&info, &mut pixels, 48 * 4, (0, 0)));
-            let painted = pixels
-                .chunks(4)
-                .filter(|p| p[3] > 0)
-                .count();
-            assert!(
-                painted > 20,
-                "{name} painted only {painted} pixels: {svg}"
-            );
+            let painted = pixels.chunks(4).filter(|p| p[3] > 0).count();
+            assert!(painted > 20, "{name} painted only {painted} pixels: {svg}");
             drawn += 1;
         }
         assert!(drawn > 100, "only {drawn} icons");

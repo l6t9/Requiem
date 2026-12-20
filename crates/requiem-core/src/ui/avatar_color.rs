@@ -1,17 +1,9 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-};
-
 use requiem_ui::widget::primitives;
-use skia_safe::{
-    AlphaType,
-    Color,
-    ColorType,
-    Image,
-    ImageInfo,
-    image::CachingHint,
-};
+use skia_safe::image::CachingHint;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use skia_safe::{AlphaType, Color, ColorType, Image, ImageInfo};
 
 const PALETTE_SIZE: usize = 5;
 const QUALITY: usize = 10;
@@ -20,23 +12,15 @@ thread_local! {
     static CACHE: RefCell<HashMap<String, Color>> = RefCell::new(HashMap::new());
 }
 
-#[must_use]
-pub fn primary_color(
-    url: &str,
-    image: &Image,
-) -> Color {
+pub fn primary_color(url: &str, image: &Image) -> Color {
     if let Some(color) = CACHE.with(|c| c.borrow().get(url).copied()) {
         return color;
     }
     let color = dominant_color(image);
-    CACHE.with(|c| {
-        c.borrow_mut()
-            .insert(url.to_string(), color)
-    });
+    CACHE.with(|c| c.borrow_mut().insert(url.to_string(), color));
     color
 }
 
-#[must_use]
 pub fn default_avatar_primary_color(background: Color) -> Color {
     thread_local! {
         static DEFAULTS: RefCell<HashMap<u32, Color>> = RefCell::new(HashMap::new());
@@ -49,34 +33,27 @@ pub fn default_avatar_primary_color(background: Color) -> Color {
         return color;
     }
     let color = render_default_avatar(background)
-        .map_or(background, |image| dominant_color(&image));
+        .map(|image| dominant_color(&image))
+        .unwrap_or(background);
     DEFAULTS.with(|d| d.borrow_mut().insert(key, color));
     color
 }
 
 /// Discord's default avatar: the logo in white on `background`.
-#[must_use]
 pub fn default_avatar_image(background: Color) -> Option<Image> {
     render_default_avatar(background)
 }
 
 fn render_default_avatar(background: Color) -> Option<Image> {
-    primitives::render_fallback_avatar(
-        background,
-        super::DEFAULT_AVATAR_ICON,
-        256,
-    )
+    primitives::render_fallback_avatar(background, super::DEFAULT_AVATAR_ICON, 256)
 }
 
-#[must_use]
 pub fn dominant_color(image: &Image) -> Color {
     let Some(rgba) = read_rgba(image) else {
         return Color::BLACK;
     };
     let pixels = sample_pixels(&rgba, QUALITY);
-    match quantize(&pixels, PALETTE_SIZE)
-        .and_then(|palette| palette.first().copied())
-    {
+    match quantize(&pixels, PALETTE_SIZE).and_then(|palette| palette.first().copied()) {
         Some([r, g, b]) => Color::from_rgb(r, g, b),
         None => Color::BLACK,
     }
@@ -96,14 +73,17 @@ fn read_rgba(image: &Image) -> Option<Vec<u8>> {
     let row_bytes = width as usize * 4;
     let mut pixels = vec![0u8; row_bytes * height as usize];
     image
-        .read_pixels(&info, &mut pixels, row_bytes, (0, 0), CachingHint::Allow)
+        .read_pixels(
+            &info,
+            &mut pixels,
+            row_bytes,
+            (0, 0),
+            CachingHint::Allow,
+        )
         .then_some(pixels)
 }
 
-fn sample_pixels(
-    rgba: &[u8],
-    quality: usize,
-) -> Vec<[u8; 3]> {
+fn sample_pixels(rgba: &[u8], quality: usize) -> Vec<[u8; 3]> {
     let count = rgba.len() / 4;
     (0..count)
         .step_by(quality)
@@ -120,11 +100,7 @@ const FRACT_BY_POPULATIONS: f64 = 0.75;
 
 const SIDE: usize = 1 << SIGBITS;
 
-const fn color_index(
-    r: i64,
-    g: i64,
-    b: i64,
-) -> usize {
+fn color_index(r: i64, g: i64, b: i64) -> usize {
     ((r << (2 * SIGBITS)) + (g << SIGBITS) + b) as usize
 }
 
@@ -146,16 +122,11 @@ enum Axis {
 }
 
 impl VBox {
-    const fn volume(&self) -> i64 {
-        (self.r2 - self.r1 + 1)
-            * (self.g2 - self.g1 + 1)
-            * (self.b2 - self.b1 + 1)
+    fn volume(&self) -> i64 {
+        (self.r2 - self.r1 + 1) * (self.g2 - self.g1 + 1) * (self.b2 - self.b1 + 1)
     }
 
-    fn count(
-        &self,
-        histo: &[u32],
-    ) -> i64 {
+    fn count(&self, histo: &[u32]) -> i64 {
         let mut npix = 0i64;
         for i in self.r1..=self.r2 {
             for j in self.g1..=self.g2 {
@@ -167,10 +138,7 @@ impl VBox {
         npix
     }
 
-    fn avg(
-        &self,
-        histo: &[u32],
-    ) -> [u8; 3] {
+    fn avg(&self, histo: &[u32]) -> [u8; 3] {
         let mult = f64::from(1u32 << (8 - SIGBITS));
         let (mut ntot, mut rsum, mut gsum, mut bsum) = (0f64, 0f64, 0f64, 0f64);
         for i in self.r1..=self.r2 {
@@ -178,9 +146,9 @@ impl VBox {
                 for k in self.b1..=self.b2 {
                     let hval = f64::from(histo[color_index(i, j, k)]);
                     ntot += hval;
-                    rsum = (hval * (i as f64 + 0.5)).mul_add(mult, rsum);
-                    gsum = (hval * (j as f64 + 0.5)).mul_add(mult, gsum);
-                    bsum = (hval * (k as f64 + 0.5)).mul_add(mult, bsum);
+                    rsum += hval * (i as f64 + 0.5) * mult;
+                    gsum += hval * (j as f64 + 0.5) * mult;
+                    bsum += hval * (k as f64 + 0.5) * mult;
                 }
             }
         }
@@ -201,10 +169,7 @@ impl VBox {
         }
     }
 
-    const fn range(
-        &self,
-        axis: Axis,
-    ) -> (i64, i64) {
+    fn range(&self, axis: Axis) -> (i64, i64) {
         match axis {
             Axis::R => (self.r1, self.r2),
             Axis::G => (self.g1, self.g2),
@@ -212,12 +177,7 @@ impl VBox {
         }
     }
 
-    const fn set_range(
-        &mut self,
-        axis: Axis,
-        lo: i64,
-        hi: i64,
-    ) {
+    fn set_range(&mut self, axis: Axis, lo: i64, hi: i64) {
         match axis {
             Axis::R => (self.r1, self.r2) = (lo, hi),
             Axis::G => (self.g1, self.g2) = (lo, hi),
@@ -266,10 +226,7 @@ fn vbox_from_pixels(pixels: &[[u8; 3]]) -> VBox {
     }
 }
 
-fn median_cut(
-    histo: &[u32],
-    vbox: &VBox,
-) -> Option<(VBox, Option<VBox>)> {
+fn median_cut(histo: &[u32], vbox: &VBox) -> Option<(VBox, Option<VBox>)> {
     let count = vbox.count(histo);
     if count == 0 {
         return None;
@@ -322,18 +279,14 @@ fn median_cut(
         total += sum;
         partialsum[i as usize] = Some(total);
     }
-    let lookaheadsum: [Option<i64>; SIDE] =
-        partialsum.map(|d| d.map(|d| total - d));
+    let lookaheadsum: [Option<i64>; SIDE] = partialsum.map(|d| d.map(|d| total - d));
 
     let truthy = |arr: &[Option<i64>; SIDE], index: i64| {
-        index >= 0
-            && (index as usize) < SIDE
-            && arr[index as usize].is_some_and(|v| v != 0)
+        index >= 0 && (index as usize) < SIDE && arr[index as usize].is_some_and(|v| v != 0)
     };
 
     for i in lo..=hi {
-        if partialsum[i as usize].is_some_and(|p| p as f64 > total as f64 / 2.0)
-        {
+        if partialsum[i as usize].is_some_and(|p| p as f64 > total as f64 / 2.0) {
             let (left, right) = ((i - lo) as f64, (hi - i) as f64);
             let mut d2: i64 = if left <= right {
                 (hi - 1).min((i as f64 + right / 2.0) as i64)
@@ -370,7 +323,7 @@ struct PQueue<F: Fn(&VBox) -> i64> {
 }
 
 impl<F: Fn(&VBox) -> i64> PQueue<F> {
-    const fn new(key: F) -> Self {
+    fn new(key: F) -> Self {
         Self {
             contents: Vec::new(),
             sorted: false,
@@ -378,10 +331,7 @@ impl<F: Fn(&VBox) -> i64> PQueue<F> {
         }
     }
 
-    fn push(
-        &mut self,
-        vbox: VBox,
-    ) {
+    fn push(&mut self, vbox: VBox) {
         self.contents.push(vbox);
         self.sorted = false;
     }
@@ -395,16 +345,12 @@ impl<F: Fn(&VBox) -> i64> PQueue<F> {
         self.contents.pop()
     }
 
-    const fn size(&self) -> usize {
+    fn size(&self) -> usize {
         self.contents.len()
     }
 }
 
-fn iterate<F: Fn(&VBox) -> i64>(
-    queue: &mut PQueue<F>,
-    histo: &[u32],
-    target: f64,
-) {
+fn iterate<F: Fn(&VBox) -> i64>(queue: &mut PQueue<F>, histo: &[u32], target: f64) {
     let mut ncolors = 1usize;
     let mut niters = 0usize;
     while niters < MAX_ITERATIONS {
@@ -433,10 +379,7 @@ fn iterate<F: Fn(&VBox) -> i64>(
     }
 }
 
-fn quantize(
-    pixels: &[[u8; 3]],
-    max_colors: usize,
-) -> Option<Vec<[u8; 3]>> {
+fn quantize(pixels: &[[u8; 3]], max_colors: usize) -> Option<Vec<[u8; 3]>> {
     if pixels.is_empty() || !(2..=256).contains(&max_colors) {
         return None;
     }
@@ -451,8 +394,7 @@ fn quantize(
         FRACT_BY_POPULATIONS * max_colors as f64,
     );
 
-    let mut by_product =
-        PQueue::new(|v: &VBox| v.count(histo_ref) * v.volume());
+    let mut by_product = PQueue::new(|v: &VBox| v.count(histo_ref) * v.volume());
     while let Some(vbox) = by_count.pop() {
         by_product.push(vbox);
     }
@@ -468,11 +410,9 @@ fn quantize(
 
 #[cfg(test)]
 mod tests {
+    use crate::test_assets;
+    use crate::ui;
     use super::*;
-    use crate::{
-        test_assets,
-        ui,
-    };
 
     #[test]
     fn the_default_avatar_has_the_logo_on_its_background() {
@@ -480,22 +420,15 @@ mod tests {
             return;
         }
         let background = ui::DEFAULT_AVATAR_COLORS[0];
-        let image =
-            default_avatar_image(background).expect("default avatar renders");
+        let image = default_avatar_image(background).expect("default avatar renders");
         let rgba = read_rgba(&image).expect("pixels read");
         let white = rgba
             .chunks_exact(4)
             .filter(|p| p[0] > 240 && p[1] > 240 && p[2] > 240)
             .count();
         // The corner is background; the logo covers a real share of the middle.
-        assert_eq!(
-            &rgba[..3],
-            &[background.r(), background.g(), background.b()]
-        );
-        assert!(
-            white > rgba.len() / 4 / 20,
-            "no logo drawn: {white} white pixels"
-        );
+        assert_eq!(&rgba[..3], &[background.r(), background.g(), background.b()]);
+        assert!(white > rgba.len() / 4 / 20, "no logo drawn: {white} white pixels");
     }
 
     #[test]
@@ -557,19 +490,13 @@ mod tests {
             rgba.extend_from_slice(&px);
         }
         let pixels = sample_pixels(&rgba, 1);
-        assert!(
-            pixels
-                .iter()
-                .all(|p| *p == [200, 40, 40])
-        );
+        assert!(pixels.iter().all(|p| *p == [200, 40, 40]));
     }
 
     fn lcg_pixels(seed: u32) -> Vec<[u8; 3]> {
         let mut state = seed;
         let mut rand = move || {
-            state = state
-                .wrapping_mul(1_664_525)
-                .wrapping_add(1_013_904_223);
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             state
         };
         let n = 50 + rand() % 3000;
@@ -581,9 +508,8 @@ mod tests {
             .map(|_| {
                 let (center, spread) = clusters[(rand() % k) as usize];
                 center.map(|v| {
-                    (v as i64 + (rand() % (2 * spread + 1)) as i64
-                        - spread as i64)
-                        .clamp(0, 255) as u8
+                    (v as i64 + (rand() % (2 * spread + 1)) as i64 - spread as i64).clamp(0, 255)
+                        as u8
                 })
             })
             .collect()

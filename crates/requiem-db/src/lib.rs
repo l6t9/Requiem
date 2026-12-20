@@ -1,24 +1,14 @@
 pub mod paths;
 
-use std::{
-    fmt, fs, path::{
-        Path,
-        PathBuf,
-    }, result, sync::{
-        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
-    }, time::Duration,
-};
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::result;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
-pub use rusqlite::{
-    Connection,
-    Error,
-    Result,
-    params,
-};
-use serde_json::{
-    Map,
-    Value,
-};
+pub use rusqlite::{Connection, Error, Result, params};
+use serde_json::{Map, Value};
 
 const MIGRATIONS: &[&str] = &[
     "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
@@ -47,10 +37,7 @@ pub struct Db {
 }
 
 impl fmt::Debug for Db {
-    fn fmt(
-        &self,
-        f: &mut fmt::Formatter<'_>,
-    ) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Db")
     }
 }
@@ -75,17 +62,16 @@ pub enum KvError {
 pub const MAX_KEY_LEN: usize = 512;
 
 impl Db {
-    #[must_use]
     pub fn config_dir() -> Option<PathBuf> {
         paths::data_root()
     }
 
-    pub fn shared() -> &'static Self {
+    pub fn shared() -> &'static Db {
         static SHARED: OnceLock<Db> = OnceLock::new();
         SHARED.get_or_init(|| {
             Self::config_dir()
                 .map(|dir| dir.join("app.db"))
-                .and_then(|path| match Self::open(&path) {
+                .and_then(|path| match Db::open(&path) {
                     Ok(db) => Some(db),
                     Err(err) => {
                         log::warn!(
@@ -95,54 +81,42 @@ impl Db {
                         None
                     }
                 })
-                .unwrap_or_else(|| Self::open_in_memory().expect("an in-memory database opens"))
+                .unwrap_or_else(|| Db::open_in_memory().expect("an in-memory database opens"))
         })
     }
 
-    pub fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path) -> Result<Db> {
         if let Some(dir) = path.parent() {
             let _ = fs::create_dir_all(dir);
         }
         Self::configure(Connection::open(path)?, true)
     }
 
-    pub fn open_in_memory() -> Result<Self> {
+    pub fn open_in_memory() -> Result<Db> {
         Self::configure(Connection::open_in_memory()?, false)
     }
 
-    fn configure(
-        mut conn: Connection,
-        file: bool,
-    ) -> Result<Self> {
+    fn configure(mut conn: Connection, file: bool) -> Result<Db> {
         conn.busy_timeout(Duration::from_secs(5))?;
         if file {
             conn.pragma_update(None, "journal_mode", "WAL")?;
             conn.pragma_update(None, "synchronous", "NORMAL")?;
         }
         migrate(&mut conn)?;
-        Ok(Self {
+        Ok(Db {
             conn: Arc::new(Mutex::new(conn)),
         })
     }
 
-    pub fn with<R>(
-        &self,
-        f: impl FnOnce(&mut Connection) -> Result<R>,
-    ) -> Result<R> {
+    pub fn with<R>(&self, f: impl FnOnce(&mut Connection) -> Result<R>) -> Result<R> {
         f(&mut self.lock())
     }
 
     fn lock(&self) -> MutexGuard<'_, Connection> {
-        self.conn
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    #[must_use]
-    pub fn meta(
-        &self,
-        key: &str,
-    ) -> Option<String> {
+    pub fn meta(&self, key: &str) -> Option<String> {
         self.lock()
             .query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
                 row.get(0)
@@ -150,19 +124,11 @@ impl Db {
             .ok()
     }
 
-    pub fn set_meta(
-        &self,
-        key: &str,
-        value: &str,
-    ) -> Result<()> {
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
         self.lock().execute("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, value]).map(drop)
     }
 
-    pub fn import_once(
-        &self,
-        name: &str,
-        import: impl FnOnce(&Self) -> result::Result<(), String>,
-    ) {
+    pub fn import_once(&self, name: &str, import: impl FnOnce(&Db) -> result::Result<(), String>) {
         let key = format!("imported:{name}");
         if self.meta(&key).is_some() {
             return;
@@ -175,11 +141,9 @@ impl Db {
         }
     }
 
-    #[must_use]
     pub fn prefs(&self) -> Map<String, Value> {
         let conn = self.lock();
-        let Ok(mut statement) = conn.prepare("SELECT key, value FROM prefs")
-        else {
+        let Ok(mut statement) = conn.prepare("SELECT key, value FROM prefs") else {
             return Map::new();
         };
         let rows = statement.query_map([], |row| {
@@ -194,10 +158,7 @@ impl Db {
         map
     }
 
-    pub fn set_prefs(
-        &self,
-        map: &Map<String, Value>,
-    ) -> Result<()> {
+    pub fn set_prefs(&self, map: &Map<String, Value>) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM prefs", [])?;
@@ -210,7 +171,6 @@ impl Db {
         tx.commit()
     }
 
-    #[must_use]
     pub fn instances(&self) -> (Vec<InstanceRow>, Option<String>) {
         let selected = self.meta("selected_instance");
         let conn = self.lock();
@@ -228,15 +188,12 @@ impl Db {
                     overrides: row.get(3)?,
                 })
             })
-            .map_or_default(|rows| rows.flatten().collect());
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default();
         (rows, selected)
     }
 
-    pub fn set_instances(
-        &self,
-        rows: &[InstanceRow],
-        selected: &str,
-    ) -> Result<()> {
+    pub fn set_instances(&self, rows: &[InstanceRow], selected: &str) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM instances", [])?;
@@ -247,25 +204,18 @@ impl Db {
         tx.commit()
     }
 
-    #[must_use]
     pub fn alt_svc(&self) -> Vec<(String, u64)> {
         let conn = self.lock();
-        let Ok(mut statement) =
-            conn.prepare("SELECT origin, expires FROM alt_svc")
-        else {
+        let Ok(mut statement) = conn.prepare("SELECT origin, expires FROM alt_svc") else {
             return Vec::new();
         };
         statement
-            .query_map([], |row| {
-                Ok((row.get(0)?, row.get::<_, i64>(1)? as u64))
-            })
-            .map_or_default(|rows| rows.flatten().collect())
+            .query_map([], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64)))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
     }
 
-    pub fn set_alt_svc(
-        &self,
-        entries: &[(String, u64)],
-    ) -> Result<()> {
+    pub fn set_alt_svc(&self, entries: &[(String, u64)]) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM alt_svc", [])?;
@@ -278,22 +228,18 @@ impl Db {
         tx.commit()
     }
 
-    #[must_use]
     pub fn intermediates(&self) -> Vec<Vec<u8>> {
         let conn = self.lock();
-        let Ok(mut statement) = conn.prepare("SELECT der FROM intermediates")
-        else {
+        let Ok(mut statement) = conn.prepare("SELECT der FROM intermediates") else {
             return Vec::new();
         };
         statement
             .query_map([], |row| row.get(0))
-            .map_or_default(|rows| rows.flatten().collect())
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
     }
 
-    pub fn add_intermediates(
-        &self,
-        certs: &[Vec<u8>],
-    ) -> Result<()> {
+    pub fn add_intermediates(&self, certs: &[Vec<u8>]) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         for der in certs {
@@ -305,11 +251,7 @@ impl Db {
         tx.commit()
     }
 
-    #[must_use]
-    pub fn document(
-        &self,
-        name: &str,
-    ) -> Option<String> {
+    pub fn document(&self, name: &str) -> Option<String> {
         self.lock()
             .query_row(
                 "SELECT body FROM documents WHERE name = ?1",
@@ -319,20 +261,11 @@ impl Db {
             .ok()
     }
 
-    pub fn set_document(
-        &self,
-        name: &str,
-        body: &str,
-    ) -> Result<()> {
+    pub fn set_document(&self, name: &str, body: &str) -> Result<()> {
         self.lock().execute("INSERT INTO documents (name, body) VALUES (?1, ?2) ON CONFLICT(name) DO UPDATE SET body = excluded.body", [name, body]).map(drop)
     }
 
-    #[must_use]
-    pub fn kv_get(
-        &self,
-        plugin: &str,
-        key: &str,
-    ) -> Option<Vec<u8>> {
+    pub fn kv_get(&self, plugin: &str, key: &str) -> Option<Vec<u8>> {
         self.lock()
             .query_row(
                 "SELECT value FROM plugin_kv WHERE plugin = ?1 AND key = ?2",
@@ -342,24 +275,16 @@ impl Db {
             .ok()
     }
 
-    #[must_use]
-    pub fn kv_keys(
-        &self,
-        plugin: &str,
-        prefix: &str,
-    ) -> Vec<String> {
+    pub fn kv_keys(&self, plugin: &str, prefix: &str) -> Vec<String> {
         let conn = self.lock();
         let Ok(mut statement) = conn.prepare("SELECT key FROM plugin_kv WHERE plugin = ?1 AND substr(key, 1, length(?2)) = ?2 ORDER BY key") else { return Vec::new() };
         statement
             .query_map([plugin, prefix], |row| row.get(0))
-            .map_or_default(|rows| rows.flatten().collect())
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
     }
 
-    #[must_use]
-    pub fn kv_used(
-        &self,
-        plugin: &str,
-    ) -> usize {
+    pub fn kv_used(&self, plugin: &str) -> usize {
         self.lock().query_row("SELECT COALESCE(SUM(length(CAST(key AS BLOB)) + length(value)), 0) FROM plugin_kv WHERE plugin = ?1", [plugin], |row| row.get::<_, i64>(0)).unwrap_or(0) as usize
     }
 
@@ -386,11 +311,7 @@ impl Db {
         tx.commit().map_err(db)
     }
 
-    pub fn kv_delete(
-        &self,
-        plugin: &str,
-        key: &str,
-    ) -> Result<()> {
+    pub fn kv_delete(&self, plugin: &str, key: &str) -> Result<()> {
         self.lock()
             .execute(
                 "DELETE FROM plugin_kv WHERE plugin = ?1 AND key = ?2",
@@ -399,20 +320,13 @@ impl Db {
             .map(drop)
     }
 
-    pub fn kv_clear(
-        &self,
-        plugin: &str,
-    ) -> Result<()> {
+    pub fn kv_clear(&self, plugin: &str) -> Result<()> {
         self.lock()
             .execute("DELETE FROM plugin_kv WHERE plugin = ?1", [plugin])
             .map(drop)
     }
 
-    #[must_use]
-    pub fn kv_has_any(
-        &self,
-        plugin: &str,
-    ) -> bool {
+    pub fn kv_has_any(&self, plugin: &str) -> bool {
         self.lock()
             .query_row(
                 "SELECT 1 FROM plugin_kv WHERE plugin = ?1 LIMIT 1",
@@ -424,13 +338,8 @@ impl Db {
 }
 
 fn migrate(conn: &mut Connection) -> Result<()> {
-    let current: usize =
-        conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    for (index, sql) in MIGRATIONS
-        .iter()
-        .enumerate()
-        .skip(current)
-    {
+    let current: usize = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(current) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", index + 1)?;
@@ -441,17 +350,12 @@ fn migrate(conn: &mut Connection) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        env,
-        process,
-    };
-
     use super::*;
+    use std::{env, process};
 
     #[test]
     fn migrations_apply_once_and_a_reopened_file_keeps_its_data() {
-        let dir =
-            env::temp_dir().join(format!("requiem-db-test-{}", process::id()));
+        let dir = env::temp_dir().join(format!("requiem-db-test-{}", process::id()));
         let path = dir.join("app.db");
         let db = Db::open(&path).unwrap();
         db.set_meta("a", "1").unwrap();
@@ -459,8 +363,7 @@ mod tests {
         let db = Db::open(&path).unwrap();
         assert_eq!(db.meta("a").as_deref(), Some("1"));
         assert_eq!(
-            db.with(|c| c.pragma_query_value(None, "user_version", |r| r
-                .get::<_, usize>(0)))
+            db.with(|c| c.pragma_query_value(None, "user_version", |r| r.get::<_, usize>(0)))
                 .unwrap(),
             MIGRATIONS.len()
         );
@@ -499,8 +402,7 @@ mod tests {
                 overrides: "{\"cdn\":\"x\"}".into(),
             },
         ];
-        db.set_instances(&rows, "custom-1")
-            .unwrap();
+        db.set_instances(&rows, "custom-1").unwrap();
         let (loaded, selected) = db.instances();
         assert_eq!(loaded, rows);
         assert_eq!(selected.as_deref(), Some("custom-1"));
@@ -509,17 +411,14 @@ mod tests {
     #[test]
     fn plugin_storage_enforces_its_quota_and_counts_replacements_once() {
         let db = Db::open_in_memory().unwrap();
-        db.kv_set("p", "a", b"hello", 1024)
-            .unwrap();
-        db.kv_set("p", "b/c", &[0; 10], 1024)
-            .unwrap();
+        db.kv_set("p", "a", b"hello", 1024).unwrap();
+        db.kv_set("p", "b/c", &[0; 10], 1024).unwrap();
         assert_eq!(
             db.kv_set("p", "big", &[0; 2000], 1024),
             Err(KvError::Quota(19 + 3 + 2000))
         );
         assert_eq!(db.kv_used("p"), 1 + 5 + 3 + 10);
-        db.kv_set("p", "a", b"hello world", 1024)
-            .unwrap();
+        db.kv_set("p", "a", b"hello world", 1024).unwrap();
         assert_eq!(db.kv_used("p"), 1 + 11 + 3 + 10);
         assert_eq!(db.kv_keys("p", "b/"), vec!["b/c".to_string()]);
         assert_eq!(db.kv_set("p", "", b"x", 1024), Err(KvError::InvalidKey));

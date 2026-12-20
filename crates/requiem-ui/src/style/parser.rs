@@ -1,28 +1,11 @@
 use cssparser::{
-    AtRuleParser,
-    BasicParseErrorKind,
-    CowRcStr,
-    DeclarationParser,
-    ParseError,
-    Parser as CssParser,
-    ParserInput,
-    ParserState,
-    QualifiedRuleParser,
-    RuleBodyItemParser,
-    RuleBodyParser,
-    StyleSheetParser,
-    Token,
+    AtRuleParser, BasicParseErrorKind, CowRcStr, DeclarationParser, ParseError,
+    Parser as CssParser, ParserInput, ParserState, QualifiedRuleParser, RuleBodyItemParser,
+    RuleBodyParser, StyleSheetParser, Token,
 };
-use selectors::parser::{
-    ParseRelative,
-    SelectorList,
-    SelectorParseErrorKind,
-};
+use selectors::parser::{ParseRelative, SelectorList, SelectorParseErrorKind};
 
-use super::selector_impl::{
-    WidgetSelectorImpl,
-    WidgetSelectorParser,
-};
+use super::selector_impl::{WidgetSelectorImpl, WidgetSelectorParser};
 
 #[derive(Clone, Debug)]
 pub struct Declaration {
@@ -38,12 +21,12 @@ pub struct StyleRule {
 
 type CssError<'i> = SelectorParseErrorKind<'i>;
 
-#[must_use]
 pub fn parse_inline_declarations(css: &str) -> Vec<Declaration> {
     parse_stylesheet(&format!("* {{ {css} }}"))
         .into_iter()
         .next()
-        .map_or_default(|rule| rule.declarations)
+        .map(|rule| rule.declarations)
+        .unwrap_or_default()
 }
 
 pub fn parse_stylesheet(css: &str) -> Vec<StyleRule> {
@@ -68,11 +51,7 @@ impl<'i> QualifiedRuleParser<'i> for TopLevelParser {
         &mut self,
         input: &mut CssParser<'i, 't>,
     ) -> Result<Self::Prelude, ParseError<'i, Self::Error>> {
-        SelectorList::parse_disallow_pseudo(
-            &WidgetSelectorParser,
-            input,
-            ParseRelative::No,
-        )
+        SelectorList::parse_disallow_pseudo(&WidgetSelectorParser, input, ParseRelative::No)
     }
 
     fn parse_block<'t>(
@@ -103,9 +82,7 @@ impl<'i> AtRuleParser<'i> for TopLevelParser {
         input: &mut CssParser<'i, 't>,
     ) -> Result<Self::Prelude, ParseError<'i, Self::Error>> {
         if name.eq_ignore_ascii_case("keyframes") {
-            Ok(input
-                .expect_ident_or_string()?
-                .to_string())
+            Ok(input.expect_ident_or_string()?.to_string())
         } else {
             Err(input.new_error(BasicParseErrorKind::AtRuleInvalid(name)))
         }
@@ -118,15 +95,10 @@ impl<'i> AtRuleParser<'i> for TopLevelParser {
         input: &mut CssParser<'i, 't>,
     ) -> Result<Self::AtRule, ParseError<'i, Self::Error>> {
         let mut frames = Vec::new();
-        for block in StyleSheetParser::new(input, &mut KeyframesParser)
-            .filter_map(Result::ok)
-        {
+        for block in StyleSheetParser::new(input, &mut KeyframesParser).filter_map(Result::ok) {
             frames.extend(block);
         }
-        super::animation::register(
-            &keyframes_name,
-            super::animation::Keyframes { frames },
-        );
+        super::animation::register(&keyframes_name, super::animation::Keyframes { frames });
         Ok(None)
     }
 }
@@ -146,15 +118,9 @@ impl<'i> QualifiedRuleParser<'i> for KeyframesParser {
         input.parse_comma_separated(|input| {
             let location = input.current_source_location();
             match input.next()?.clone() {
-                Token::Ident(ident) if ident.eq_ignore_ascii_case("from") => {
-                    Ok(0.0)
-                }
-                Token::Ident(ident) if ident.eq_ignore_ascii_case("to") => {
-                    Ok(1.0)
-                }
-                Token::Percentage { unit_value, .. }
-                    if (0.0..=1.0).contains(&unit_value) =>
-                {
+                Token::Ident(ident) if ident.eq_ignore_ascii_case("from") => Ok(0.0),
+                Token::Ident(ident) if ident.eq_ignore_ascii_case("to") => Ok(1.0),
+                Token::Percentage { unit_value, .. } if (0.0..=1.0).contains(&unit_value) => {
                     Ok(unit_value)
                 }
                 token => Err(location.new_unexpected_token_error(token)),
@@ -169,10 +135,9 @@ impl<'i> QualifiedRuleParser<'i> for KeyframesParser {
         input: &mut CssParser<'i, 't>,
     ) -> Result<Self::QualifiedRule, ParseError<'i, Self::Error>> {
         let mut decl_parser = DeclParser;
-        let declarations: Vec<Declaration> =
-            RuleBodyParser::new(input, &mut decl_parser)
-                .filter_map(Result::ok)
-                .collect();
+        let declarations: Vec<Declaration> = RuleBodyParser::new(input, &mut decl_parser)
+            .filter_map(Result::ok)
+            .collect();
         Ok(offsets
             .into_iter()
             .map(|offset| super::animation::Frame {
@@ -204,10 +169,7 @@ impl<'i> DeclarationParser<'i> for DeclParser {
         let value_start = input.state();
 
         while input.next().is_ok() {}
-        let raw_value = input
-            .slice_from(value_start.position())
-            .trim()
-            .to_string();
+        let raw_value = input.slice_from(value_start.position()).trim().to_string();
         Ok(Declaration {
             name: name.as_ref().to_ascii_lowercase(),
             raw_value,

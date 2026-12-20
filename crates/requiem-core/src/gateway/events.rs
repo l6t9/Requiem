@@ -1,22 +1,14 @@
-use std::{
-    cell::OnceCell,
-    collections,
-    sync::atomic::{
-        AtomicBool,
-        Ordering,
-    },
-};
-
-use serde::de::DeserializeOwned;
-use serde_json::{
-    Value,
-    value as serde_json_value,
-    value::RawValue,
-};
-
 use crate::state::Action;
 #[cfg(feature = "voice")]
 use crate::voice;
+use serde_json::value as serde_json_value;
+use std::cell::OnceCell;
+use std::collections;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use serde_json::value::RawValue;
 
 #[derive(Clone, Debug)]
 pub struct GatewayEvent {
@@ -26,11 +18,7 @@ pub struct GatewayEvent {
 }
 
 impl GatewayEvent {
-    #[must_use]
-    pub const fn from_raw(
-        name: String,
-        raw: Box<RawValue>,
-    ) -> Self {
+    pub fn from_raw(name: String, raw: Box<RawValue>) -> Self {
         Self {
             name,
             raw,
@@ -38,12 +26,8 @@ impl GatewayEvent {
         }
     }
 
-    pub fn new(
-        name: impl Into<String>,
-        data: Value,
-    ) -> Self {
-        let raw = serde_json_value::to_raw_value(&data)
-            .expect("a Value always serializes");
+    pub fn new(name: impl Into<String>, data: Value) -> Self {
+        let raw = serde_json_value::to_raw_value(&data).expect("a Value always serializes");
         Self {
             name: name.into(),
             raw,
@@ -60,9 +44,8 @@ impl GatewayEvent {
     }
 
     pub fn value(&self) -> &Value {
-        self.value.get_or_init(|| {
-            serde_json::from_str(self.raw.get()).unwrap_or_default()
-        })
+        self.value
+            .get_or_init(|| serde_json::from_str(self.raw.get()).unwrap_or_default())
     }
 }
 
@@ -87,18 +70,13 @@ fn voice_wants(_name: &str) -> bool {
     false
 }
 
-pub fn summarize(
-    name: &str,
-    raw: &str,
-) -> String {
+pub fn summarize(name: &str, raw: &str) -> String {
     let value: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
     match name {
         "READY" => ready_summary(&value),
         "GUILD_CREATE" | "GUILD_UPDATE" => guild_summary(&value),
-        "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "CHANNEL_DELETE"
-        | "THREAD_CREATE" | "THREAD_UPDATE" | "THREAD_DELETE" => {
-            channel_summary(&value)
-        }
+        "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "CHANNEL_DELETE" | "THREAD_CREATE"
+        | "THREAD_UPDATE" | "THREAD_DELETE" => channel_summary(&value),
         "VOICE_STATE_UPDATE" => format!(
             "user={} guild={} channel={} session={}",
             id_of(&value, "user_id"),
@@ -116,10 +94,7 @@ pub fn summarize(
                 .unwrap_or("<none>"),
             present(&value, "token")
         ),
-        "STREAM_CREATE"
-        | "STREAM_SERVER_UPDATE"
-        | "STREAM_CLOSE"
-        | "STREAM_DELETE" => {
+        "STREAM_CREATE" | "STREAM_SERVER_UPDATE" | "STREAM_CLOSE" | "STREAM_DELETE" => {
             format!(
                 "key={} endpoint={} token={}",
                 value
@@ -138,60 +113,43 @@ pub fn summarize(
 }
 
 fn ready_summary(value: &Value) -> String {
-    let guilds = value
-        .get("guilds")
-        .and_then(Value::as_array);
-    let (available, unavailable, channels, missing_guild) =
-        guilds.map_or((0, 0, 0, 0), |guilds| {
-            let mut available = 0;
-            let mut unavailable = 0;
-            let mut channels = 0;
-            let mut missing_guild = 0;
-            for guild in guilds {
-                if guild
-                    .get("unavailable")
-                    .and_then(Value::as_bool)
-                    == Some(true)
-                    || guild.get("properties").is_none()
-                {
-                    unavailable += 1;
-                    continue;
-                }
-                available += 1;
-                let list = guild
-                    .get("channels")
-                    .and_then(Value::as_array);
-                channels += list.map_or(0, Vec::len);
-                missing_guild += list.map_or(0, |list| {
-                    list.iter()
-                        .filter(|channel| {
-                            id_of(channel, "guild_id") == "<none>"
-                        })
-                        .count()
-                });
+    let guilds = value.get("guilds").and_then(Value::as_array);
+    let (available, unavailable, channels, missing_guild) = guilds.map_or((0, 0, 0, 0), |guilds| {
+        let mut available = 0;
+        let mut unavailable = 0;
+        let mut channels = 0;
+        let mut missing_guild = 0;
+        for guild in guilds {
+            if guild.get("unavailable").and_then(Value::as_bool) == Some(true)
+                || guild.get("properties").is_none()
+            {
+                unavailable += 1;
+                continue;
             }
-            (available, unavailable, channels, missing_guild)
-        });
+            available += 1;
+            let list = guild.get("channels").and_then(Value::as_array);
+            channels += list.map_or(0, Vec::len);
+            missing_guild += list.map_or(0, |list| {
+                list.iter()
+                    .filter(|channel| id_of(channel, "guild_id") == "<none>")
+                    .count()
+            });
+        }
+        (available, unavailable, channels, missing_guild)
+    });
     let private = value
         .get("private_channels")
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
     format!(
         "user={} guilds={available} unavailable={unavailable} guild_channels={channels} channels_without_guild_id={missing_guild} private_channels={private} session={}",
-        id_of(
-            value
-                .get("user")
-                .unwrap_or(&Value::Null),
-            "id"
-        ),
+        id_of(value.get("user").unwrap_or(&Value::Null), "id"),
         present(value, "session_id")
     )
 }
 
 fn guild_summary(value: &Value) -> String {
-    let channels = value
-        .get("channels")
-        .and_then(Value::as_array);
+    let channels = value.get("channels").and_then(Value::as_array);
     let missing = channels.map_or(0, |list| {
         list.iter()
             .filter(|channel| id_of(channel, "guild_id") == "<none>")
@@ -200,10 +158,7 @@ fn guild_summary(value: &Value) -> String {
     let kinds = channels.map_or_else(String::new, |list| {
         let mut counts = collections::BTreeMap::<u64, usize>::new();
         for channel in list {
-            if let Some(kind) = channel
-                .get("type")
-                .and_then(Value::as_u64)
-            {
+            if let Some(kind) = channel.get("type").and_then(Value::as_u64) {
                 *counts.entry(kind).or_default() += 1;
             }
         }
@@ -239,7 +194,9 @@ fn channel_summary(value: &Value) -> String {
         "id={} type={} guild={} parent={} name={}",
         id_of(value, "id"),
         value
-            .get("type").map_or_else(|| "<none>".into(), ToString::to_string),
+            .get("type")
+            .map(|kind| kind.to_string())
+            .unwrap_or_else(|| "<none>".into()),
         id_of(value, "guild_id"),
         id_of(value, "parent_id"),
         value
@@ -249,10 +206,7 @@ fn channel_summary(value: &Value) -> String {
     )
 }
 
-fn id_of(
-    value: &Value,
-    key: &str,
-) -> String {
+fn id_of(value: &Value, key: &str) -> String {
     match value.get(key) {
         Some(Value::String(id)) if !id.is_empty() => id.clone(),
         Some(Value::Number(id)) => id.to_string(),
@@ -261,10 +215,7 @@ fn id_of(
     }
 }
 
-fn present(
-    value: &Value,
-    key: &str,
-) -> &'static str {
+fn present(value: &Value, key: &str) -> &'static str {
     match value.get(key) {
         Some(Value::String(text)) if !text.is_empty() => "present",
         Some(Value::Null) | None => "absent",

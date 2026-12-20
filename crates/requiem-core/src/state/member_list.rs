@@ -1,19 +1,10 @@
+use crate::models::id::marker;
+use crate::models;
+use crate::presence::CustomStatus;
 use requiem_ui::widget::primitives::PresenceStatus;
 
-use super::wire::{
-    GroupId,
-    ListItem,
-    ListOpKind,
-    MemberListUpdate,
-};
-use crate::{
-    models,
-    models::{
-        GuildMember,
-        id::marker,
-    },
-    presence::CustomStatus,
-};
+use super::wire::{GroupId, ListItem, ListOpKind, MemberListUpdate};
+use crate::models::GuildMember;
 
 #[derive(Clone, Debug)]
 pub enum MemberListRow {
@@ -55,11 +46,8 @@ fn parse_row(item: &ListItem) -> Option<MemberListRow> {
     let member = item.member.as_ref()?;
     let presence = member.presence.as_ref();
     let status = presence
-        .map_or_default(|p| {
-            PresenceStatus::from_gateway(
-                p.status.as_deref().unwrap_or_default(),
-            )
-        });
+        .map(|p| PresenceStatus::from_gateway(p.status.as_deref().unwrap_or_default()))
+        .unwrap_or_default();
 
     let custom_status = presence
         .and_then(|p| CustomStatus::from_activities(&p.activities))
@@ -72,10 +60,7 @@ fn parse_row(item: &ListItem) -> Option<MemberListRow> {
 }
 
 impl MemberList {
-    pub fn apply(
-        &mut self,
-        update: &MemberListUpdate,
-    ) {
+    pub fn apply(&mut self, update: &MemberListUpdate) {
         if let Some(n) = update.member_count {
             self.member_count = n as usize;
         }
@@ -108,17 +93,13 @@ impl MemberList {
                 }
 
                 ListOpKind::Insert => {
-                    if let (Some(i), Some(row)) =
-                        (op.index, op.item.as_ref().and_then(parse_row))
-                    {
+                    if let (Some(i), Some(row)) = (op.index, op.item.as_ref().and_then(parse_row)) {
                         let i = i.min(self.rows.len());
                         self.rows.insert(i, Some(row));
                     }
                 }
                 ListOpKind::Update => {
-                    if let (Some(i), Some(row)) =
-                        (op.index, op.item.as_ref().and_then(parse_row))
-                    {
+                    if let (Some(i), Some(row)) = (op.index, op.item.as_ref().and_then(parse_row)) {
                         self.set(i, Some(row));
                     }
                 }
@@ -137,11 +118,7 @@ impl MemberList {
         self.set_groups(update);
     }
 
-    fn set(
-        &mut self,
-        index: usize,
-        row: Option<MemberListRow>,
-    ) {
+    fn set(&mut self, index: usize, row: Option<MemberListRow>) {
         if row.is_none() && index >= self.rows.len() {
             return;
         }
@@ -151,10 +128,7 @@ impl MemberList {
         self.rows[index] = row;
     }
 
-    fn set_groups(
-        &mut self,
-        update: &MemberListUpdate,
-    ) {
+    fn set_groups(&mut self, update: &MemberListUpdate) {
         if update.groups.is_empty() && !self.groups.is_empty() {
             return;
         }
@@ -181,56 +155,38 @@ impl MemberList {
         self.rows.iter().flatten()
     }
 
-    #[must_use]
     pub fn custom_status_of(
         &self,
         user_id: models::Id<marker::UserMarker>,
     ) -> Option<CustomStatus> {
-        self.loaded_rows()
-            .find_map(|row| match row {
-                MemberListRow::Member(m) if m.member.user.id == user_id => {
-                    m.custom_status.clone()
-                }
-                _ => None,
-            })
+        self.loaded_rows().find_map(|row| match row {
+            MemberListRow::Member(m) if m.member.user.id == user_id => m.custom_status.clone(),
+            _ => None,
+        })
     }
 
-    #[must_use]
     pub fn status_of(
         &self,
         user_id: models::Id<marker::UserMarker>,
     ) -> Option<PresenceStatus> {
-        self.loaded_rows()
-            .find_map(|row| match row {
-                MemberListRow::Member(m) if m.member.user.id == user_id => {
-                    Some(m.status)
-                }
-                _ => None,
-            })
+        self.loaded_rows().find_map(|row| match row {
+            MemberListRow::Member(m) if m.member.user.id == user_id => Some(m.status),
+            _ => None,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{
-        Value,
-        json,
-    };
-
     use super::*;
+    use serde_json::{Value, json};
 
-    fn apply(
-        list: &mut MemberList,
-        mut value: Value,
-    ) {
+    fn apply(list: &mut MemberList, mut value: Value) {
         value["guild_id"] = json!("1");
         list.apply(&serde_json::from_str(&value.to_string()).unwrap());
     }
 
-    fn member(
-        id: &str,
-        status: &str,
-    ) -> Value {
+    fn member(id: &str, status: &str) -> Value {
         json!({ "member": { "user": { "id": id, "username": format!("u{id}"), "discriminator": "0" }, "roles": [], "presence": { "status": status } } })
     }
 
@@ -239,9 +195,7 @@ mod tests {
             .iter()
             .map(|r| match r {
                 None => "_".to_string(),
-                Some(MemberListRow::Group { id, count }) => {
-                    format!("g:{id}:{count}")
-                }
+                Some(MemberListRow::Group { id, count }) => format!("g:{id}:{count}"),
                 Some(MemberListRow::Member(m)) => m.member.user.id.to_string(),
             })
             .collect()
@@ -314,8 +268,7 @@ mod tests {
     fn the_list_is_as_long_as_its_groups_say_and_unloaded_rows_are_holes() {
         let mut list = MemberList::default();
 
-        let mut items =
-            vec![json!({ "group": { "id": "online", "count": 250 } })];
+        let mut items = vec![json!({ "group": { "id": "online", "count": 250 } })];
         items.extend((1..100).map(|i| member(&i.to_string(), "online")));
         apply(
             &mut list,
@@ -323,12 +276,8 @@ mod tests {
         );
         assert_eq!(list.rows.len(), 251);
         assert!(
-            list.rows[..100]
-                .iter()
-                .all(Option::is_some)
-                && list.rows[100..]
-                    .iter()
-                    .all(Option::is_none)
+            list.rows[..100].iter().all(Option::is_some)
+                && list.rows[100..].iter().all(Option::is_none)
         );
         assert_eq!(
             list.groups,

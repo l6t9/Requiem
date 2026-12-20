@@ -1,13 +1,7 @@
-use std::time::{
-    SystemTime,
-    UNIX_EPOCH,
-};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use requiem_db::Db;
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
 const KEY: &str = "update.resume";
 
@@ -26,7 +20,8 @@ pub struct Resume {
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 pub fn save(
@@ -49,16 +44,11 @@ pub fn save(
     );
 }
 
-#[must_use]
 pub fn take(db: &Db) -> Option<Resume> {
     take_at(db, now())
 }
 
-#[must_use]
-pub fn take_at(
-    db: &Db,
-    now: u64,
-) -> Option<Resume> {
+pub fn take_at(db: &Db, now: u64) -> Option<Resume> {
     let raw = db.meta(KEY)?;
     let _ = db.set_meta(KEY, "");
     let resume: Resume = serde_json::from_str(&raw).ok()?;
@@ -89,11 +79,7 @@ mod tests {
             .unwrap()
             .saved_at;
         assert!(take_at(&db, saved_at + MAX_AGE_SECS + 1).is_none());
-        assert!(
-            db.meta(KEY)
-                .as_deref()
-                .is_none_or(str::is_empty)
-        );
+        assert!(db.meta(KEY).as_deref().is_none_or(str::is_empty));
     }
 
     #[test]

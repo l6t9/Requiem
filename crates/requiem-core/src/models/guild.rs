@@ -1,19 +1,11 @@
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
 use super::id::{
     Id,
-    marker::{
-        EmojiMarker,
-        GuildMarker,
-        RoleMarker,
-        UserMarker,
-    },
+    marker::{EmojiMarker, GuildMarker, RoleMarker, UserMarker},
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Guild {
     pub id: Id<GuildMarker>,
     pub name: String,
@@ -72,22 +64,14 @@ impl Guild {
         }
     }
 
-    #[must_use]
-    pub fn has_feature(
-        &self,
-        feature: &str,
-    ) -> bool {
-        self.features
-            .iter()
-            .any(|f| f == feature)
+    pub fn has_feature(&self, feature: &str) -> bool {
+        self.features.iter().any(|f| f == feature)
     }
 
-    #[must_use]
     pub fn is_verified(&self) -> bool {
         self.has_feature("VERIFIED")
     }
 
-    #[must_use]
     pub fn is_partnered(&self) -> bool {
         self.has_feature("PARTNERED")
     }
@@ -107,12 +91,11 @@ pub struct CustomEmoji {
     pub roles: Vec<Id<RoleMarker>>,
 }
 
-const fn available_by_default() -> bool {
+fn available_by_default() -> bool {
     true
 }
 
 impl CustomEmoji {
-    #[must_use]
     pub fn markup(&self) -> String {
         format!(
             "<{}:{}:{}>",
@@ -123,9 +106,7 @@ impl CustomEmoji {
     }
 }
 
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleColors {
     #[serde(default)]
     pub primary_color: i64,
@@ -143,29 +124,19 @@ pub enum RoleStyle {
 }
 
 impl RoleStyle {
-    #[must_use]
-    pub const fn defaults(
-        self,
-        solid: i64,
-    ) -> (i64, Option<i64>, Option<i64>) {
+    pub fn defaults(self, solid: i64) -> (i64, Option<i64>, Option<i64>) {
         match self {
-            Self::Solid => (solid, None, None),
-            Self::Gradient => (0x9E6BFF, Some(0x9FC1FF), None),
-            Self::Holographic => {
-                (0xA9C9FF, Some(0xFFBBEC), Some(0xFFC3A0))
-            }
+            RoleStyle::Solid => (solid, None, None),
+            RoleStyle::Gradient => (0x9e6bff, Some(0x9fc1ff), None),
+            RoleStyle::Holographic => (0xa9c9ff, Some(0xffbbec), Some(0xffc3a0)),
         }
     }
 
-    #[must_use]
-    pub const fn of(
-        secondary: Option<i64>,
-        tertiary: Option<i64>,
-    ) -> Self {
+    pub fn of(secondary: Option<i64>, tertiary: Option<i64>) -> Self {
         match (secondary, tertiary) {
-            (_, Some(_)) => Self::Holographic,
-            (Some(_), None) => Self::Gradient,
-            _ => Self::Solid,
+            (_, Some(_)) => RoleStyle::Holographic,
+            (Some(_), None) => RoleStyle::Gradient,
+            _ => RoleStyle::Solid,
         }
     }
 }
@@ -198,9 +169,6 @@ pub struct Role {
     #[serde(default)]
     pub mentionable: bool,
 
-    #[serde(
-        default,
-        deserialize_with = "super::permissions::deserialize_bits"
-    )]
+    #[serde(default, deserialize_with = "super::permissions::deserialize_bits")]
     pub permissions: super::Permissions,
 }

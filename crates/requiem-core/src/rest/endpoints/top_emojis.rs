@@ -1,18 +1,9 @@
+use crate::models::id::marker;
 use serde::Deserialize;
 
-use crate::{
-    models::{
-        Id,
-        id::{
-            marker,
-            marker::GuildMarker,
-        },
-    },
-    rest::{
-        HttpClient,
-        RestError,
-    },
-};
+use crate::models::Id;
+use crate::models::id::marker::GuildMarker;
+use crate::rest::{HttpClient, RestError};
 
 #[derive(Deserialize)]
 struct TopEmojis {
@@ -39,9 +30,7 @@ pub async fn get_top_emojis(
 }
 
 fn ranked_ids(mut parsed: TopEmojis) -> Vec<u64> {
-    parsed
-        .items
-        .sort_by_key(|item| item.emoji_rank);
+    parsed.items.sort_by_key(|item| item.emoji_rank);
     parsed
         .items
         .iter()

@@ -1,15 +1,7 @@
 use std::rc::Rc;
 
-use crate::{
-    event::{
-        EventResult,
-        UiEvent,
-    },
-    widget::{
-        AbsoluteRect,
-        Widget,
-    },
-};
+use crate::event::{EventResult, UiEvent};
+use crate::widget::{AbsoluteRect, Widget};
 
 pub struct DismissBackdropWidget {
     on_dismiss: Rc<dyn Fn()>,
@@ -46,17 +38,13 @@ impl Widget for DismissBackdropWidget {
         self.covers_window
     }
 
-    fn extra_hit_rect(
-        &self,
-        _rect: AbsoluteRect,
-    ) -> Option<AbsoluteRect> {
-        self.covers_window
-            .then_some(AbsoluteRect {
-                x: -1.0e6,
-                y: -1.0e6,
-                width: 2.0e6,
-                height: 2.0e6,
-            })
+    fn extra_hit_rect(&self, _rect: AbsoluteRect) -> Option<AbsoluteRect> {
+        self.covers_window.then_some(AbsoluteRect {
+            x: -1.0e6,
+            y: -1.0e6,
+            width: 2.0e6,
+            height: 2.0e6,
+        })
     }
 
     fn dismiss(&mut self) -> bool {
@@ -64,11 +52,7 @@ impl Widget for DismissBackdropWidget {
         true
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         match *event {
             UiEvent::MouseDown { .. } => {
                 (self.on_dismiss)();

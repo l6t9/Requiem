@@ -98,6 +98,20 @@
   color: var(--interactive-text-default);
 }
 
+.list-host {
+  width: 100%;
+  min-height: 0px;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.entry {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
 .list {
   width: 100%;
   min-height: 0px;

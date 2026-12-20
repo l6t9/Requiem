@@ -1,21 +1,11 @@
 use std::str;
 
-use base64::{
-    Engine as _,
-    engine::general_purpose::STANDARD,
-};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use ed25519_dalek::VerifyingKey;
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
-use crate::{
-    Error,
-    KIND_ROTATION,
-    Result,
-    Signed,
-};
+use crate::{Error, KIND_ROTATION, Result, Signed};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyEntry {
@@ -25,11 +15,7 @@ pub struct KeyEntry {
 }
 
 impl KeyEntry {
-    #[must_use]
-    pub fn new(
-        id: &str,
-        key: &VerifyingKey,
-    ) -> Self {
+    pub fn new(id: &str, key: &VerifyingKey) -> Self {
         Self {
             id: id.to_string(),
             public: STANDARD.encode(key.as_bytes()),
@@ -42,10 +28,7 @@ impl KeyEntry {
             .ok()
             .and_then(|b| b.try_into().ok())
             .ok_or_else(|| {
-                Error::Malformed(format!(
-                    "key `{}` is not 32 bytes of base64",
-                    self.id
-                ))
+                Error::Malformed(format!("key `{}` is not 32 bytes of base64", self.id))
             })?;
         VerifyingKey::from_bytes(&bytes)
             .map_err(|e| Error::Malformed(format!("key `{}`: {e}", self.id)))
@@ -78,23 +61,16 @@ const OFFICIAL: &[(&str, &str)] = &[
     ("spare-2026", "mWZJj10TuR5f+k86C+A5yplrBL/i4OBA4ddVycZJLNU="),
 ];
 
-#[must_use]
 pub fn official_keys() -> KeySet {
-    KeySet::from_entries(
-        OFFICIAL
-            .iter()
-            .map(|(id, public)| KeyEntry {
-                id: id.to_string(),
-                public: public.to_string(),
-            }),
-    )
+    KeySet::from_entries(OFFICIAL.iter().map(|(id, public)| KeyEntry {
+        id: id.to_string(),
+        public: public.to_string(),
+    }))
     .expect("the compiled-in keys are valid")
 }
 
 impl KeySet {
-    pub fn from_entries(
-        entries: impl IntoIterator<Item = KeyEntry>
-    ) -> Result<Self> {
+    pub fn from_entries(entries: impl IntoIterator<Item = KeyEntry>) -> Result<Self> {
         let mut set = Self::default();
         for entry in entries {
             set.insert(&entry)?;
@@ -102,53 +78,33 @@ impl KeySet {
         Ok(set)
     }
 
-    pub fn insert(
-        &mut self,
-        entry: &KeyEntry,
-    ) -> Result<()> {
+    pub fn insert(&mut self, entry: &KeyEntry) -> Result<()> {
         let key = entry.verifying_key()?;
-        self.keys
-            .retain(|(id, _)| *id != entry.id);
+        self.keys.retain(|(id, _)| *id != entry.id);
         self.keys.push((entry.id.clone(), key));
         Ok(())
     }
 
-    #[must_use]
-    pub fn get(
-        &self,
-        id: &str,
-    ) -> Option<&VerifyingKey> {
-        self.keys
-            .iter()
-            .find(|(k, _)| k == id)
-            .map(|(_, key)| key)
+    pub fn get(&self, id: &str) -> Option<&VerifyingKey> {
+        self.keys.iter().find(|(k, _)| k == id).map(|(_, key)| key)
     }
 
     pub fn ids(&self) -> impl Iterator<Item = &str> {
-        self.keys
-            .iter()
-            .map(|(id, _)| id.as_str())
+        self.keys.iter().map(|(id, _)| id.as_str())
     }
 
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
     }
 
-    pub fn apply_rotation(
-        &mut self,
-        statement: &Signed,
-    ) -> Result<()> {
-        let rotation: RotationStatement =
-            statement.open(self, KIND_ROTATION)?;
+    pub fn apply_rotation(&mut self, statement: &Signed) -> Result<()> {
+        let rotation: RotationStatement = statement.open(self, KIND_ROTATION)?;
         rotation.new_key.verifying_key()?;
-        self.keys
-            .retain(|(id, _)| !rotation.retire.contains(id));
+        self.keys.retain(|(id, _)| !rotation.retire.contains(id));
         self.insert(&rotation.new_key)
     }
 }
 
-#[must_use]
 pub fn fingerprint(key: &VerifyingKey) -> String {
     let hex = crate::sha256_hex(key.as_bytes());
     hex.as_bytes()

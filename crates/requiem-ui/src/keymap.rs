@@ -1,8 +1,4 @@
-use winit::keyboard::{
-    Key,
-    ModifiersState,
-    NamedKey as WinitNamedKey,
-};
+use winit::keyboard::{Key, ModifiersState, NamedKey as WinitNamedKey};
 
 use crate::event::NamedKey;
 
@@ -36,23 +32,17 @@ pub struct Chord {
 }
 
 impl Chord {
-    #[must_use]
-    pub fn parse(bind: &str) -> Option<Self> {
+    pub fn parse(bind: &str) -> Option<Chord> {
         let bind = bind.to_lowercase();
-        let (mods, key) = bind
-            .rsplit_once('+')
-            .unwrap_or(("", bind.as_str()));
-        let mut chord = Self {
+        let (mods, key) = bind.rsplit_once('+').unwrap_or(("", bind.as_str()));
+        let mut chord = Chord {
             key: Self::parse_key(key)?,
             ctrl: false,
             shift: false,
             alt: false,
             meta: false,
         };
-        for modifier in mods
-            .split('+')
-            .filter(|m| !m.is_empty())
-        {
+        for modifier in mods.split('+').filter(|m| !m.is_empty()) {
             match modifier {
                 "mod" if cfg!(target_os = "macos") => chord.meta = true,
                 "mod" | "ctrl" => chord.ctrl = true,
@@ -100,19 +90,16 @@ impl Chord {
         })
     }
 
-    #[must_use]
     pub fn from_key(
         unmodified: &Key,
         text: Option<&str>,
         modifiers: ModifiersState,
-    ) -> Option<Self> {
+    ) -> Option<Chord> {
         let key = match unmodified {
             Key::Character(s) => {
                 let mut chars = s.chars();
                 match (chars.next(), chars.next()) {
-                    (Some(c), None) => {
-                        ChordKey::Char(c.to_lowercase().next().unwrap_or(c))
-                    }
+                    (Some(c), None) => ChordKey::Char(c.to_lowercase().next().unwrap_or(c)),
                     _ => return None,
                 }
             }
@@ -147,7 +134,7 @@ impl Chord {
             },
             _ => return None,
         };
-        let chord = Self {
+        let chord = Chord {
             key,
             ctrl: modifiers.control_key(),
             shift: modifiers.shift_key(),
@@ -158,16 +145,13 @@ impl Chord {
         if chord.ctrl
             && chord.alt
             && matches!(key, ChordKey::Char(_))
-            && text.is_some_and(|t| {
-                !t.is_empty() && !t.chars().any(char::is_control)
-            })
+            && text.is_some_and(|t| !t.is_empty() && !t.chars().any(char::is_control))
         {
             return None;
         }
         Some(chord)
     }
 
-    #[must_use]
     pub fn is_global(&self) -> bool {
         self.ctrl
             || self.alt
@@ -180,11 +164,7 @@ impl Chord {
     }
 }
 
-#[must_use]
-pub fn ctrl_shortcut(
-    ch: &str,
-    shift: bool,
-) -> Option<NamedKey> {
+pub fn ctrl_shortcut(ch: &str, shift: bool) -> Option<NamedKey> {
     match ch.to_lowercase().as_str() {
         "a" if !shift => Some(NamedKey::SelectAll),
         "c" => Some(NamedKey::Copy),
@@ -197,8 +177,7 @@ pub fn ctrl_shortcut(
     }
 }
 
-#[must_use]
-pub const fn named_key(key: &WinitNamedKey) -> Option<NamedKey> {
+pub fn named_key(key: &WinitNamedKey) -> Option<NamedKey> {
     match key {
         WinitNamedKey::Backspace => Some(NamedKey::Backspace),
         WinitNamedKey::Delete => Some(NamedKey::Delete),
@@ -230,8 +209,7 @@ mod tests {
 
     #[test]
     fn parses_discord_binds() {
-        let chord =
-            |bind| Chord::parse(bind).unwrap_or_else(|| panic!("{bind}"));
+        let chord = |bind| Chord::parse(bind).unwrap_or_else(|| panic!("{bind}"));
         assert_eq!(
             chord("alt+down"),
             Chord {
@@ -255,28 +233,12 @@ mod tests {
 
     #[test]
     fn global_chords() {
-        assert!(
-            Chord::parse("mod+k")
-                .unwrap()
-                .is_global()
-        );
-        assert!(
-            Chord::parse("pageup")
-                .unwrap()
-                .is_global()
-        );
-        assert!(
-            Chord::parse("shift+esc")
-                .unwrap()
-                .is_global()
-        );
+        assert!(Chord::parse("mod+k").unwrap().is_global());
+        assert!(Chord::parse("pageup").unwrap().is_global());
+        assert!(Chord::parse("shift+esc").unwrap().is_global());
         assert!(!Chord::parse("esc").unwrap().is_global());
         assert!(!Chord::parse("up").unwrap().is_global());
-        assert!(
-            !Chord::parse("shift+k")
-                .unwrap()
-                .is_global()
-        );
+        assert!(!Chord::parse("shift+k").unwrap().is_global());
     }
 
     #[test]

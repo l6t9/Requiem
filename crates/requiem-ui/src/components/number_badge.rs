@@ -1,15 +1,12 @@
+use crate::classes::number_badge as cls;
 use skia_safe::Color;
 
-use super::{
-    container::div,
-    text::TextProps,
-};
-use crate::{
-    classes::number_badge as cls,
-    font_system::TextFonts,
-    node::Node,
-    typography::TextVariant,
-};
+use crate::font_system::TextFonts;
+use crate::node::Node;
+use crate::typography::TextVariant;
+
+use super::container::div;
+use super::text::TextProps;
 
 #[derive(Default)]
 pub struct NumberBadgeProps {
@@ -25,19 +22,16 @@ crate::builder_fields!(NumberBadgeProps {
 });
 
 impl NumberBadgeProps {
-    #[must_use]
-    pub const fn new(count: u32) -> Self {
+    pub fn new(count: u32) -> Self {
         Self { count, fonts: None }
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         number_badge(self)
     }
 }
 
-#[must_use]
-pub const fn badge_width(count: u32) -> f32 {
+pub fn badge_width(count: u32) -> f32 {
     match count {
         0..=9 => 16.0,
         10..=99 => 22.0,
@@ -45,7 +39,6 @@ pub const fn badge_width(count: u32) -> f32 {
     }
 }
 
-#[must_use]
 pub fn badge_text(count: u32) -> String {
     if count < 1000 {
         count.to_string()
@@ -54,11 +47,9 @@ pub fn badge_text(count: u32) -> String {
     }
 }
 
-#[must_use]
 pub fn number_badge(props: NumberBadgeProps) -> Node {
     let mut text =
-        TextProps::styled(badge_text(props.count), TextVariant::EYEBROW)
-            .color(Color::WHITE);
+        TextProps::styled(badge_text(props.count), TextVariant::EYEBROW).color(Color::WHITE);
     if let Some(fonts) = props.fonts {
         text = text.fonts(fonts);
     }

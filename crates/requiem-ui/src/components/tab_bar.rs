@@ -1,25 +1,16 @@
+use crate::classes::tab_bar as cls;
+use crate::font_system;
+use super::ButtonVariant;
 use std::rc::Rc;
 
-use skia_safe::{
-    Color,
-    font_style::Weight,
-};
+use skia_safe::Color;
+use skia_safe::font_style::Weight;
 
-use super::{
-    ButtonProps,
-    ButtonVariant,
-    container::div,
-    text::{
-        TextProps,
-        text,
-    },
-};
-use crate::{
-    classes::tab_bar as cls,
-    font_system,
-    font_system::TextFonts,
-    node::Node,
-};
+use super::ButtonProps;
+use super::container::div;
+use super::text::{TextProps, text};
+use crate::font_system::TextFonts;
+use crate::node::Node;
 
 #[derive(Clone)]
 pub struct TabItem {
@@ -28,10 +19,7 @@ pub struct TabItem {
 }
 
 impl TabItem {
-    pub fn new(
-        id: impl Into<String>,
-        label: impl Into<String>,
-    ) -> Self {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
@@ -76,13 +64,11 @@ crate::builder_fields!(TabBarProps {
 });
 
 impl TabBarProps {
-    #[must_use]
     pub fn build(self) -> Node {
         tab_bar(self)
     }
 }
 
-#[must_use]
 pub fn tab_bar(props: TabBarProps) -> Node {
     let fonts = font_system::resolve(props.fonts);
     let mut bar = div().class(cls::BAR);
@@ -99,7 +85,7 @@ pub fn tab_bar(props: TabBarProps) -> Node {
             size: 14.0,
             line_height: Some(14.0),
             weight: Weight::SEMI_BOLD.into(),
-            color: Color::from_rgb(0xAB, 0xAC, 0xB2),
+            color: Color::from_rgb(0xab, 0xac, 0xb2),
             fonts: Some(fonts.clone()),
             line_clamp: Some(1),
             ..Default::default()

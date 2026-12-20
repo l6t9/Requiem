@@ -1,50 +1,31 @@
-use std::{
-    cell::RefCell,
-    collections::{
-        HashMap,
-        HashSet,
-        hash_map::DefaultHasher,
-    },
-    env,
-    fs,
-    hash::{
-        Hash,
-        Hasher,
-    },
-    mem,
-    path,
-    path::Path,
-    process,
-    rc::Rc,
-    sync::{
-        Arc,
-        Mutex,
-        atomic::{
-            AtomicU64,
-            Ordering,
-        },
-    },
-    time::Duration,
-};
-
-use base64::{
-    Engine,
-    engine::general_purpose,
-};
+use base64::Engine;
+use base64::engine::general_purpose;
+use crate::decode_pool;
+use crate::net_profile::Resource;
+use crate::net_profile;
+use crate::ui;
 use requiem_ui::perf;
-use skia_safe::{
-    image::CachingHint,
-    images,
-    surfaces,
-};
-use tokio::runtime::Handle;
+use skia_safe::image::CachingHint;
+use skia_safe::images;
+use skia_safe::surfaces;
+use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
+use std::env;
+use std::fs;
+use std::hash::Hash;
+use std::hash::Hasher;
+use std::mem;
+use std::path::Path;
+use std::path;
+use std::process;
+use std::rc::Rc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use crate::{
-    decode_pool,
-    net_profile,
-    net_profile::Resource,
-    ui,
-};
+use tokio::runtime::Handle;
 
 #[derive(Clone)]
 enum CacheEntry {
@@ -86,11 +67,8 @@ fn spill_path(url: &str) -> path::PathBuf {
 }
 
 fn sweep_stale_spill_dirs() {
-    let Ok(read) = fs::read_dir(
-        spill_dir()
-            .parent()
-            .unwrap_or(Path::new(".")),
-    ) else {
+    let Ok(read) = fs::read_dir(spill_dir().parent().unwrap_or(Path::new(".")))
+    else {
         return;
     };
     let ours = spill_dir();
@@ -109,7 +87,7 @@ fn sweep_stale_spill_dirs() {
 }
 
 fn evict_raw(
-    entries: &mut HashMap<String, CacheEntry>
+    entries: &mut HashMap<String, CacheEntry>,
 ) -> Vec<(String, path::PathBuf, Arc<[u8]>)> {
     let total: usize = entries
         .values()
@@ -143,8 +121,7 @@ fn evict_raw(
         if remaining <= RAW_BYTES_BUDGET {
             break;
         }
-        let Some(CacheEntry::Loaded { bytes, .. }) = entries.remove(&key)
-        else {
+        let Some(CacheEntry::Loaded { bytes, .. }) = entries.remove(&key) else {
             continue;
         };
         remaining -= bytes.len();
@@ -160,13 +137,9 @@ struct RawImage {
     height: i32,
 }
 
-static DECODED_INBOX: Mutex<Vec<(String, Option<RawImage>)>> =
-    Mutex::new(Vec::new());
+static DECODED_INBOX: Mutex<Vec<(String, Option<RawImage>)>> = Mutex::new(Vec::new());
 
-fn decode_raw(
-    bytes: &[u8],
-    max_edge: i32,
-) -> Option<RawImage> {
+fn decode_raw(bytes: &[u8], max_edge: i32) -> Option<RawImage> {
     let image = cap_edge(ui::decode_image(bytes)?, max_edge);
     let info = skia_safe::ImageInfo::new(
         image.dimensions(),
@@ -213,18 +186,11 @@ fn requested_edge(url: &str) -> Option<i32> {
     let query = url.split_once('?')?.1;
     query
         .split('&')
-        .find_map(|pair| {
-            pair.strip_prefix("size=")?
-                .parse::<i32>()
-                .ok()
-        })
+        .find_map(|pair| pair.strip_prefix("size=")?.parse::<i32>().ok())
         .filter(|&n| n > 0)
 }
 
-pub(crate) fn cap_edge(
-    image: skia_safe::Image,
-    max_edge: i32,
-) -> skia_safe::Image {
+pub(crate) fn cap_edge(image: skia_safe::Image, max_edge: i32) -> skia_safe::Image {
     let max_edge = max_edge.min(MAX_DECODED_EDGE);
     let (w, h) = (image.width(), image.height());
     if w.max(h) <= max_edge {
@@ -242,15 +208,13 @@ pub(crate) fn cap_edge(
         skia_safe::FilterMode::Linear,
         skia_safe::MipmapMode::Linear,
     );
-    surface
-        .canvas()
-        .draw_image_rect_with_sampling_options(
-            &image,
-            None,
-            skia_safe::Rect::from_iwh(tw, th),
-            sampling,
-            &skia_safe::Paint::default(),
-        );
+    surface.canvas().draw_image_rect_with_sampling_options(
+        &image,
+        None,
+        skia_safe::Rect::from_iwh(tw, th),
+        sampling,
+        &skia_safe::Paint::default(),
+    );
     surface.image_snapshot()
 }
 
@@ -269,9 +233,7 @@ pub struct ImageCache {
 }
 
 impl ImageCache {
-    pub(crate) fn download_context(
-        &self
-    ) -> (Handle, wreq::Client, Arc<dyn Fn() + Send + Sync>) {
+    pub(crate) fn download_context(&self) -> (Handle, wreq::Client, Arc<dyn Fn() + Send + Sync>) {
         (
             self.runtime.clone(),
             self.http.clone(),
@@ -281,7 +243,6 @@ impl ImageCache {
 
     /// Wakes the UI the way a finished download does, from any thread. For async work that
     /// isn't an image but should redraw what showed a placeholder.
-    #[must_use]
     pub fn ready_notifier(&self) -> Arc<dyn Fn() + Send + Sync> {
         self.on_ready.clone()
     }
@@ -292,15 +253,13 @@ impl ImageCache {
         perf::register_mem_probe(move || {
             let (n_bytes, raw) = entries
                 .lock()
-                .map_or_default(|e| {
-                    e.values()
-                        .fold((0usize, 0usize), |(n, b), v| match v {
-                            CacheEntry::Loaded { bytes, .. } => {
-                                (n + 1, b + bytes.len())
-                            }
-                            _ => (n, b),
-                        })
-                });
+                .map(|e| {
+                    e.values().fold((0usize, 0usize), |(n, b), v| match v {
+                        CacheEntry::Loaded { bytes, .. } => (n + 1, b + bytes.len()),
+                        _ => (n, b),
+                    })
+                })
+                .unwrap_or_default();
             let decoded = decoded.borrow();
             let (n_dec, pixels) = decoded
                 .values()
@@ -310,15 +269,13 @@ impl ImageCache {
                 });
             let biggest = decoded
                 .iter()
-                .filter_map(|(url, (img, _))| {
-                    img.as_ref()
-                        .map(|i| (pixel_bytes(i), url))
-                })
+                .filter_map(|(url, (img, _))| img.as_ref().map(|i| (pixel_bytes(i), url)))
                 .max();
             let biggest = biggest
-                .map_or_default(|(b, url)| {
+                .map(|(b, url)| {
                     format!("{} {}", perf::mb(b), &url[..url.len().min(90)])
-                });
+                })
+                .unwrap_or_default();
             format!(
                 "image bytes in RAM: {n_bytes} urls {} (more on disk) | decoded: {n_dec} images {} (largest {biggest})",
                 perf::mb(raw),
@@ -344,35 +301,24 @@ impl ImageCache {
         }
     }
 
-    #[must_use]
-    pub fn is_loading(
-        &self,
-        url: &str,
-    ) -> bool {
+    pub fn is_loading(&self, url: &str) -> bool {
         matches!(
             self.entries
                 .lock()
                 .expect("image cache mutex poisoned")
                 .get(url),
             Some(CacheEntry::Loading | CacheEntry::LoadingDisk)
-        ) || self
-            .decoding
-            .borrow()
-            .iter()
-            .any(|key| {
-                key == url
-                    || key
-                        .strip_prefix(url)
-                        .is_some_and(|rest| rest.starts_with("#edge="))
-            })
+        ) || self.decoding.borrow().iter().any(|key| {
+            key == url
+                || key
+                    .strip_prefix(url)
+                    .is_some_and(|rest| rest.starts_with("#edge="))
+        })
     }
 
     fn absorb_decoded(&self) {
-        let finished: Vec<_> = mem::take(
-            &mut *DECODED_INBOX
-                .lock()
-                .expect("decoded images inbox poisoned"),
-        );
+        let finished: Vec<_> =
+            mem::take(&mut *DECODED_INBOX.lock().expect("decoded images inbox poisoned"));
         if finished.is_empty() {
             return;
         }
@@ -386,10 +332,7 @@ impl ImageCache {
         }
     }
 
-    fn evict_decoded(
-        &self,
-        keep: &str,
-    ) {
+    fn evict_decoded(&self, keep: &str) {
         let mut decoded = self.decoded.borrow_mut();
         let mut total: usize = decoded
             .values()
@@ -413,9 +356,7 @@ impl ImageCache {
 
     /// Reads the bytes of an already downloaded image from any thread, for work that
     /// can't touch the cache itself (e.g. a notification waiting for an avatar).
-    pub fn loaded_bytes_probe(
-        &self
-    ) -> impl Fn(&str) -> Option<Arc<[u8]>> + Send + Sync + 'static {
+    pub fn loaded_bytes_probe(&self) -> impl Fn(&str) -> Option<Arc<[u8]>> + Send + Sync + 'static {
         let entries = self.entries.clone();
         move |url| match entries.lock().ok()?.get(url) {
             Some(CacheEntry::Loaded { bytes, .. }) => Some(bytes.clone()),
@@ -423,15 +364,8 @@ impl ImageCache {
         }
     }
 
-    #[must_use]
-    pub fn get_or_request(
-        &self,
-        url: &str,
-    ) -> Option<Arc<[u8]>> {
-        let mut entries = self
-            .entries
-            .lock()
-            .expect("image cache mutex poisoned");
+    pub fn get_or_request(&self, url: &str) -> Option<Arc<[u8]>> {
+        let mut entries = self.entries.lock().expect("image cache mutex poisoned");
         match entries.get(url) {
             Some(CacheEntry::Loaded { .. }) => {
                 if let Some(CacheEntry::Loaded {
@@ -455,9 +389,7 @@ impl ImageCache {
                 runtime.spawn_blocking(move || {
                     let bytes = fs::read(&path).ok().map(Arc::from);
                     {
-                        let mut entries = cache
-                            .lock()
-                            .expect("image cache mutex poisoned");
+                        let mut entries = cache.lock().expect("image cache mutex poisoned");
                         match bytes {
                             Some(bytes) => {
                                 entries.insert(
@@ -494,10 +426,11 @@ impl ImageCache {
 
         self.runtime.spawn(async move {
             let outcome = async {
-                let response = net_profile::get(&http, &url, Resource::Image)
-                    .send()
-                    .await?
-                    .error_for_status()?;
+                let response =
+                    net_profile::get(&http, &url, Resource::Image)
+                        .send()
+                        .await?
+                        .error_for_status()?;
                 response.bytes().await
             }
             .await;
@@ -514,9 +447,7 @@ impl ImageCache {
                 }
             };
             let spill = {
-                let mut entries = entries
-                    .lock()
-                    .expect("image cache mutex poisoned");
+                let mut entries = entries.lock().expect("image cache mutex poisoned");
                 entries.insert(url.clone(), entry);
                 evict_raw(&mut entries)
             };
@@ -535,11 +466,7 @@ impl ImageCache {
         None
     }
 
-    pub fn insert_local(
-        &self,
-        key: &str,
-        bytes: Arc<[u8]>,
-    ) {
+    pub fn insert_local(&self, key: &str, bytes: Arc<[u8]>) {
         self.decoded.borrow_mut().remove(key);
         self.entries
             .lock()
@@ -554,40 +481,23 @@ impl ImageCache {
             );
     }
 
-    #[must_use]
-    pub fn get_or_decode_image(
-        &self,
-        url: &str,
-    ) -> Option<skia_safe::Image> {
+    pub fn get_or_decode_image(&self, url: &str) -> Option<skia_safe::Image> {
         self.decode_capped(url, requested_edge(url).unwrap_or(MAX_DECODED_EDGE))
     }
 
-    #[must_use]
-    pub fn get_or_decode_image_capped(
-        &self,
-        url: &str,
-        edge: i32,
-    ) -> Option<skia_safe::Image> {
+    pub fn get_or_decode_image_capped(&self, url: &str, edge: i32) -> Option<skia_safe::Image> {
         self.decode_capped(url, edge.clamp(1, MAX_DECODED_EDGE))
     }
 
-    fn decode_capped(
-        &self,
-        url: &str,
-        max_edge: i32,
-    ) -> Option<skia_safe::Image> {
-        let key = if max_edge == MAX_DECODED_EDGE
-            || requested_edge(url) == Some(max_edge)
-        {
+    fn decode_capped(&self, url: &str, max_edge: i32) -> Option<skia_safe::Image> {
+        let key = if max_edge == MAX_DECODED_EDGE || requested_edge(url) == Some(max_edge) {
             url.to_string()
         } else {
             format!("{url}#edge={max_edge}")
         };
         let key = key.as_str();
         self.absorb_decoded();
-        if let Some((cached, last_used)) =
-            self.decoded.borrow_mut().get_mut(key)
-        {
+        if let Some((cached, last_used)) = self.decoded.borrow_mut().get_mut(key) {
             *last_used = tick();
             return cached.clone();
         }
@@ -596,9 +506,7 @@ impl ImageCache {
         }
         let bytes = self.get_or_request(url)?;
 
-        self.decoding
-            .borrow_mut()
-            .insert(key.to_string());
+        self.decoding.borrow_mut().insert(key.to_string());
         let (inbox_key, wake) = (key.to_string(), self.on_ready.clone());
         decode_pool::spawn(move || {
             let raw = decode_raw(&bytes, max_edge);
@@ -611,16 +519,8 @@ impl ImageCache {
         None
     }
 
-    #[must_use]
-    pub fn get_or_decode_placeholder(
-        &self,
-        base64_hash: &str,
-    ) -> Option<skia_safe::Image> {
-        if let Some(cached) = self
-            .placeholders
-            .borrow()
-            .get(base64_hash)
-        {
+    pub fn get_or_decode_placeholder(&self, base64_hash: &str) -> Option<skia_safe::Image> {
+        if let Some(cached) = self.placeholders.borrow().get(base64_hash) {
             return cached.clone();
         }
         let image = decode_thumbhash(base64_hash);
@@ -647,16 +547,12 @@ fn decode_thumbhash(base64_hash: &str) -> Option<skia_safe::Image> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        sync::atomic::AtomicUsize,
-        thread,
-        time::Instant,
-    };
-
-    use tokio::runtime::Builder;
-
-    use super::*;
     use crate::rest;
+    use std::sync::atomic::AtomicUsize;
+    use std::thread;
+    use std::time::Instant;
+    use super::*;
+    use tokio::runtime::Builder;
 
     fn png() -> Vec<u8> {
         let info = skia_safe::ImageInfo::new(
@@ -666,12 +562,9 @@ mod tests {
             None,
         );
         let pixels = vec![200u8; 600 * 300 * 4];
-        let image = images::raster_from_data(
-            &info,
-            skia_safe::Data::new_copy(&pixels),
-            600 * 4,
-        )
-        .expect("raster image");
+        let image =
+            images::raster_from_data(&info, skia_safe::Data::new_copy(&pixels), 600 * 4)
+                .expect("raster image");
         image
             .encode(None, skia_safe::EncodedImageFormat::PNG, None)
             .expect("png")
@@ -680,8 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn an_image_is_decoded_on_a_worker_and_arrives_shrunk_without_blocking_the_caller()
-     {
+    fn an_image_is_decoded_on_a_worker_and_arrives_shrunk_without_blocking_the_caller() {
         let runtime = Builder::new_current_thread()
             .enable_all()
             .build()
@@ -710,9 +602,7 @@ mod tests {
 
         let started = Instant::now();
         let image = loop {
-            if let Some(image) =
-                cache.get_or_decode_image_capped("local-test-image", 128)
-            {
+            if let Some(image) = cache.get_or_decode_image_capped("local-test-image", 128) {
                 break image;
             }
             assert!(

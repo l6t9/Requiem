@@ -1,34 +1,14 @@
-use std::{
-    iter,
-    str,
-};
-
-use base64::{
-    Engine,
-    engine::general_purpose::STANDARD,
-};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use crate::utils::time;
 use serde::Deserialize;
 use serde_json::json;
+use std::iter;
+use std::str;
 
-use super::{
-    super::{
-        HttpClient,
-        RestError,
-    },
-    protobuf::{
-        put_bytes,
-        put_fixed64,
-        read_varint,
-    },
-};
-use crate::{
-    presence::{
-        CustomStatus,
-        OwnStatus,
-        StatusEmoji,
-    },
-    utils::time,
-};
+use super::super::{HttpClient, RestError};
+use super::protobuf::{put_bytes, put_fixed64, read_varint};
+use crate::presence::{CustomStatus, OwnStatus, StatusEmoji};
 
 const PRELOADED_SETTINGS_TYPE: u8 = 1;
 const FIELD_STATUS_SETTINGS: u64 = 11;
@@ -56,7 +36,6 @@ pub struct GuildFolderSettings {
     pub positions: Vec<u64>,
 }
 
-#[must_use]
 pub fn guild_folders_from_base64(blob: &str) -> Option<GuildFolderSettings> {
     let bytes = STANDARD.decode(blob.trim()).ok()?;
     guild_folders_from_settings(&bytes)
@@ -71,8 +50,7 @@ fn guild_folders_from_settings(settings: &[u8]) -> Option<GuildFolderSettings> {
         match field.number {
             1 => {
                 if let Some(payload) = field.payload {
-                    out.folders
-                        .push(folder_from_message(payload));
+                    out.folders.push(folder_from_message(payload));
                 }
             }
             2 => out.positions.extend(fixed64s(&field)),
@@ -93,26 +71,16 @@ fn folder_from_message(message: &[u8]) -> FolderSetting {
     let mut folder = FolderSetting::default();
     for field in fields(message) {
         match field.number {
-            1 => folder
-                .guild_ids
-                .extend(fixed64s(&field)),
-            2 => {
-                folder.id = wrapped(&field)
-                    .and_then(|f| f.value)
-                    .map(|v| v as i64);
-            }
+            1 => folder.guild_ids.extend(fixed64s(&field)),
+            2 => folder.id = wrapped(&field).and_then(|f| f.value).map(|v| v as i64),
             3 => {
                 folder.name = wrapped(&field)
                     .and_then(|f| f.payload)
                     .and_then(|p| str::from_utf8(p).ok())
                     .map(str::to_string)
-                    .filter(|name| !name.is_empty());
+                    .filter(|name| !name.is_empty())
             }
-            4 => {
-                folder.color = wrapped(&field)
-                    .and_then(|f| f.value)
-                    .map(|v| v as u32);
-            }
+            4 => folder.color = wrapped(&field).and_then(|f| f.value).map(|v| v as u32),
             _ => {}
         }
     }
@@ -124,9 +92,7 @@ fn fixed64s(field: &Field<'_>) -> Vec<u64> {
     match field.payload {
         Some(packed) => packed
             .chunks_exact(8)
-            .map(|c| {
-                u64::from_le_bytes(c.try_into().expect("chunk is 8 bytes"))
-            })
+            .map(|c| u64::from_le_bytes(c.try_into().expect("chunk is 8 bytes")))
             .collect(),
         None => fixed64(field).into_iter().collect(),
     }
@@ -137,7 +103,57 @@ struct SettingsResponse {
     settings: String,
 }
 
-#[must_use]
+#[derive(Deserialize)]
+struct LegacySettingsResponse {
+    theme: Option<String>,
+}
+
+/// Discord's account-wide theme values are a little wider than Requiem's
+/// swatches. Map them onto the closest built-in themes when syncing down.
+pub fn theme_from_account(value: &str) -> Option<&'static str> {
+    match value {
+        "light" => Some("light"),
+        "dark" => Some("dark"),
+        "darker" => Some("ash"),
+        "midnight" => Some("onyx"),
+        _ => None,
+    }
+}
+
+/// The value accepted by `PATCH /users/@me/settings` for a Requiem swatch.
+pub fn theme_for_account(value: &str) -> &'static str {
+    match value {
+        "light" => "light",
+        "ash" => "darker",
+        "onyx" => "midnight",
+        _ => "dark",
+    }
+}
+
+pub async fn get_theme(http: &HttpClient) -> Result<Option<String>, RestError> {
+    let response = http
+        .request(
+            "GET /users/@me/settings",
+            wreq::Method::GET,
+            "/users/@me/settings",
+        )
+        .await?;
+    let settings: LegacySettingsResponse = response.json().await?;
+    Ok(settings.theme)
+}
+
+pub async fn set_theme(http: &HttpClient, theme: &str) -> Result<(), RestError> {
+    let body = json!({ "theme": theme_for_account(theme) });
+    http.request_with_json(
+        "PATCH /users/@me/settings",
+        wreq::Method::PATCH,
+        "/users/@me/settings",
+        &body,
+    )
+    .await?;
+    Ok(())
+}
+
 pub fn status_from_base64(blob: &str) -> Option<OwnStatus> {
     let bytes = STANDARD.decode(blob.trim()).ok()?;
     status_from_settings(&bytes)
@@ -150,13 +166,10 @@ fn status_from_settings(settings: &[u8]) -> Option<OwnStatus> {
     let string_value = fields(status_settings)
         .find(|f| f.number == FIELD_STATUS)?
         .payload?;
-    let value = fields(string_value)
-        .find(|f| f.number == 1)?
-        .payload?;
+    let value = fields(string_value).find(|f| f.number == 1)?.payload?;
     OwnStatus::from_str(str::from_utf8(value).ok()?)
 }
 
-#[must_use]
 pub fn custom_status_from_base64(blob: &str) -> Option<CustomStatus> {
     let bytes = STANDARD.decode(blob.trim()).ok()?;
     custom_status_from_settings(&bytes)
@@ -178,7 +191,7 @@ fn custom_status_from_settings(settings: &[u8]) -> Option<CustomStatus> {
                     .payload
                     .and_then(|p| str::from_utf8(p).ok())
                     .unwrap_or_default()
-                    .to_string();
+                    .to_string()
             }
             2 => emoji_id = fixed64(&field).unwrap_or(0),
             3 => {
@@ -186,7 +199,7 @@ fn custom_status_from_settings(settings: &[u8]) -> Option<CustomStatus> {
                     .payload
                     .and_then(|p| str::from_utf8(p).ok())
                     .unwrap_or_default()
-                    .to_string();
+                    .to_string()
             }
             4 => status.expires_at_ms = fixed64(&field).filter(|&ms| ms != 0),
             _ => {}
@@ -202,10 +215,7 @@ fn custom_status_from_settings(settings: &[u8]) -> Option<CustomStatus> {
     (!status.is_empty()).then_some(status)
 }
 
-async fn read_settings(
-    http: &HttpClient,
-    path: &str,
-) -> Result<Vec<u8>, RestError> {
+async fn read_settings(http: &HttpClient, path: &str) -> Result<Vec<u8>, RestError> {
     let response = http
         .request(
             "GET /users/@me/settings-proto/{type}",
@@ -214,16 +224,10 @@ async fn read_settings(
         )
         .await?;
     let current: SettingsResponse = response.json().await?;
-    Ok(STANDARD
-        .decode(current.settings.trim())
-        .unwrap_or_default())
+    Ok(STANDARD.decode(current.settings.trim()).unwrap_or_default())
 }
 
-async fn write_settings(
-    http: &HttpClient,
-    path: &str,
-    patch: Vec<u8>,
-) -> Result<(), RestError> {
+async fn write_settings(http: &HttpClient, path: &str, patch: Vec<u8>) -> Result<(), RestError> {
     let body = json!({ "settings": STANDARD.encode(patch) });
     http.request_with_json(
         "PATCH /users/@me/settings-proto/{type}",
@@ -235,10 +239,7 @@ async fn write_settings(
     Ok(())
 }
 
-pub async fn set_status(
-    http: &HttpClient,
-    status: OwnStatus,
-) -> Result<(), RestError> {
+pub async fn set_status(http: &HttpClient, status: OwnStatus) -> Result<(), RestError> {
     let path = format!("/users/@me/settings-proto/{PRELOADED_SETTINGS_TYPE}");
     let current = read_settings(http, &path).await?;
     write_settings(http, &path, status_patch(&current, status)).await
@@ -258,11 +259,7 @@ pub async fn set_custom_status(
     .await
 }
 
-fn custom_status_patch(
-    current: &[u8],
-    custom: Option<&CustomStatus>,
-    now_ms: u64,
-) -> Vec<u8> {
+fn custom_status_patch(current: &[u8], custom: Option<&CustomStatus>, now_ms: u64) -> Vec<u8> {
     let existing = fields(current)
         .find(|f| f.number == FIELD_STATUS_SETTINGS)
         .and_then(|f| f.payload)
@@ -293,10 +290,7 @@ fn custom_status_patch(
     out
 }
 
-fn status_patch(
-    current: &[u8],
-    status: OwnStatus,
-) -> Vec<u8> {
+fn status_patch(current: &[u8], status: OwnStatus) -> Vec<u8> {
     let existing = fields(current)
         .find(|f| f.number == FIELD_STATUS_SETTINGS)
         .and_then(|f| f.payload)
@@ -306,9 +300,9 @@ fn status_patch(
     put_bytes(&mut string_value, 1, status.as_str().as_bytes());
     let mut status_settings = Vec::new();
     put_bytes(&mut status_settings, FIELD_STATUS, &string_value);
-    for field in fields(existing).filter(|f| {
-        f.number != FIELD_STATUS && f.number != FIELD_STATUS_EXPIRES_AT
-    }) {
+    for field in
+        fields(existing).filter(|f| f.number != FIELD_STATUS && f.number != FIELD_STATUS_EXPIRES_AT)
+    {
         status_settings.extend_from_slice(field.raw);
     }
 
@@ -339,24 +333,18 @@ fn fields(buf: &[u8]) -> impl Iterator<Item = Field<'_>> {
                 None
             }
             1 => {
-                pos = pos
-                    .checked_add(8)
-                    .filter(|&p| p <= buf.len())?;
+                pos = pos.checked_add(8).filter(|&p| p <= buf.len())?;
                 None
             }
             2 => {
                 let len = usize::try_from(read_varint(buf, &mut pos)?).ok()?;
-                let end = pos
-                    .checked_add(len)
-                    .filter(|&e| e <= buf.len())?;
+                let end = pos.checked_add(len).filter(|&e| e <= buf.len())?;
                 let payload = &buf[pos..end];
                 pos = end;
                 Some(payload)
             }
             5 => {
-                pos = pos
-                    .checked_add(4)
-                    .filter(|&p| p <= buf.len())?;
+                pos = pos.checked_add(4).filter(|&p| p <= buf.len())?;
                 None
             }
             _ => return None,
@@ -381,11 +369,9 @@ fn fixed64(field: &Field<'_>) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use crate::rest::endpoints::protobuf::put_key;
     use super::*;
-    use crate::rest::endpoints::protobuf::{
-        put_key,
-        put_varint,
-    };
+    use crate::rest::endpoints::protobuf::put_varint;
 
     fn wrapper(value_field: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
         let mut out = Vec::new();
@@ -394,12 +380,24 @@ mod tests {
     }
 
     #[test]
+    fn account_themes_round_trip_to_requiem_swatches() {
+        for (local, account) in [
+            ("light", "light"),
+            ("dark", "dark"),
+            ("ash", "darker"),
+            ("onyx", "midnight"),
+        ] {
+            assert_eq!(theme_for_account(local), account);
+            assert_eq!(theme_from_account(account), Some(local));
+        }
+        assert_eq!(theme_for_account("auto"), "dark");
+        assert_eq!(theme_from_account("unknown"), None);
+    }
+
+    #[test]
     fn folders_decode_with_packed_and_unpacked_ids() {
         let mut folder = Vec::new();
-        let packed: Vec<u8> = [11u64, 22]
-            .iter()
-            .flat_map(|v| v.to_le_bytes())
-            .collect();
+        let packed: Vec<u8> = [11u64, 22].iter().flat_map(|v| v.to_le_bytes()).collect();
         put_bytes(&mut folder, 1, &packed);
         put_bytes(
             &mut folder,
@@ -415,7 +413,7 @@ mod tests {
             4,
             &wrapper(|o| {
                 put_key(o, 1, 0);
-                put_varint(o, 0x5865F2);
+                put_varint(o, 0x5865f2);
             }),
         );
         let mut lone = Vec::new();
@@ -428,8 +426,7 @@ mod tests {
         let mut settings = Vec::new();
         put_bytes(&mut settings, FIELD_GUILD_FOLDERS, &message);
 
-        let decoded = guild_folders_from_base64(&STANDARD.encode(&settings))
-            .expect("folders");
+        let decoded = guild_folders_from_base64(&STANDARD.encode(&settings)).expect("folders");
         assert_eq!(
             decoded,
             GuildFolderSettings {
@@ -437,7 +434,7 @@ mod tests {
                     FolderSetting {
                         id: Some(987_654_321_012),
                         name: Some("Games".into()),
-                        color: Some(0x5865F2),
+                        color: Some(0x5865f2),
                         guild_ids: vec![11, 22],
                     },
                     FolderSetting {
@@ -472,14 +469,8 @@ mod tests {
 
         let patch = status_patch(&settings, OwnStatus::Idle);
         assert_eq!(status_from_settings(&patch), Some(OwnStatus::Idle));
-        let inner = fields(&patch)
-            .next()
-            .unwrap()
-            .payload
-            .unwrap();
-        let numbers: Vec<u64> = fields(inner)
-            .map(|f| f.number)
-            .collect();
+        let inner = fields(&patch).next().unwrap().payload.unwrap();
+        let numbers: Vec<u64> = fields(inner).map(|f| f.number).collect();
         assert_eq!(numbers, vec![1, 2]);
         assert_eq!(fields(inner).nth(1).unwrap().payload, Some(&b"cs"[..]));
 

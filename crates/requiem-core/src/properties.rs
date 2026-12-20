@@ -1,47 +1,28 @@
-use std::{
-    collections,
-    sync::{
-        OnceLock,
-        RwLock,
-        atomic::{
-            AtomicBool,
-            Ordering,
-        },
-    },
-    time as std_time,
-    time::{
-        Duration,
-        SystemTime,
-    },
-};
-
-use base64::{
-    Engine,
-    engine::general_purpose,
-};
+use base64::engine::general_purpose;
+use crate::gateway::qos;
+use crate::net_profile;
+use crate::utils::prefs;
 use requiem_updater::sources;
-use serde::Serialize;
-use serde_json::{
-    Value,
-    json,
-};
+use serde_json::Value;
+use serde_json::json;
+use std::collections;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::sync::{OnceLock, RwLock};
+use std::time as std_time;
+use std::time::Duration;
+use std::time::SystemTime;
 use tokio::time;
-use wreq::header::{
-    HeaderMap,
-    HeaderValue,
-};
+use wreq::header::HeaderMap;
+use wreq::header::HeaderValue;
 
-use crate::{
-    gateway::qos,
-    net_profile,
-    utils::prefs,
-};
+use base64::Engine;
+use serde::Serialize;
 
 pub const RELEASE_CHANNEL: &str = "stable";
 
 pub const CLIENT_BUILD_NUMBER: u32 = 300_000;
 
-#[must_use]
 pub fn client_build_number() -> u32 {
     requiem_asset_store::get()
         .and_then(|store| store.client_info().build_number)
@@ -49,14 +30,10 @@ pub fn client_build_number() -> u32 {
         .unwrap_or(CLIENT_BUILD_NUMBER)
 }
 
-#[must_use]
 pub fn release_channel() -> String {
-    requiem_asset_store::get().map_or_else(|| RELEASE_CHANNEL.to_string(), |store| {
-            store
-                .client_info()
-                .release_channel
-                .clone()
-        })
+    requiem_asset_store::get()
+        .map(|store| store.client_info().release_channel.clone())
+        .unwrap_or_else(|| RELEASE_CHANNEL.to_string())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,14 +45,13 @@ pub enum Platform {
 
 impl Platform {
     /// The OS this build is running on.
-    #[must_use]
-    pub const fn host() -> Self {
+    pub fn host() -> Self {
         if cfg!(target_os = "windows") {
-            Self::Windows
+            Platform::Windows
         } else if cfg!(target_os = "macos") {
-            Self::MacOs
+            Platform::MacOs
         } else {
-            Self::Linux
+            Platform::Linux
         }
     }
 
@@ -83,52 +59,51 @@ impl Platform {
     /// client hints, the TLS profile and the identity it follows. Linux presents as Windows,
     /// since Discord's abuse systems treat Linux clients far more harshly. Anything that
     /// should follow the real OS uses [`Platform::host`].
-    #[must_use]
-    pub const fn current() -> Self {
+    pub fn current() -> Self {
         Self::presented_for(Self::host())
     }
 
-    const fn presented_for(host: Self) -> Self {
+    fn presented_for(host: Self) -> Self {
         match host {
-            Self::Linux => Self::Windows,
+            Platform::Linux => Platform::Windows,
             other => other,
         }
     }
 
-    const fn key(self) -> &'static str {
+    fn key(self) -> &'static str {
         match self {
-            Self::Windows => "windows",
-            Self::MacOs => "osx",
-            Self::Linux => "linux",
+            Platform::Windows => "windows",
+            Platform::MacOs => "osx",
+            Platform::Linux => "linux",
         }
     }
 
-    const fn user_agent_os(self) -> &'static str {
+    fn user_agent_os(self) -> &'static str {
         match self {
-            Self::Windows => "Windows NT 10.0; Win64; x64",
-            Self::MacOs => "Macintosh; Intel Mac OS X 10_15_7",
-            Self::Linux => "X11; Linux x86_64",
+            Platform::Windows => "Windows NT 10.0; Win64; x64",
+            Platform::MacOs => "Macintosh; Intel Mac OS X 10_15_7",
+            Platform::Linux => "X11; Linux x86_64",
         }
     }
 
-    pub(crate) const fn client_hint_platform(self) -> &'static str {
+    pub(crate) fn client_hint_platform(self) -> &'static str {
         match self {
-            Self::Windows => "\"Windows\"",
-            Self::MacOs => "\"macOS\"",
-            Self::Linux => "\"Linux\"",
+            Platform::Windows => "\"Windows\"",
+            Platform::MacOs => "\"macOS\"",
+            Platform::Linux => "\"Linux\"",
         }
     }
 
-    pub(crate) const fn wreq(self) -> wreq_util::Platform {
+    pub(crate) fn wreq(self) -> wreq_util::Platform {
         match self {
-            Self::Windows => wreq_util::Platform::Windows,
-            Self::MacOs => wreq_util::Platform::MacOS,
-            Self::Linux => wreq_util::Platform::Linux,
+            Platform::Windows => wreq_util::Platform::Windows,
+            Platform::MacOs => wreq_util::Platform::MacOS,
+            Platform::Linux => wreq_util::Platform::Linux,
         }
     }
 
     fn has_native_build_number(self) -> bool {
-        self == Self::Windows
+        self == Platform::Windows
     }
 }
 
@@ -172,11 +147,7 @@ struct Identity {
 
 impl Identity {
     fn chrome_major(&self) -> Option<u32> {
-        self.chrome_version
-            .split('.')
-            .next()?
-            .parse()
-            .ok()
+        self.chrome_version.split('.').next()?.parse().ok()
     }
 }
 
@@ -185,33 +156,32 @@ type Identities = collections::BTreeMap<String, Identity>;
 static IDENTITY: RwLock<Option<Identity>> = RwLock::new(None);
 
 fn identity() -> Option<Identity> {
-    IDENTITY
-        .read()
-        .ok()
-        .and_then(|slot| slot.clone())
+    IDENTITY.read().ok().and_then(|slot| slot.clone())
 }
 
-#[must_use]
 pub fn host_version() -> String {
-    identity().map_or_else(|| "0.0.0".to_string(), |i| i.host_version)
+    identity()
+        .map(|i| i.host_version)
+        .unwrap_or_else(|| "0.0.0".to_string())
 }
 
-#[must_use]
 pub fn native_build_number() -> Option<u32> {
     identity().and_then(|i| i.native_build_number)
 }
 
-#[must_use]
 pub fn electron_version() -> String {
-    identity().map_or_else(|| "0.0.0".to_string(), |i| i.electron_version)
+    identity()
+        .map(|i| i.electron_version)
+        .unwrap_or_else(|| "0.0.0".to_string())
 }
 
-#[must_use]
 pub fn chrome_version() -> String {
-    identity().map_or_else(|| "0.0.0.0".to_string(), |i| i.chrome_version)
+    identity()
+        .map(|i| i.chrome_version)
+        .unwrap_or_else(|| "0.0.0.0".to_string())
 }
 
-const fn profile_for(major: u32) -> Option<wreq_util::Profile> {
+fn profile_for(major: u32) -> Option<wreq_util::Profile> {
     use wreq_util::Profile::*;
     Some(match major {
         137 => Chrome137,
@@ -231,11 +201,8 @@ const fn profile_for(major: u32) -> Option<wreq_util::Profile> {
     })
 }
 
-#[must_use]
 pub fn emulation_profile() -> wreq_util::Profile {
-    let major = identity()
-        .and_then(|i| i.chrome_major())
-        .unwrap_or(0);
+    let major = identity().and_then(|i| i.chrome_major()).unwrap_or(0);
     profile_for(major).unwrap_or_else(|| {
         log::warn!(
             "no TLS profile for Chromium {major}; using the newest available (update wreq-util)"
@@ -280,17 +247,12 @@ static CORDAPI: RwLock<Option<Cordapi>> = RwLock::new(None);
 fn parse_cordapi(body: &Value) -> Option<(Identity, Cordapi)> {
     let properties = body["properties"].as_object()?.clone();
     let identity = Identity {
-        host_version: properties
-            .get("client_version")?
-            .as_str()?
-            .to_string(),
+        host_version: properties.get("client_version")?.as_str()?.to_string(),
         native_build_number: properties
             .get("native_build_number")
-            .and_then(Value::as_u64)
+            .and_then(|n| n.as_u64())
             .and_then(|n| u32::try_from(n).ok()),
-        electron_version: body["metadata"]["electron_version"]
-            .as_str()?
-            .to_string(),
+        electron_version: body["metadata"]["electron_version"].as_str()?.to_string(),
         chrome_version: body["metadata"]["native_chrome_version"]
             .as_str()?
             .to_string(),
@@ -308,9 +270,7 @@ fn parse_cordapi(body: &Value) -> Option<(Identity, Cordapi)> {
     ))
 }
 
-async fn fetch_from_cordapi(
-    client: &wreq::Client
-) -> Option<(Identity, Cordapi)> {
+async fn fetch_from_cordapi(client: &wreq::Client) -> Option<(Identity, Cordapi)> {
     let body: Value = client
         .post(cordapi_url())
         .json(&serde_json::json!({}))
@@ -328,19 +288,14 @@ async fn fetch_from_cordapi(
 pub async fn refresh_identity() {
     let client = wreq::Client::new();
     let timeout = Duration::from_secs(5);
-    let (latest, cordapi) = match time::timeout(
-        timeout,
-        fetch_from_cordapi(&client),
-    )
-    .await
-    .ok()
-    .flatten()
+    let (latest, cordapi) = match time::timeout(timeout, fetch_from_cordapi(&client))
+        .await
+        .ok()
+        .flatten()
     {
         Some((identity, cordapi)) => (Some(identity), Some(cordapi)),
         None => {
-            log::info!(
-                "cordapi unavailable; trying the signed identity of the update backends"
-            );
+            log::info!("cordapi unavailable; trying the signed identity of the update backends");
             let sources = sources::configured();
             let fetch = async {
                 serde_json::from_str::<Identities>(
@@ -359,16 +314,10 @@ pub async fn refresh_identity() {
         }
     };
     let Some(latest) = latest else {
-        log::info!(
-            "couldn't fetch the latest desktop identity; keeping the current one"
-        );
+        log::info!("couldn't fetch the latest desktop identity; keeping the current one");
         return;
     };
-    if latest
-        .chrome_major()
-        .and_then(profile_for)
-        .is_none()
-    {
+    if latest.chrome_major().and_then(profile_for).is_none() {
         log::warn!(
             "latest desktop identity names Chromium {}, which this build has no TLS profile for; keeping the current one",
             latest.chrome_version
@@ -403,11 +352,10 @@ fn installation_id() -> String {
     }
     let now_ms = SystemTime::now()
         .duration_since(std_time::UNIX_EPOCH)
-        .map_or(DISCORD_EPOCH_MS, |d| d.as_millis() as u64);
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(DISCORD_EPOCH_MS);
     let snowflake = ((now_ms.saturating_sub(DISCORD_EPOCH_MS)) << 22) | 4096;
-    let mut token_bytes = uuid::Uuid::new_v4()
-        .into_bytes()
-        .to_vec();
+    let mut token_bytes = uuid::Uuid::new_v4().into_bytes().to_vec();
     token_bytes.extend(uuid::Uuid::new_v4().into_bytes());
     let id = format!(
         "{snowflake}.{}",
@@ -421,13 +369,10 @@ fn installation_id() -> String {
 pub fn system_locale() -> String {
     static LOCALE: OnceLock<String> = OnceLock::new();
     LOCALE
-        .get_or_init(|| {
-            sys_locale::get_locale().unwrap_or_else(|| "en-US".to_string())
-        })
+        .get_or_init(|| sys_locale::get_locale().unwrap_or_else(|| "en-US".to_string()))
         .clone()
 }
 
-#[must_use]
 pub fn user_agent() -> String {
     format!(
         "Mozilla/5.0 ({}) AppleWebKit/537.36 (KHTML, like Gecko) discord/{} Chrome/{} Electron/{} Safari/537.36",
@@ -439,12 +384,9 @@ pub fn user_agent() -> String {
 }
 
 pub(crate) fn sec_ch_ua() -> String {
-    const CHARS: [&str; 11] =
-        [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
+    const CHARS: [&str; 11] = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
     const VERSIONS: [&str; 3] = ["8", "99", "24"];
-    let major = identity()
-        .and_then(|i| i.chrome_major())
-        .unwrap_or(0) as usize;
+    let major = identity().and_then(|i| i.chrome_major()).unwrap_or(0) as usize;
     let grease = format!(
         "\"Not{}A{}Brand\";v=\"{}\"",
         CHARS[major % 11],
@@ -496,10 +438,11 @@ impl SuperProperties {
                 .unwrap_or_else(|| "en-US".to_string())
                 .into(),
         );
-        if Platform::current().has_native_build_number()
-            && let Some(native) = native_build_number() {
+        if Platform::current().has_native_build_number() {
+            if let Some(native) = native_build_number() {
                 map.insert("native_build_number".into(), native.into());
             }
+        }
 
         for key in ["os_arch", "app_arch"] {
             if map.contains_key(key) {
@@ -509,7 +452,6 @@ impl SuperProperties {
         Self(map)
     }
 
-    #[must_use]
     pub fn mobile_like() -> Self {
         let mut map = Self::desktop_like().0;
         for key in [
@@ -535,7 +477,6 @@ impl SuperProperties {
         Self(map)
     }
 
-    #[must_use]
     pub fn system_locale(&self) -> &str {
         self.0
             .get("system_locale")
@@ -543,10 +484,9 @@ impl SuperProperties {
             .unwrap_or("en-US")
     }
 
-    #[must_use]
     pub fn to_header_value(&self) -> String {
-        let json = serde_json::to_vec(&self.with_live_state())
-            .expect("SuperProperties always serializes");
+        let json =
+            serde_json::to_vec(&self.with_live_state()).expect("SuperProperties always serializes");
         general_purpose::STANDARD.encode(json)
     }
 
@@ -567,19 +507,13 @@ impl SuperProperties {
                 .unwrap_or_else(|| {
                     let mut extra = Map::new();
                     extra.insert("is_fast_connect".into(), false.into());
-                    extra.insert(
-                        "gateway_connect_reasons".into(),
-                        "AppSkeleton".into(),
-                    );
+                    extra.insert("gateway_connect_reasons".into(), "AppSkeleton".into());
                     extra
                 }),
         )
     }
 
-    fn with_gateway_extras(
-        &self,
-        extra: Map,
-    ) -> Value {
+    fn with_gateway_extras(&self, extra: Map) -> Value {
         let mut map = self.with_live_state();
         map.extend(extra);
         map.insert("installation_id".into(), installation_id().into());
@@ -643,16 +577,15 @@ fn fallback_desktop_properties() -> Map {
     );
     put("client_event_source", Value::Null);
     put("launch_signature", signature.clone().into());
-    put("client_heartbeat_session_id", qos::session_id().into());
+    put(
+        "client_heartbeat_session_id",
+        qos::session_id().into(),
+    );
     put("client_app_state", "focused".into());
     map
 }
 
-#[must_use]
-pub fn api_headers(
-    origin: &str,
-    super_properties: &SuperProperties,
-) -> HeaderMap {
+pub fn api_headers(origin: &str, super_properties: &SuperProperties) -> HeaderMap {
     let mut headers = HeaderMap::new();
     let mut put = |name: &'static str, value: &str| {
         if let Ok(value) = HeaderValue::from_str(value) {
@@ -697,10 +630,7 @@ mod tests {
     #[test]
     fn linux_presents_as_windows_and_the_others_as_themselves() {
         assert_eq!(Platform::presented_for(Platform::Linux), Platform::Windows);
-        assert_eq!(
-            Platform::presented_for(Platform::Windows),
-            Platform::Windows
-        );
+        assert_eq!(Platform::presented_for(Platform::Windows), Platform::Windows);
         assert_eq!(Platform::presented_for(Platform::MacOs), Platform::MacOs);
         let windows = Platform::Windows;
         assert_eq!(windows.user_agent_os(), "Windows NT 10.0; Win64; x64");
@@ -721,10 +651,7 @@ mod tests {
         );
         println!("{identity:?}");
         assert!(
-            identity
-                .chrome_major()
-                .and_then(profile_for)
-                .is_some(),
+            identity.chrome_major().and_then(profile_for).is_some(),
             "Chromium {} has no TLS profile",
             identity.chrome_version
         );
@@ -745,16 +672,8 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        let sent_keys: Vec<&String> = sent
-            .as_object()
-            .unwrap()
-            .keys()
-            .collect();
-        let cordapi_keys: Vec<&String> = body["properties"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .collect();
+        let sent_keys: Vec<&String> = sent.as_object().unwrap().keys().collect();
+        let cordapi_keys: Vec<&String> = body["properties"].as_object().unwrap().keys().collect();
         assert_eq!(
             sent_keys, cordapi_keys,
             "same keys, same order, including keys we don't know about"
@@ -782,10 +701,7 @@ mod tests {
             .unwrap();
             let gateway = xsp.with_gateway_extras(Map::new());
             assert_eq!(json["client_app_state"], gateway["client_app_state"]);
-            json["client_app_state"]
-                .as_str()
-                .unwrap()
-                .to_string()
+            json["client_app_state"].as_str().unwrap().to_string()
         };
         set_app_focused(false);
         assert_eq!(state(&xsp), "unfocused");
@@ -822,8 +738,7 @@ mod tests {
 
     #[test]
     fn desktop_properties_have_the_real_shape() {
-        let json =
-            serde_json::to_value(SuperProperties::desktop_like()).unwrap();
+        let json = serde_json::to_value(SuperProperties::desktop_like()).unwrap();
         assert_eq!(json["browser_version"], electron_version());
         assert_eq!(json["browser_user_agent"], user_agent());
         assert_eq!(json["has_client_mods"], false);
@@ -834,13 +749,9 @@ mod tests {
             electron_version()
         )));
 
-        let signature = uuid::Uuid::parse_str(
-            json["launch_signature"]
-                .as_str()
-                .unwrap(),
-        )
-        .unwrap()
-        .as_u128();
+        let signature = uuid::Uuid::parse_str(json["launch_signature"].as_str().unwrap())
+            .unwrap()
+            .as_u128();
         assert_eq!(signature & 0b00000000100000000001000000010000000010000001000000001000000000000010000010000001000000000100000000000001000000000000100000000000, 0);
 
         assert_eq!(

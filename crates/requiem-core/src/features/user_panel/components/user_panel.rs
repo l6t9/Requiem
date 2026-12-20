@@ -1,72 +1,48 @@
-use std::{
-    cell::Cell,
-    rc::Rc,
-    sync::OnceLock,
-    time::Instant,
-};
+use crate::ui::audio_menu::Kind;
+use crate::ui::author_style;
+use crate::models::id::marker;
+use crate::models;
+use crate::ui::account_popout;
+use crate::ui::audio_menu;
+use crate::ui::classes::user_panel;
+use crate::ui::context_menu;
+use crate::ui::context_menus;
+use crate::ui::custom_status;
+use crate::ui::profile_popout;
+use crate::ui::profile_popout::ProfileSurface;
+use crate::ui::voice_panel;
+use crate::ui;
+use requiem_ui::components::ButtonVariant;
+use requiem_ui::components::TextVariant;
+use requiem_ui::components::line_clamp_class;
+use requiem_ui::signal;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::OnceLock;
+use std::time::Instant;
 
-use requiem_ui::{
-    components::{
-        AvatarStatusSize,
-        ButtonProps,
-        ButtonVariant,
-        TextProps,
-        TextVariant,
-        TooltipProps,
-        avatar_with_status,
-        div,
-        line_clamp_class,
-    },
-    icons::CHEVRON_LARGE_DOWN,
-    node::Node,
-    signal,
-    signal::Signal,
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        WidgetId,
-        WidgetTree,
-        anim::ToggleState,
-        primitives::{
-            AnimatedIconWidget,
-            ChevronWidget,
-            HoverRollWidget,
-            TextWidget,
-        },
-    },
+use requiem_ui::components::{
+    AvatarStatusSize, ButtonProps, TooltipProps, avatar_with_status, div,
 };
-use skia_safe::{
-    Canvas,
-    font_style::Weight,
+use requiem_ui::node::Node;
+use requiem_ui::signal::Signal;
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::widget::anim::ToggleState;
+use requiem_ui::widget::primitives::{
+    AnimatedIconWidget, ChevronWidget, HoverRollWidget, TextWidget,
 };
+use requiem_ui::widget::{AbsoluteRect, Widget, WidgetId, WidgetTree};
+use skia_safe::Canvas;
+use skia_safe::font_style::Weight;
 
-use crate::{
-    config::BackendConfig,
-    images::ImageCache,
-    lottie::{
-        asset_json,
-        fix_mask_gaps,
-        recolor_fills_and_strokes,
-    },
-    models,
-    models::id::marker,
-    state::AppState,
-    ui,
-    ui::{
-        Fonts,
-        TEXT_SECONDARY,
-        TEXT_STRONG,
-        account_popout,
-        audio_menu,
-        audio_menu::Kind,
-        classes::user_panel,
-        context_menu,
-        context_menus,
-        custom_status,
-        voice_panel,
-    },
-};
+use crate::config::BackendConfig;
+use crate::images::ImageCache;
+use crate::lottie::{asset_json, fix_mask_gaps, recolor_fills_and_strokes};
+use crate::query::QueryClient;
+use crate::rest::HttpClient;
+use crate::state::AppState;
+use crate::ui::{Fonts, TEXT_DEFAULT, TEXT_SECONDARY, TEXT_STRONG};
+use requiem_ui::icons::CHEVRON_LARGE_DOWN;
 
 const MIC_LOTTIE: &str = "lottie/mic";
 
@@ -85,8 +61,7 @@ const MIC_HOVER_UNMUTED_END: f64 = 220.0;
 const MIC_HOVER_MUTED_START: f64 = 240.0;
 const MIC_HOVER_MUTED_END: f64 = 280.0;
 
-const MIC_MUTED_RED: skia_safe::Color =
-    skia_safe::Color::from_argb(255, 0xDA, 0x3E, 0x44);
+const MIC_MUTED_RED: skia_safe::Color = skia_safe::Color::from_argb(255, 0xda, 0x3e, 0x44);
 
 #[derive(Clone, Copy)]
 enum IconColorState {
@@ -103,14 +78,10 @@ fn sanitized_mic_json(state: IconColorState) -> &'static str {
     static RED: OnceLock<String> = OnceLock::new();
 
     fn base_pipeline() -> String {
-        fix_mask_gaps(asset_json(MIC_LOTTIE))
-            .expect("Discord's mic animation should be valid JSON")
+        fix_mask_gaps(asset_json(MIC_LOTTIE)).expect("Discord's mic animation should be valid JSON")
     }
 
-    fn recolored(
-        cache: &'static OnceLock<String>,
-        color: skia_safe::Color,
-    ) -> &'static str {
+    fn recolored(cache: &'static OnceLock<String>, color: skia_safe::Color) -> &'static str {
         cache.get_or_init(|| {
             let json = base_pipeline();
             let (r, g, b) = (
@@ -118,13 +89,12 @@ fn sanitized_mic_json(state: IconColorState) -> &'static str {
                 f64::from(color.g()) / 255.0,
                 f64::from(color.b()) / 255.0,
             );
-            recolor_fills_and_strokes(&json, r, g, b)
-                .expect("still valid JSON after recoloring")
+            recolor_fills_and_strokes(&json, r, g, b).expect("still valid JSON after recoloring")
         })
     }
 
     match state {
-        IconColorState::Resting => recolored(&GRAY, TEXT_SECONDARY),
+        IconColorState::Resting => recolored(&GRAY, TEXT_DEFAULT),
         IconColorState::Hovered => recolored(&WHITE, TEXT_STRONG),
         IconColorState::Danger => recolored(&RED, MIC_MUTED_RED),
     }
@@ -181,22 +151,12 @@ impl MicIconWidget {
 }
 
 impl Widget for MicIconWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
-        let elapsed_secs = self
-            .mute_toggle
-            .changed_at
-            .elapsed()
-            .as_secs_f64();
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
+        let elapsed_secs = self.mute_toggle.changed_at.elapsed().as_secs_f64();
         let transition_span = MIC_TRANSITION_FRAMES / MIC_FPS;
 
         if style.is_hovered && self.hover_started_at.get().is_none() {
-            self.hover_started_at
-                .set(Some(Instant::now()));
+            self.hover_started_at.set(Some(Instant::now()));
         } else if !style.is_hovered {
             self.hover_started_at.set(None);
         }
@@ -207,7 +167,7 @@ impl Widget for MicIconWidget {
             } else {
                 MIC_UNMUTE_START
             };
-            let frame = elapsed_secs.mul_add(MIC_FPS, start_frame);
+            let frame = start_frame + elapsed_secs * MIC_FPS;
             (frame, frame, false)
         } else if let Some(hover_started_at) = self.hover_started_at.get() {
             let (hover_start, hover_end) = if self.mute_toggle.on {
@@ -217,7 +177,7 @@ impl Widget for MicIconWidget {
             };
             let hover_span = (hover_end - hover_start) / MIC_FPS;
             let hover_elapsed = hover_started_at.elapsed().as_secs_f64();
-            let frame = f64::mul_add(hover_elapsed.min(hover_span), MIC_FPS, hover_start);
+            let frame = hover_start + hover_elapsed.min(hover_span) * MIC_FPS;
             (frame, frame, false)
         } else {
             let resting = if self.mute_toggle.on {
@@ -267,10 +227,7 @@ fn sanitized_deafen_json(state: IconColorState) -> &'static str {
             .expect("Discord's deafen animation should be valid JSON")
     }
 
-    fn recolored(
-        cache: &'static OnceLock<String>,
-        color: skia_safe::Color,
-    ) -> &'static str {
+    fn recolored(cache: &'static OnceLock<String>, color: skia_safe::Color) -> &'static str {
         cache.get_or_init(|| {
             let json = base_pipeline();
             let (r, g, b) = (
@@ -278,13 +235,12 @@ fn sanitized_deafen_json(state: IconColorState) -> &'static str {
                 f64::from(color.g()) / 255.0,
                 f64::from(color.b()) / 255.0,
             );
-            recolor_fills_and_strokes(&json, r, g, b)
-                .expect("still valid JSON after recoloring")
+            recolor_fills_and_strokes(&json, r, g, b).expect("still valid JSON after recoloring")
         })
     }
 
     match state {
-        IconColorState::Resting => recolored(&GRAY, TEXT_SECONDARY),
+        IconColorState::Resting => recolored(&GRAY, TEXT_DEFAULT),
         IconColorState::Hovered => recolored(&WHITE, TEXT_STRONG),
         IconColorState::Danger => recolored(&RED, MIC_MUTED_RED),
     }
@@ -331,22 +287,12 @@ impl DeafenIconWidget {
 }
 
 impl Widget for DeafenIconWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
-        let elapsed_secs = self
-            .deafen_toggle
-            .changed_at
-            .elapsed()
-            .as_secs_f64();
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
+        let elapsed_secs = self.deafen_toggle.changed_at.elapsed().as_secs_f64();
         let transition_span = DEAFEN_TRANSITION_FRAMES / DEAFEN_FPS;
 
         if style.is_hovered && self.hover_started_at.get().is_none() {
-            self.hover_started_at
-                .set(Some(Instant::now()));
+            self.hover_started_at.set(Some(Instant::now()));
         } else if !style.is_hovered {
             self.hover_started_at.set(None);
         }
@@ -357,7 +303,7 @@ impl Widget for DeafenIconWidget {
             } else {
                 DEAFEN_UNDEAFEN_START
             };
-            let frame = elapsed_secs.mul_add(DEAFEN_FPS, start_frame);
+            let frame = start_frame + elapsed_secs * DEAFEN_FPS;
             (frame, frame, false)
         } else if let Some(hover_started_at) = self.hover_started_at.get() {
             let (hover_start, hover_end) = if self.deafen_toggle.on {
@@ -367,8 +313,7 @@ impl Widget for DeafenIconWidget {
             };
             let hover_span = (hover_end - hover_start) / DEAFEN_FPS;
             let hover_elapsed = hover_started_at.elapsed().as_secs_f64();
-            let frame =
-                f64::mul_add(hover_elapsed.min(hover_span), DEAFEN_FPS, hover_start);
+            let frame = hover_start + hover_elapsed.min(hover_span) * DEAFEN_FPS;
             (frame, frame, false)
         } else {
             let resting = if self.deafen_toggle.on {
@@ -403,12 +348,11 @@ fn sanitized_settings_json() -> &'static str {
         let json = fix_mask_gaps(asset_json(SETTINGS_LOTTIE))
             .expect("Discord's settings animation should be valid JSON");
         let (r, g, b) = (
-            f64::from(TEXT_SECONDARY.r()) / 255.0,
-            f64::from(TEXT_SECONDARY.g()) / 255.0,
-            f64::from(TEXT_SECONDARY.b()) / 255.0,
+            f64::from(TEXT_DEFAULT.r()) / 255.0,
+            f64::from(TEXT_DEFAULT.g()) / 255.0,
+            f64::from(TEXT_DEFAULT.b()) / 255.0,
         );
-        recolor_fills_and_strokes(&json, r, g, b)
-            .expect("still valid JSON after recoloring")
+        recolor_fills_and_strokes(&json, r, g, b).expect("still valid JSON after recoloring")
     })
 }
 
@@ -432,32 +376,24 @@ impl SettingsIconWidget {
 }
 
 impl Widget for SettingsIconWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         if style.is_hovered && self.hover_started_at.get().is_none() {
-            self.hover_started_at
-                .set(Some(Instant::now()));
+            self.hover_started_at.set(Some(Instant::now()));
         } else if !style.is_hovered {
             self.hover_started_at.set(None);
         }
 
         let frame = match self.hover_started_at.get() {
             Some(hover_started_at) => {
-                let hover_span =
-                    (SETTINGS_HOVER_END - SETTINGS_HOVER_START) / SETTINGS_FPS;
+                let hover_span = (SETTINGS_HOVER_END - SETTINGS_HOVER_START) / SETTINGS_FPS;
                 let hover_elapsed = hover_started_at.elapsed().as_secs_f64();
-                f64::mul_add(hover_elapsed.min(hover_span), SETTINGS_FPS, SETTINGS_HOVER_START)
+                SETTINGS_HOVER_START + hover_elapsed.min(hover_span) * SETTINGS_FPS
             }
             None => SETTINGS_HOVER_START,
         };
 
         self.icon.set_scene(frame, frame, false);
-        self.icon
-            .paint(canvas, inset_icon_rect(rect), style);
+        self.icon.paint(canvas, inset_icon_rect(rect), style);
     }
 }
 
@@ -475,8 +411,7 @@ fn split_button(
 ) -> Node {
     let slot = if kind == Kind::Input { 0 } else { 1 };
 
-    let group_rect: Signal<AbsoluteRect> =
-        signal::signal(AbsoluteRect::default());
+    let group_rect: Signal<AbsoluteRect> = signal::signal(AbsoluteRect::default());
     let open_menu = {
         let group_rect = group_rect.clone();
         Rc::new(move || {
@@ -502,14 +437,12 @@ fn split_button(
             .child(icon_glyph)
             .on_context_menu(move |_, _| open_menu())
     };
-    let main = TooltipProps::default()
-        .text(tooltip)
-        .build(main);
+    let main = TooltipProps::default().text(tooltip).build(main);
 
     let chevron_color = if danger {
         MIC_MUTED_RED
     } else {
-        TEXT_SECONDARY
+        TEXT_DEFAULT
     };
     let chevron_glyph = Node::reactive(move || {
         let open = MENU_AT
@@ -517,7 +450,7 @@ fn split_button(
             .is_some_and(|at| context_menu::origin_tracked() == Some(at));
         Node::new(
             "span",
-            ChevronWidget::new(CHEVRON_LARGE_DOWN, chevron_color, open),
+            ChevronWidget::new(CHEVRON_LARGE_DOWN, chevron_color, open).with_down_to_up(),
         )
         .class(user_panel::USER_PANEL_CHEVRON_ICON)
     });
@@ -538,7 +471,7 @@ fn split_button(
         requiem_i18n::t!("voice-output-options")
     };
     let chevron = TooltipProps::default()
-        .text(label)
+        .text(label.to_string())
         .build(chevron);
 
     div()
@@ -555,6 +488,8 @@ pub fn build(
     fonts: &Fonts,
     images: &ImageCache,
     backend: &BackendConfig,
+    queries: &QueryClient,
+    http: Option<&HttpClient>,
     mute_toggle: ToggleState,
     on_toggle_mute: &Rc<dyn Fn()>,
     deafen_toggle: ToggleState,
@@ -567,18 +502,43 @@ pub fn build(
         return;
     };
     let user = &user;
+    // READY/USER_UPDATE do not always carry collectibles or a display-name
+    // style. The cached profile request fills the authoritative user copy.
+    profile_popout::load_profile(
+        queries,
+        http,
+        &state.users,
+        user.id,
+        None,
+        ProfileSurface::Plain,
+    );
+    let authoritative = state.users.get_watched(user.id);
+    let cosmetics = authoritative.as_ref().unwrap_or(user);
 
-    let image = user.avatar.as_deref().and_then(|hash| {
+    let image = cosmetics.avatar.as_deref().and_then(|hash| {
         let url = backend.avatar_url(user.id, hash);
         images.get_or_decode_image(&url)
     });
 
     let avatar_image = image.clone();
-    let mut avatar_props =
-        ui::user_avatar_props(user.id, &user.discriminator, fonts);
+    let mut avatar_props = ui::user_avatar_props(user.id, &user.discriminator, fonts);
     if let Some(image) = image {
         avatar_props = avatar_props.image(image);
     }
+    let avatar_decoration = cosmetics
+        .avatar_decoration_asset()
+        .or_else(|| user.avatar_decoration_asset());
+    let avatar_decoration_sku = cosmetics
+        .avatar_decoration_sku()
+        .or_else(|| user.avatar_decoration_sku());
+    avatar_props = ui::with_avatar_decoration(
+        avatar_props,
+        avatar_decoration,
+        avatar_decoration_sku,
+        images,
+        backend,
+        32,
+    );
     let own_status = state.presence.status.get();
     let popout_open = account.open.get();
     let avatar = avatar_with_status(
@@ -604,21 +564,17 @@ pub fn build(
         .with_line_height(13.0)
     };
 
-    let custom = state
-        .presence
-        .custom_status
-        .get()
-        .and_then(|c| {
-            custom_status::inline_status_widget(
-                &c,
-                12.0,
-                13.0,
-                14.0,
-                Weight::MEDIUM,
-                TEXT_SECONDARY,
-                fonts,
-            )
-        });
+    let custom = state.presence.custom_status.get().and_then(|c| {
+        custom_status::inline_status_widget(
+            &c,
+            12.0,
+            13.0,
+            14.0,
+            Weight::MEDIUM,
+            TEXT_SECONDARY,
+            fonts,
+        )
+    });
     let roll = match custom {
         Some(line) => HoverRollWidget::new(
             line,
@@ -644,15 +600,25 @@ pub fn build(
     } else {
         roll
     };
+    let name_fill = author_style::display_name_fill(
+        cosmetics
+            .display_name_styles
+            .as_ref()
+            .or(user.display_name_styles.as_ref()),
+    );
+    let title = author_style::name_node(
+        display_name,
+        TextVariant::TEXT_MD_MEDIUM,
+        18.0_f32,
+        name_fill.as_ref(),
+        TEXT_STRONG,
+    )
+    .class(user_panel::USER_PANEL_TITLE)
+    .class(line_clamp_class(1));
     let name_col = div()
         .class(user_panel::USER_PANEL_NAME_COL)
         .children([
-            TextProps::styled(display_name, TextVariant::TEXT_MD_MEDIUM)
-                .line_height(18.0_f32)
-                .color(TEXT_STRONG)
-                .line_clamp(1_u32)
-                .build()
-                .class(user_panel::USER_PANEL_TITLE),
+            title,
             Node::new("div", roll)
                 .class(user_panel::USER_PANEL_SUBTEXT)
                 .class(line_clamp_class(1)),
@@ -675,11 +641,7 @@ pub fn build(
 
     let mine = state.voice.mine();
     let deafened = deafen_toggle.on || mine.as_ref().is_some_and(|s| s.deaf);
-    let muted = mute_toggle.on
-        || deafened
-        || mine
-            .as_ref()
-            .is_some_and(|s| s.mute || s.suppress);
+    let muted = mute_toggle.on || deafened || mine.as_ref().is_some_and(|s| s.mute || s.suppress);
     let deafen_toggle = if deafened && !deafen_toggle.on {
         ToggleState::new(true)
     } else {
@@ -693,10 +655,7 @@ pub fn build(
     let mic_icon = MicIconWidget::new(mute_toggle);
     let on_toggle_mute = on_toggle_mute.clone();
 
-    let mute_tip = if mine
-        .as_ref()
-        .is_some_and(|s| s.suppress)
-    {
+    let mute_tip = if mine.as_ref().is_some_and(|s| s.suppress) {
         requiem_i18n::t!("voice-suppressed")
     } else if mine.as_ref().is_some_and(|s| s.mute) {
         requiem_i18n::t!("voice-server-muted")
@@ -710,7 +669,7 @@ pub fn build(
         Some(on_toggle_mute),
         mute_toggle.on,
         Kind::Input,
-        mute_tip,
+        mute_tip.to_string(),
     );
 
     let deafen_icon = DeafenIconWidget::new(deafen_toggle);
@@ -727,7 +686,7 @@ pub fn build(
         Some(on_toggle_deafen),
         deafen_toggle.on,
         Kind::Output,
-        deafen_tip,
+        deafen_tip.to_string(),
     );
 
     let settings_glyph = Node::new("span", SettingsIconWidget::new())
@@ -735,40 +694,53 @@ pub fn build(
     let on_open_settings = on_open_settings.clone();
     let settings_btn = ButtonProps::default()
         .variant(ButtonVariant::Bare)
-        .extra_classes(vec![user_panel::USER_PANEL_ICON_BTN.to_string()])
+        .extra_classes(vec![
+            user_panel::USER_PANEL_ICON_BTN.to_string(),
+        ])
         .on_click(move || on_open_settings())
         .build()
         .on_context_menu({
-            let (user, avatar, fonts) =
-                (user.clone(), avatar_image, fonts.clone());
+            let (user, avatar, fonts) = (user.clone(), avatar_image.clone(), fonts.clone());
             move |x: f32, y: f32| {
-                let (user, avatar, fonts) =
-                    (user.clone(), avatar.clone(), fonts.clone());
+                let (user, avatar, fonts) = (user.clone(), avatar.clone(), fonts.clone());
                 context_menu::open(x, y, move || {
-                    let mut props = ui::user_avatar_props(
-                        user.id,
-                        &user.discriminator,
-                        &fonts,
-                    );
+                    let mut props =
+                        ui::user_avatar_props(user.id, &user.discriminator, &fonts);
                     if let Some(image) = &avatar {
                         props = props.image(image.clone());
                     }
                     context_menus::settings_items(props.build())
-                });
+                })
             }
         })
         .child(settings_glyph);
     let settings_btn = TooltipProps::default()
-        .text(requiem_i18n::t!("voice-user-settings"))
+        .text(requiem_i18n::t!("voice-user-settings").to_string())
         .build(settings_btn);
 
     let panel = div()
+        .class(user_panel::USER_PANEL_CONTENT)
         .class(user_panel::USER_PANEL)
         .children([account_btn, mute_btn, deafen_btn, settings_btn]);
 
-    let wrap = div()
-        .class(user_panel::USER_PANEL_WRAP)
-        .child(voice_panel::build(state, on_select_channel))
-        .child(panel);
-    tree.mount(parent, wrap);
+    let voice = voice_panel::build(state, on_select_channel)
+        .class(user_panel::USER_PANEL_CONTENT);
+
+    let nameplate = ui::profile_decorations::nameplate_node(
+        cosmetics
+            .nameplate_asset()
+            .or_else(|| user.nameplate_asset()),
+        cosmetics
+            .nameplate_sku()
+            .or_else(|| user.nameplate_sku()),
+        images,
+        backend,
+        user_panel::USER_PANEL_NAMEPLATE,
+    );
+
+    let mut wrap = div().class(user_panel::USER_PANEL_WRAP);
+    if let Some(nameplate) = nameplate {
+        wrap = wrap.child(nameplate);
+    }
+    tree.mount(parent, wrap.child(voice).child(panel));
 }

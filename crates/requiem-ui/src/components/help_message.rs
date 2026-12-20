@@ -1,21 +1,14 @@
+use crate::classes::help_message as cls;
+use crate::colors::WARNING;
+use crate::font_system;
+use crate::icons;
 use skia_safe::font_style::Weight;
 
-use super::{
-    container::div,
-    icon::icon,
-    text::{
-        TextProps,
-        text,
-    },
-};
-use crate::{
-    classes::help_message as cls,
-    colors::WARNING,
-    font_system,
-    font_system::TextFonts,
-    icons,
-    node::Node,
-};
+use super::container::div;
+use super::icon::icon;
+use super::text::{TextProps, text};
+use crate::font_system::TextFonts;
+use crate::node::Node;
 
 #[derive(Default)]
 pub struct HelpMessageProps {
@@ -27,6 +20,7 @@ pub struct HelpMessageProps {
     pub fonts: Option<TextFonts>,
 }
 
+
 crate::builder_fields!(HelpMessageProps {
     text: String,
     opt content: Node,
@@ -34,13 +28,11 @@ crate::builder_fields!(HelpMessageProps {
 });
 
 impl HelpMessageProps {
-    #[must_use]
     pub fn build(self) -> Node {
         help_message_warning(self)
     }
 }
 
-#[must_use]
 pub fn help_message_warning(props: HelpMessageProps) -> Node {
     let fonts = font_system::resolve(props.fonts);
     let label = match props.content {

@@ -1,24 +1,8 @@
-use std::{
-    fs::{
-        self,
-        File,
-    },
-    io::{
-        self,
-        Read,
-        Write,
-    },
-    path::{
-        Component,
-        Path,
-        PathBuf,
-    },
-};
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Component, Path, PathBuf};
 
-use crate::{
-    Error,
-    Result,
-};
+use crate::{Error, Result};
 
 #[derive(Debug, Clone)]
 pub struct ExtractRules {
@@ -39,11 +23,7 @@ fn bad(msg: impl Into<String>) -> Error {
 }
 
 fn is_reserved(name: &str) -> bool {
-    let stem = name
-        .split('.')
-        .next()
-        .unwrap_or("")
-        .to_ascii_uppercase();
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || ((stem.starts_with("COM") || stem.starts_with("LPT"))
             && stem.len() == 4
@@ -75,16 +55,12 @@ struct Entry {
     is_dir: bool,
 }
 
-pub fn extract_zip(
-    zip_path: &Path,
-    dest: &Path,
-    rules: &ExtractRules,
-) -> Result<Vec<PathBuf>> {
+pub fn extract_zip(zip_path: &Path, dest: &Path, rules: &ExtractRules) -> Result<Vec<PathBuf>> {
     if dest.exists() {
         return Err(bad(format!("{} exists already", dest.display())));
     }
-    let mut archive = zip::ZipArchive::new(File::open(zip_path).map_err(io)?)
-        .map_err(|e| bad(e.to_string()))?;
+    let mut archive =
+        zip::ZipArchive::new(File::open(zip_path).map_err(io)?).map_err(|e| bad(e.to_string()))?;
     if archive.len() > rules.max_files {
         return Err(bad(format!(
             "{} entries (limit {})",
@@ -96,20 +72,15 @@ pub fn extract_zip(
     let mut entries = Vec::new();
     let mut total = 0u64;
     for index in 0..archive.len() {
-        let entry = archive
-            .by_index(index)
-            .map_err(|e| bad(e.to_string()))?;
+        let entry = archive.by_index(index).map_err(|e| bad(e.to_string()))?;
         if entry.is_symlink() {
             return Err(bad(format!("`{}` is a symlink", entry.name())));
         }
-        let name = entry.enclosed_name().ok_or_else(|| {
-            bad(format!("`{}` escapes the archive", entry.name()))
-        })?;
+        let name = entry
+            .enclosed_name()
+            .ok_or_else(|| bad(format!("`{}` escapes the archive", entry.name())))?;
         let Some(parts) = safe_components(&name) else {
-            return Err(bad(format!(
-                "`{}` is not a safe file name",
-                entry.name()
-            )));
+            return Err(bad(format!("`{}` is not a safe file name", entry.name())));
         };
         total = total.saturating_add(entry.size());
         if total > rules.max_total {
@@ -125,15 +96,11 @@ pub fn extract_zip(
         });
     }
 
-    let strip = match entries
-        .first()
-        .and_then(|e| e.parts.first())
-    {
+    let strip = match entries.first().and_then(|e| e.parts.first()) {
         Some(first)
-            if entries.iter().all(|e| {
-                e.parts.first() == Some(first)
-                    && (e.parts.len() > 1 || e.is_dir)
-            }) =>
+            if entries
+                .iter()
+                .all(|e| e.parts.first() == Some(first) && (e.parts.len() > 1 || e.is_dir)) =>
         {
             1
         }
@@ -155,15 +122,9 @@ pub fn extract_zip(
                 .iter()
                 .any(|f| f.eq_ignore_ascii_case(&rel[0]))
             {
-                return Err(bad(format!(
-                    "`{}` writes into `{}`",
-                    rel.join("/"),
-                    rel[0]
-                )));
+                return Err(bad(format!("`{}` writes into `{}`", rel.join("/"), rel[0])));
             }
-            let target = rel
-                .iter()
-                .fold(partial.clone(), |p, part| p.join(part));
+            let target = rel.iter().fold(partial.clone(), |p, part| p.join(part));
             if entry.is_dir {
                 fs::create_dir_all(&target).map_err(io)?;
                 continue;
@@ -177,9 +138,7 @@ pub fn extract_zip(
             let mut out = File::create(&target).map_err(io)?;
 
             let declared = file.size();
-            let copied =
-                io::copy(&mut (&mut file).take(declared + 1), &mut out)
-                    .map_err(io)?;
+            let copied = io::copy(&mut (&mut file).take(declared + 1), &mut out).map_err(io)?;
             if copied != declared {
                 return Err(bad(format!(
                     "`{}` is larger than it declares",

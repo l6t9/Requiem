@@ -12,11 +12,7 @@ pub struct PermissionSection {
     pub rows: &'static [PermissionRow],
 }
 
-const fn row(
-    title: &'static str,
-    description: &'static str,
-    flag: Permissions,
-) -> PermissionRow {
+const fn row(title: &'static str, description: &'static str, flag: Permissions) -> PermissionRow {
     PermissionRow {
         title,
         description,
@@ -26,9 +22,7 @@ const fn row(
 
 pub const SECTIONS: &[PermissionSection] = &[
     PermissionSection {
-        title: requiem_i18n::key!(
-            "permission-section-general-server-permissions"
-        ),
+        title: requiem_i18n::key!("permission-section-general-server-permissions"),
         rows: &[
             row(
                 requiem_i18n::key!("permission-view-channels"),
@@ -91,12 +85,8 @@ pub const SECTIONS: &[PermissionSection] = &[
                 Permissions::MANAGE_NICKNAMES,
             ),
             row(
-                requiem_i18n::key!(
-                    "permission-kick-approve-and-reject-members"
-                ),
-                requiem_i18n::key!(
-                    "permission-kick-approve-and-reject-members-description"
-                ),
+                requiem_i18n::key!("permission-kick-approve-and-reject-members"),
+                requiem_i18n::key!("permission-kick-approve-and-reject-members-description"),
                 Permissions::KICK_MEMBERS,
             ),
             row(
@@ -112,38 +102,26 @@ pub const SECTIONS: &[PermissionSection] = &[
         ],
     },
     PermissionSection {
-        title: requiem_i18n::key!(
-            "permission-section-text-channel-permissions"
-        ),
+        title: requiem_i18n::key!("permission-section-text-channel-permissions"),
         rows: &[
             row(
                 requiem_i18n::key!("permission-send-messages-and-create-posts"),
-                requiem_i18n::key!(
-                    "permission-send-messages-and-create-posts-description"
-                ),
+                requiem_i18n::key!("permission-send-messages-and-create-posts-description"),
                 Permissions::SEND_MESSAGES,
             ),
             row(
-                requiem_i18n::key!(
-                    "permission-send-messages-in-threads-and-posts"
-                ),
-                requiem_i18n::key!(
-                    "permission-send-messages-in-threads-and-posts-description"
-                ),
+                requiem_i18n::key!("permission-send-messages-in-threads-and-posts"),
+                requiem_i18n::key!("permission-send-messages-in-threads-and-posts-description"),
                 Permissions::SEND_MESSAGES_IN_THREADS,
             ),
             row(
                 requiem_i18n::key!("permission-create-public-threads"),
-                requiem_i18n::key!(
-                    "permission-create-public-threads-description"
-                ),
+                requiem_i18n::key!("permission-create-public-threads-description"),
                 Permissions::CREATE_PUBLIC_THREADS,
             ),
             row(
                 requiem_i18n::key!("permission-create-private-threads"),
-                requiem_i18n::key!(
-                    "permission-create-private-threads-description"
-                ),
+                requiem_i18n::key!("permission-create-private-threads-description"),
                 Permissions::CREATE_PRIVATE_THREADS,
             ),
             row(
@@ -168,18 +146,12 @@ pub const SECTIONS: &[PermissionSection] = &[
             ),
             row(
                 requiem_i18n::key!("permission-use-external-stickers"),
-                requiem_i18n::key!(
-                    "permission-use-external-stickers-description"
-                ),
+                requiem_i18n::key!("permission-use-external-stickers-description"),
                 Permissions::USE_EXTERNAL_STICKERS,
             ),
             row(
-                requiem_i18n::key!(
-                    "permission-mention-everyone-here-and-all-roles"
-                ),
-                requiem_i18n::key!(
-                    "permission-mention-everyone-here-and-all-roles-description"
-                ),
+                requiem_i18n::key!("permission-mention-everyone-here-and-all-roles"),
+                requiem_i18n::key!("permission-mention-everyone-here-and-all-roles-description"),
                 Permissions::MENTION_EVERYONE,
             ),
             row(
@@ -199,30 +171,22 @@ pub const SECTIONS: &[PermissionSection] = &[
             ),
             row(
                 requiem_i18n::key!("permission-manage-threads-and-posts"),
-                requiem_i18n::key!(
-                    "permission-manage-threads-and-posts-description"
-                ),
+                requiem_i18n::key!("permission-manage-threads-and-posts-description"),
                 Permissions::MANAGE_THREADS,
             ),
             row(
                 requiem_i18n::key!("permission-read-message-history"),
-                requiem_i18n::key!(
-                    "permission-read-message-history-description"
-                ),
+                requiem_i18n::key!("permission-read-message-history-description"),
                 Permissions::READ_MESSAGE_HISTORY,
             ),
             row(
                 requiem_i18n::key!("permission-send-text-to-speech-messages"),
-                requiem_i18n::key!(
-                    "permission-send-text-to-speech-messages-description"
-                ),
+                requiem_i18n::key!("permission-send-text-to-speech-messages-description"),
                 Permissions::SEND_TTS_MESSAGES,
             ),
             row(
                 requiem_i18n::key!("permission-send-voice-messages"),
-                requiem_i18n::key!(
-                    "permission-send-voice-messages-description"
-                ),
+                requiem_i18n::key!("permission-send-voice-messages-description"),
                 Permissions::SEND_VOICE_MESSAGES,
             ),
             row(
@@ -233,9 +197,7 @@ pub const SECTIONS: &[PermissionSection] = &[
         ],
     },
     PermissionSection {
-        title: requiem_i18n::key!(
-            "permission-section-voice-channel-permissions"
-        ),
+        title: requiem_i18n::key!("permission-section-voice-channel-permissions"),
         rows: &[
             row(
                 requiem_i18n::key!("permission-connect"),
@@ -259,9 +221,7 @@ pub const SECTIONS: &[PermissionSection] = &[
             ),
             row(
                 requiem_i18n::key!("permission-use-external-sounds"),
-                requiem_i18n::key!(
-                    "permission-use-external-sounds-description"
-                ),
+                requiem_i18n::key!("permission-use-external-sounds-description"),
                 Permissions::USE_EXTERNAL_SOUNDS,
             ),
             row(
@@ -291,9 +251,7 @@ pub const SECTIONS: &[PermissionSection] = &[
             ),
             row(
                 requiem_i18n::key!("permission-set-voice-channel-status"),
-                requiem_i18n::key!(
-                    "permission-set-voice-channel-status-description"
-                ),
+                requiem_i18n::key!("permission-set-voice-channel-status-description"),
                 Permissions::SET_VOICE_CHANNEL_STATUS,
             ),
         ],
@@ -303,9 +261,7 @@ pub const SECTIONS: &[PermissionSection] = &[
         rows: &[
             row(
                 requiem_i18n::key!("permission-use-application-commands"),
-                requiem_i18n::key!(
-                    "permission-use-application-commands-description"
-                ),
+                requiem_i18n::key!("permission-use-application-commands-description"),
                 Permissions::USE_APPLICATION_COMMANDS,
             ),
             row(
@@ -345,10 +301,7 @@ pub const SECTIONS: &[PermissionSection] = &[
     },
 ];
 
-#[must_use]
-pub fn filtered(
-    query: &str
-) -> Vec<(&'static str, Vec<&'static PermissionRow>)> {
+pub fn filtered(query: &str) -> Vec<(&'static str, Vec<&'static PermissionRow>)> {
     let query = query.trim_start().to_lowercase();
     SECTIONS
         .iter()
@@ -402,10 +355,7 @@ mod tests {
         let found = filtered("  MESSAGES");
         let titles: Vec<String> = found
             .iter()
-            .flat_map(|(_, rows)| {
-                rows.iter()
-                    .map(|r| requiem_i18n::text(r.title))
-            })
+            .flat_map(|(_, rows)| rows.iter().map(|r| requiem_i18n::text(r.title)))
             .collect();
         assert!(titles.contains(&"Manage Messages".to_string()));
         assert!(!titles.contains(&"Connect".to_string()));

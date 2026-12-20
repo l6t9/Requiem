@@ -1,13 +1,8 @@
-use std::{
-    collections::hash_map::DefaultHasher,
-    hash::{
-        Hash,
-        Hasher,
-    },
-};
-
 use moka::sync::Cache;
 use skia_safe::font_style::Weight;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TextCacheKey {
@@ -16,7 +11,6 @@ pub enum TextCacheKey {
 }
 
 impl TextCacheKey {
-    #[must_use]
     pub fn from_text(text: &str) -> Self {
         let mut hasher = DefaultHasher::new();
         text.hash(&mut hasher);
@@ -38,12 +32,9 @@ pub struct MeasureCache {
 }
 
 impl MeasureCache {
-    #[must_use]
     pub fn new(max_capacity: u64) -> Self {
         Self {
-            cache: Cache::builder()
-                .max_capacity(max_capacity)
-                .build(),
+            cache: Cache::builder().max_capacity(max_capacity).build(),
         }
     }
 
@@ -65,8 +56,7 @@ impl MeasureCache {
             return (f32::from_bits(w), f32::from_bits(h));
         }
         let (w, h) = compute();
-        self.cache
-            .insert(measure_key, (w.to_bits(), h.to_bits()));
+        self.cache.insert(measure_key, (w.to_bits(), h.to_bits()));
         (w, h)
     }
 }

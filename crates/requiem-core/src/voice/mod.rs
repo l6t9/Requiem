@@ -1,49 +1,22 @@
-use std::sync::{
-    Arc,
-    atomic,
-    atomic::Ordering,
-};
-
+use crate::gateway::events;
+use crate::models::Permissions;
+use crate::models;
+use crate::state;
 use parking_lot::Mutex;
-use serde_json::{
-    Value,
-    json,
-};
-use tokio::sync::mpsc::{
-    UnboundedSender,
-    unbounded_channel,
-};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::atomic;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-use self::{
-    manager::{
-        ConnectionConfig,
-        VoiceFlags,
-    },
-    status::RtcState,
-    stream::{
-        StreamCreate,
-        StreamServerUpdate,
-        StreamType,
-    },
-};
-use crate::{
-    gateway::{
-        events,
-        events::GatewayEvent,
-        opcodes as gw,
-    },
-    models,
-    models::{
-        Id,
-        Permissions,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-            UserMarker,
-        },
-    },
-    state,
-};
+use crate::gateway::events::GatewayEvent;
+use crate::gateway::opcodes as gw;
+use crate::models::Id;
+use crate::models::id::marker::{ChannelMarker, GuildMarker, UserMarker};
+
+use self::manager::{ConnectionConfig, VoiceFlags};
+use self::status::RtcState;
+use self::stream::{StreamCreate, StreamServerUpdate, StreamType};
 
 pub mod attenuation;
 pub mod audio;
@@ -146,10 +119,7 @@ impl Default for State {
     }
 }
 
-pub fn init(
-    outgoing: UnboundedSender<Value>,
-    client: wreq::Client,
-) {
+pub fn init(outgoing: UnboundedSender<Value>, client: wreq::Client) {
     with(|s| {
         s.outgoing = Some(outgoing);
         s.client = Some(client);
@@ -164,10 +134,7 @@ pub fn set_gateway_session(session_id: String) {
     with(|s| s.gateway_session = Some(session_id));
 }
 
-pub fn join(
-    guild_id: u64,
-    channel_id: u64,
-) {
+pub fn join(guild_id: u64, channel_id: u64) {
     join_call(Call {
         guild: Some(guild_id),
         channel: channel_id,
@@ -180,41 +147,26 @@ pub fn join_call(call: Call) {
 
         s.endpoint = None;
         s.token = None;
-        let payload = voice_state_update_payload(
-            call.guild,
-            Some(call.channel),
-            &s.flags,
-        );
+        let payload = voice_state_update_payload(call.guild, Some(call.channel), &s.flags);
         log::info!(
             "voice: join requested guild={:?} channel={} user={:?} session={} outgoing={}",
             call.guild,
             call.channel,
             s.user_id,
-            s.gateway_session
-                .as_deref()
-                .unwrap_or("<none>"),
+            s.gateway_session.as_deref().unwrap_or("<none>"),
             s.outgoing.is_some()
         );
         if s.outgoing.is_none() {
-            log::warn!(
-                "voice: join has no gateway sender; op 4 will not be sent"
-            );
+            log::warn!("voice: join has no gateway sender; op 4 will not be sent");
         }
         if s.user_id.is_none() {
-            log::warn!(
-                "voice: join before READY user id; voice server identify will wait"
-            );
+            log::warn!("voice: join before READY user id; voice server identify will wait");
         }
         send_op(s, 4, payload);
     });
-    status::rtc_state(
-        RtcState::AwaitingEndpoint,
-        call.guild,
-        Some(call.channel),
-    );
+    status::rtc_state(RtcState::AwaitingEndpoint, call.guild, Some(call.channel));
 }
 
-#[must_use]
 pub fn join_channel(
     state: &state::AppState,
     guild_id: u64,
@@ -228,11 +180,7 @@ pub fn join_channel(
     true
 }
 
-#[must_use]
-pub fn may_join(
-    state: &state::AppState,
-    channel: &models::Channel,
-) -> bool {
+pub fn may_join(state: &state::AppState, channel: &models::Channel) -> bool {
     state.can(channel, Permissions::CONNECT)
 }
 
@@ -261,10 +209,7 @@ pub fn set_camera(on: bool) {
     set_flag(|f| &f.camera, on);
 }
 
-fn set_flag(
-    flag: impl Fn(&VoiceFlags) -> &atomic::AtomicBool,
-    on: bool,
-) {
+fn set_flag(flag: impl Fn(&VoiceFlags) -> &atomic::AtomicBool, on: bool) {
     with(|s| {
         flag(&s.flags).store(on, Ordering::Relaxed);
 
@@ -275,39 +220,27 @@ fn set_flag(
     });
 }
 
-#[must_use]
 pub fn is_self_mute() -> bool {
     with(|s| s.flags.mute.load(Ordering::Relaxed))
 }
 
-#[must_use]
 pub fn is_self_deaf() -> bool {
     with(|s| s.flags.deaf.load(Ordering::Relaxed))
 }
 
-#[must_use]
 pub fn is_camera_on() -> bool {
     with(|s| s.flags.camera.load(Ordering::Relaxed))
 }
 
-#[must_use]
 pub fn current_channel() -> Option<(u64, u64)> {
-    with(|s| {
-        s.target
-            .and_then(|t| Some((t.guild?, t.channel)))
-    })
+    with(|s| s.target.and_then(|t| Some((t.guild?, t.channel))))
 }
 
-#[must_use]
 pub fn current_call() -> Option<Call> {
     with(|s| s.target)
 }
 
-pub fn start_stream(
-    guild_id: u64,
-    channel_id: u64,
-    preferred_region: &str,
-) {
+pub fn start_stream(guild_id: u64, channel_id: u64, preferred_region: &str) {
     with(|s| {
         send_op(
             s,
@@ -324,22 +257,18 @@ pub fn start_stream(
 
 pub fn stop_stream(stream_key: &str) {
     with(|s| {
-        if let Some(stream) = s.stream.as_mut()
-            && let Some(cancel) = stream.cancel.take() {
+        if let Some(stream) = s.stream.as_mut() {
+            if let Some(cancel) = stream.cancel.take() {
                 let _ = cancel.send(());
             }
+        }
         s.stream = None;
         send_op(s, gw::STREAM_DELETE, json!({ "stream_key": stream_key }));
     });
 }
 
-#[must_use]
 pub fn own_stream_key() -> Option<String> {
-    with(|s| {
-        s.stream
-            .as_ref()
-            .map(|stream| stream.key.clone())
-    })
+    with(|s| s.stream.as_ref().map(|stream| stream.key.clone()))
 }
 
 pub fn watch_stream(stream_key: &str) {
@@ -354,10 +283,7 @@ pub fn stream_ping(stream_key: &str) {
     });
 }
 
-pub fn set_stream_paused(
-    stream_key: &str,
-    paused: bool,
-) {
+pub fn set_stream_paused(stream_key: &str, paused: bool) {
     with(|s| {
         send_op(
             s,
@@ -412,11 +338,10 @@ fn note_ready(event: &GatewayEvent) {
 }
 
 #[derive(serde::Deserialize)]
-#[allow(dead_code)]
 struct VoiceStateUpdate {
     user_id: Id<UserMarker>,
     #[serde(default)]
-    guild_id: Option<Id<GuildMarker>>,
+    _guild_id: Option<Id<GuildMarker>>,
     session_id: Option<String>,
     channel_id: Option<Id<ChannelMarker>>,
 }
@@ -434,12 +359,9 @@ fn note_voice_state(event: &GatewayEvent) {
         log::debug!(
             "voice: VOICE_STATE_UPDATE user={} guild={:?} channel={:?} session={} mine={mine} target={:?}",
             update.user_id,
-            update.guild_id,
+            update._guild_id,
             update.channel_id,
-            update
-                .session_id
-                .as_deref()
-                .unwrap_or("<none>"),
+            update.session_id.as_deref().unwrap_or("<none>"),
             s.target
         );
         if !mine {
@@ -457,9 +379,7 @@ fn note_voice_state(event: &GatewayEvent) {
                 s.target
             );
             if update.channel_id.is_some() && s.target.is_some() {
-                log::info!(
-                    "voice: another session joined voice, disconnecting here"
-                );
+                log::info!("voice: another session joined voice, disconnecting here");
                 s.target = None;
                 forget_connection(s);
                 return Some(());
@@ -473,15 +393,13 @@ fn note_voice_state(event: &GatewayEvent) {
                 let channel = u64::from(channel_id);
                 if let Some(target) = s.target.as_mut() {
                     target.channel = channel;
-                    if update.guild_id.is_some() {
-                        target.guild = update.guild_id.map(u64::from);
+                    if update._guild_id.is_some() {
+                        target.guild = update._guild_id.map(u64::from);
                     }
                     log::info!(
                         "voice: own voice state guild={:?} channel={channel} session={}",
                         target.guild,
-                        s.session_id
-                            .as_deref()
-                            .unwrap_or("<none>")
+                        s.session_id.as_deref().unwrap_or("<none>")
                     );
                 } else {
                     log::info!(
@@ -508,12 +426,10 @@ fn note_voice_state(event: &GatewayEvent) {
 }
 
 #[derive(serde::Deserialize)]
-#[allow(dead_code)]
 struct VoiceServerUpdate {
     token: String,
-
     endpoint: Option<String>,
-    guild_id: Option<Id<GuildMarker>>,
+    _guild_id: Option<Id<GuildMarker>>,
 }
 
 fn note_voice_server(event: &GatewayEvent) {
@@ -526,11 +442,8 @@ fn note_voice_server(event: &GatewayEvent) {
     };
     log::info!(
         "voice: VOICE_SERVER_UPDATE guild={:?} endpoint={}",
-        update.guild_id,
-        update
-            .endpoint
-            .as_deref()
-            .unwrap_or("<none>")
+        update._guild_id,
+        update.endpoint.as_deref().unwrap_or("<none>")
     );
     let waiting = with(|s| {
         s.token = Some(update.token);
@@ -541,9 +454,7 @@ fn note_voice_server(event: &GatewayEvent) {
                 None
             }
             None => {
-                log::warn!(
-                    "voice: VOICE_SERVER_UPDATE has no endpoint; staying disconnected"
-                );
+                log::warn!("voice: VOICE_SERVER_UPDATE has no endpoint; staying disconnected");
                 s.endpoint = None;
                 disconnect_inner(s);
                 s.target
@@ -551,11 +462,7 @@ fn note_voice_server(event: &GatewayEvent) {
         }
     });
     if let Some(call) = waiting {
-        status::rtc_state(
-            RtcState::AwaitingEndpoint,
-            call.guild,
-            Some(call.channel),
-        );
+        status::rtc_state(RtcState::AwaitingEndpoint, call.guild, Some(call.channel));
     }
 }
 
@@ -567,16 +474,14 @@ fn note_stream_create(event: &GatewayEvent) {
         let server_id = u64::from(create.rtc_server_id);
         let channel_id = u64::from(create.rtc_channel_id);
         let key = create.stream_key.clone();
-        let stream = s
-            .stream
-            .get_or_insert_with(|| PendingStream {
-                key,
-                server_id,
-                channel_id,
-                endpoint: None,
-                token: None,
-                cancel: None,
-            });
+        let stream = s.stream.get_or_insert_with(|| PendingStream {
+            key,
+            server_id,
+            channel_id,
+            endpoint: None,
+            token: None,
+            cancel: None,
+        });
         stream.key = create.stream_key;
         stream.server_id = server_id;
         stream.channel_id = channel_id;
@@ -611,10 +516,13 @@ fn note_stream_closed(event: &GatewayEvent) {
         if s.stream
             .as_ref()
             .is_some_and(|stream| stream.key == w.stream_key)
-            && let Some(stream) = s.stream.take()
-                && let Some(cancel) = stream.cancel {
+        {
+            if let Some(stream) = s.stream.take() {
+                if let Some(cancel) = stream.cancel {
                     let _ = cancel.send(());
                 }
+            }
+        }
     });
 }
 
@@ -627,9 +535,7 @@ fn maybe_connect_stream(s: &mut State) {
     let Some(stream) = s.stream.as_mut() else {
         return;
     };
-    let (Some(endpoint), Some(token)) =
-        (stream.endpoint.clone(), stream.token.clone())
-    else {
+    let (Some(endpoint), Some(token)) = (stream.endpoint.clone(), stream.token.clone()) else {
         return;
     };
     if stream.cancel.is_some() {
@@ -642,11 +548,10 @@ fn maybe_connect_stream(s: &mut State) {
         guild_id: stream.server_id,
         channel_id: stream.channel_id,
         user_id,
-        session_id: s.session_id.clone().unwrap_or_else(|| {
-            uuid::Uuid::new_v4()
-                .simple()
-                .to_string()
-        }),
+        session_id: s
+            .session_id
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string()),
         token,
         endpoint,
         scope_guild,
@@ -671,21 +576,15 @@ fn maybe_connect(s: &mut State) {
         return;
     };
     let Some(call) = s.target else {
-        log::warn!(
-            "voice: not connecting (no join target; server update arrived without a join)"
-        );
+        log::warn!("voice: not connecting (no join target; server update arrived without a join)");
         return;
     };
     let Some(session_id) = s.session_id.clone() else {
-        log::info!(
-            "voice: not connecting yet (waiting for own VOICE_STATE_UPDATE session)"
-        );
+        log::info!("voice: not connecting yet (waiting for own VOICE_STATE_UPDATE session)");
         return;
     };
     let Some(endpoint) = s.endpoint.clone() else {
-        log::info!(
-            "voice: not connecting yet (waiting for VOICE_SERVER_UPDATE endpoint)"
-        );
+        log::info!("voice: not connecting yet (waiting for VOICE_SERVER_UPDATE endpoint)");
         return;
     };
     let Some(token) = s.token.clone() else {
@@ -693,16 +592,12 @@ fn maybe_connect(s: &mut State) {
         return;
     };
     let Some(client) = s.client.clone() else {
-        log::warn!(
-            "voice: not connecting (voice client was never initialized)"
-        );
+        log::warn!("voice: not connecting (voice client was never initialized)");
         return;
     };
 
     if !creds_changed(&s.current, &session_id, &endpoint, &token) {
-        log::debug!(
-            "voice: credentials unchanged, keeping the current connection"
-        );
+        log::debug!("voice: credentials unchanged, keeping the current connection");
         return;
     }
 
@@ -766,11 +661,7 @@ fn creds_changed(
     current.as_ref() != Some(&incoming)
 }
 
-fn send_op(
-    s: &mut State,
-    op: u8,
-    d: Value,
-) {
+fn send_op(s: &mut State, op: u8, d: Value) {
     if let Some(outgoing) = &s.outgoing {
         let _ = outgoing.send(json!({ "op": op, "d": d }));
     }
@@ -778,13 +669,12 @@ fn send_op(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::models::Permissions as P;
+    use super::*;
 
     #[test]
     fn move_is_detected_when_creds_change() {
-        let connected =
-            Some(("sess-1".into(), "endpoint-a".into(), "token-1".into()));
+        let connected = Some(("sess-1".into(), "endpoint-a".into(), "token-1".into()));
 
         assert!(!creds_changed(
             &connected,
@@ -817,9 +707,14 @@ mod tests {
     #[test]
     fn the_gateway_filter_forwards_voice_dispatches() {
         for name in HANDLED_EVENTS {
-            assert!(events::is_wanted(name), "{name} should be forwarded");
+            assert!(
+                events::is_wanted(name),
+                "{name} should be forwarded"
+            );
         }
-        assert!(!events::is_wanted("MESSAGE_CREATE_BUT_FOR_VOICE"));
+        assert!(!events::is_wanted(
+            "MESSAGE_CREATE_BUT_FOR_VOICE"
+        ));
     }
 
     #[test]
@@ -830,10 +725,9 @@ mod tests {
             "READY",
             json!({ "user": user, "guilds": [] }),
         ));
-        let everyone = (P::VIEW_CHANNEL | P::CONNECT | P::SPEAK)
-            .0
-            .to_string();
-        let no_connect = json!([{ "id": "40", "type": 0, "allow": "0", "deny": P::CONNECT.0.to_string() }]);
+        let everyone = (P::VIEW_CHANNEL | P::CONNECT | P::SPEAK).0.to_string();
+        let no_connect =
+            json!([{ "id": "40", "type": 0, "allow": "0", "deny": P::CONNECT.0.to_string() }]);
         state.apply_event(&GatewayEvent::new(
             "GUILD_CREATE",
             json!({ "id": "40", "properties": { "name": "V", "owner_id": "99" }, "roles": [{ "id": "40", "name": "@everyone", "permissions": everyone }], "channels": [{ "id": "41", "type": 2, "name": "locked", "permission_overwrites": no_connect }, { "id": "42", "type": 2, "name": "open" }] }),
@@ -842,10 +736,7 @@ mod tests {
             .channels
             .by_guild
             .with_untracked(|all| all[&Id::new(40)].clone());
-        let locked = channels
-            .iter()
-            .find(|c| c.id.get() == 41)
-            .unwrap();
+        let locked = channels.iter().find(|c| c.id.get() == 41).unwrap();
         assert!(state.can(locked, P::VIEW_CHANNEL), "still listed");
         assert!(!may_join(&state, locked));
         assert!(!join_channel(&state, 40, locked));
@@ -859,10 +750,7 @@ mod tests {
         );
         assert!(may_join(
             &state,
-            channels
-                .iter()
-                .find(|c| c.id.get() == 42)
-                .unwrap()
+            channels.iter().find(|c| c.id.get() == 42).unwrap()
         ));
     }
 }

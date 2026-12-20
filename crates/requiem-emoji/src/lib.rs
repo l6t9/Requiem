@@ -1,29 +1,16 @@
-use std::{
-    collections::HashMap,
-    fmt::Write as _,
-    io::{
-        self,
-        Read,
-    },
-};
+use std::collections::HashMap;
+use std::io::{self, Read};
 
 pub const MAGIC: &[u8; 4] = b"EMP1";
 
-#[must_use]
 pub fn write(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
     let index: String = entries
         .iter()
         .enumerate()
-        .fold(String::new(), |mut buf, (n, (emoji, _))| {
-            _ = writeln!(buf, "{emoji}\t{n}");
-            buf
-        });
-    let tiles: usize = entries
-        .iter()
-        .map(|(_, tile)| tile.len())
-        .sum();
-    let mut out =
-        Vec::with_capacity(12 + index.len() + (entries.len() + 1) * 4 + tiles);
+        .map(|(n, (emoji, _))| format!("{emoji}\t{n}\n"))
+        .collect();
+    let tiles: usize = entries.iter().map(|(_, tile)| tile.len()).sum();
+    let mut out = Vec::with_capacity(12 + index.len() + (entries.len() + 1) * 4 + tiles);
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
     out.extend_from_slice(&(index.len() as u32).to_le_bytes());
@@ -48,10 +35,8 @@ pub struct Header {
 }
 
 impl Header {
-    pub fn read(reader: &mut impl Read) -> io::Result<Self> {
-        let bad = |what: &str| {
-            io::Error::new(io::ErrorKind::InvalidData, what.to_string())
-        };
+    pub fn read(reader: &mut impl Read) -> io::Result<Header> {
+        let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, what.to_string());
         let mut word = [0u8; 4];
         reader.read_exact(&mut word)?;
         if &word != MAGIC {
@@ -68,8 +53,7 @@ impl Header {
         }
         let mut raw = vec![0u8; index_len];
         reader.read_exact(&mut raw)?;
-        let text =
-            String::from_utf8(raw).map_err(|_| bad("index is not UTF-8"))?;
+        let text = String::from_utf8(raw).map_err(|_| bad("index is not UTF-8"))?;
         let index = text
             .lines()
             .filter_map(|line| line.rsplit_once('\t'))
@@ -78,56 +62,38 @@ impl Header {
         let offsets = (0..=count)
             .map(|_| next(reader))
             .collect::<io::Result<Vec<u32>>>()?;
-        Ok(Self {
+        Ok(Header {
             index,
             offsets,
             tiles_start: 12 + index_len as u64 + (count as u64 + 1) * 4,
         })
     }
 
-    #[must_use]
-    pub const fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.offsets.len().saturating_sub(1)
     }
 
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    #[must_use]
-    pub fn find(
-        &self,
-        emoji: &str,
-    ) -> Option<u32> {
+    pub fn find(&self, emoji: &str) -> Option<u32> {
         if let Some(n) = self.index.get(emoji) {
             return Some(*n);
         }
-        let bare: String = emoji
-            .chars()
-            .filter(|c| *c != '\u{FE0F}')
-            .collect();
+        let bare: String = emoji.chars().filter(|c| *c != '\u{FE0F}').collect();
         if bare != emoji {
             return self.index.get(&bare).copied();
         }
-        self.index
-            .get(&format!("{emoji}\u{FE0F}"))
-            .copied()
+        self.index.get(&format!("{emoji}\u{FE0F}")).copied()
     }
 
-    #[must_use]
-    pub fn tile(
-        &self,
-        n: u32,
-    ) -> Option<(u64, usize)> {
+    pub fn tile(&self, n: u32) -> Option<(u64, usize)> {
         let (start, end) = (
             *self.offsets.get(n as usize)?,
             *self.offsets.get(n as usize + 1)?,
         );
-        (end > start).then_some((
-            self.tiles_start + start as u64,
-            (end - start) as usize,
-        ))
+        (end > start).then_some((self.tiles_start + start as u64, (end - start) as usize))
     }
 }
 

@@ -1,8 +1,7 @@
-#[cfg(feature = "voice")]
-use std::sync;
-
-#[cfg(feature = "voice")]
-use crate::voice;
+use crate::models::id::marker::{ChannelMarker, GuildMarker, UserMarker};
+use crate::models::{Channel, Id};
+use crate::state::AppState;
+use crate::utils::voice_settings;
 #[cfg(feature = "voice")]
 use crate::voice::audio;
 #[cfg(feature = "voice")]
@@ -11,30 +10,15 @@ use crate::voice::capture::preview;
 use crate::voice::local_mute;
 #[cfg(feature = "voice")]
 use crate::voice::video::frames;
-use crate::{
-    models::{
-        Channel,
-        Id,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-            UserMarker,
-        },
-    },
-    state::AppState,
-    utils::voice_settings,
-};
+#[cfg(feature = "voice")]
+use crate::voice;
+#[cfg(feature = "voice")]
+use std::sync;
 
-#[must_use]
-pub fn join(
-    state: &AppState,
-    guild_id: Id<GuildMarker>,
-    channel: &Channel,
-) -> bool {
+pub fn join(state: &AppState, guild_id: Id<GuildMarker>, channel: &Channel) -> bool {
     #[cfg(feature = "voice")]
     {
-        if voice::current_channel() == Some((guild_id.get(), channel.id.get()))
-        {
+        if voice::current_channel() == Some((guild_id.get(), channel.id.get())) {
             return false;
         }
         voice::join_channel(state, guild_id.get(), channel)
@@ -58,7 +42,6 @@ pub fn set_camera(on: bool) {
     let _ = on;
 }
 
-#[must_use]
 pub fn camera_on() -> bool {
     #[cfg(feature = "voice")]
     return voice::is_camera_on();
@@ -75,7 +58,6 @@ pub fn request_channel_info(guild_id: Id<GuildMarker>) {
     let _ = guild_id;
 }
 
-#[must_use]
 pub fn current_channel() -> Option<Id<ChannelMarker>> {
     #[cfg(feature = "voice")]
     return voice::current_call().map(|call| Id::new(call.channel));
@@ -83,7 +65,6 @@ pub fn current_channel() -> Option<Id<ChannelMarker>> {
     None
 }
 
-#[must_use]
 pub fn is_locally_muted(user_id: Id<UserMarker>) -> bool {
     #[cfg(feature = "voice")]
     return local_mute::is_muted(user_id.get());
@@ -94,17 +75,13 @@ pub fn is_locally_muted(user_id: Id<UserMarker>) -> bool {
     }
 }
 
-pub fn set_locally_muted(
-    user_id: Id<UserMarker>,
-    muted: bool,
-) {
+pub fn set_locally_muted(user_id: Id<UserMarker>, muted: bool) {
     #[cfg(feature = "voice")]
     local_mute::set_muted(user_id.get(), muted);
     #[cfg(not(feature = "voice"))]
     let _ = (user_id, muted);
 }
 
-#[must_use]
 pub fn user_volume(user_id: Id<UserMarker>) -> f32 {
     #[cfg(feature = "voice")]
     return local_mute::volume_percent(user_id.get());
@@ -115,10 +92,7 @@ pub fn user_volume(user_id: Id<UserMarker>) -> f32 {
     }
 }
 
-pub fn set_user_volume(
-    user_id: Id<UserMarker>,
-    percent: f32,
-) {
+pub fn set_user_volume(user_id: Id<UserMarker>, percent: f32) {
     #[cfg(feature = "voice")]
     local_mute::set_volume_percent(user_id.get(), percent);
     #[cfg(not(feature = "voice"))]
@@ -126,14 +100,15 @@ pub fn set_user_volume(
 }
 
 #[cfg(feature = "voice")]
-#[must_use]
 pub fn video_frame(
-    user_id: Id<UserMarker>
-) -> Option<(u64, sync::Arc<preview::PreviewFrame>)> {
+    user_id: Id<UserMarker>,
+) -> Option<(
+    u64,
+    sync::Arc<preview::PreviewFrame>,
+)> {
     frames::latest(user_id.get())
 }
 
-#[must_use]
 pub fn is_streaming() -> bool {
     #[cfg(feature = "voice")]
     return voice::own_stream_key().is_some();
@@ -141,10 +116,7 @@ pub fn is_streaming() -> bool {
     false
 }
 
-pub fn toggle_stream(
-    guild_id: Id<GuildMarker>,
-    channel_id: Id<ChannelMarker>,
-) {
+pub fn toggle_stream(guild_id: Id<GuildMarker>, channel_id: Id<ChannelMarker>) {
     #[cfg(feature = "voice")]
     match voice::own_stream_key() {
         Some(key) => voice::stop_stream(&key),
@@ -154,7 +126,6 @@ pub fn toggle_stream(
     let _ = (guild_id, channel_id);
 }
 
-#[must_use]
 pub fn noise_suppression() -> bool {
     voice_settings::get().noise_suppression
 }
@@ -163,7 +134,6 @@ pub fn set_noise_suppression(on: bool) {
     voice_settings::update(|s| s.noise_suppression = on);
 }
 
-#[must_use]
 pub fn devices(input: bool) -> Vec<String> {
     #[cfg(feature = "voice")]
     return audio::device_names(input);

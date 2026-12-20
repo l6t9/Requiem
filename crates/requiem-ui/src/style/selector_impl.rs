@@ -1,46 +1,30 @@
-use std::{
-    borrow::Borrow,
-    fmt,
-};
+use selectors::attr;
+use selectors::bloom;
+use selectors::context;
+use selectors::matching;
+use selectors::parser;
+use std::borrow::Borrow;
+use std::fmt;
 
-use cssparser::{
-    CowRcStr,
-    ParseError,
-    SourceLocation,
-    ToCss,
-};
+use cssparser::{CowRcStr, ParseError, SourceLocation, ToCss};
 use precomputed_hash::PrecomputedHash;
-use selectors::{
-    OpaqueElement,
-    SelectorImpl,
-    attr,
-    attr::CaseSensitivity,
-    bloom,
-    context,
-    matching,
-    parser,
-    parser::SelectorParseErrorKind,
-};
+use selectors::attr::CaseSensitivity;
+use selectors::parser::SelectorParseErrorKind;
+use selectors::{OpaqueElement, SelectorImpl};
 
-use crate::widget::{
-    WidgetId,
-    WidgetTree,
-};
+use crate::widget::{WidgetId, WidgetTree};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct CssString(pub String);
 
 impl<'a> From<&'a str> for CssString {
     fn from(value: &'a str) -> Self {
-        Self(value.to_owned())
+        CssString(value.to_owned())
     }
 }
 
 impl ToCss for CssString {
-    fn to_css<W: fmt::Write>(
-        &self,
-        dest: &mut W,
-    ) -> fmt::Result {
+    fn to_css<W: fmt::Write>(&self, dest: &mut W) -> fmt::Result {
         dest.write_str(&self.0)
     }
 }
@@ -73,15 +57,12 @@ pub enum PseudoClass {
 }
 
 impl ToCss for PseudoClass {
-    fn to_css<W: fmt::Write>(
-        &self,
-        dest: &mut W,
-    ) -> fmt::Result {
+    fn to_css<W: fmt::Write>(&self, dest: &mut W) -> fmt::Result {
         dest.write_str(match self {
-            Self::Hover => ":hover",
-            Self::Active => ":active",
-            Self::Focus => ":focus",
-            Self::FocusWithin => ":focus-within",
+            PseudoClass::Hover => ":hover",
+            PseudoClass::Active => ":active",
+            PseudoClass::Focus => ":focus",
+            PseudoClass::FocusWithin => ":focus-within",
         })
     }
 }
@@ -90,7 +71,7 @@ impl parser::NonTSPseudoClass for PseudoClass {
     type Impl = WidgetSelectorImpl;
 
     fn is_active_or_hover(&self) -> bool {
-        matches!(self, Self::Hover | Self::Active)
+        matches!(self, PseudoClass::Hover | PseudoClass::Active)
     }
 
     fn is_user_action_state(&self) -> bool {
@@ -102,10 +83,7 @@ impl parser::NonTSPseudoClass for PseudoClass {
 pub enum NoPseudoElement {}
 
 impl ToCss for NoPseudoElement {
-    fn to_css<W: fmt::Write>(
-        &self,
-        _dest: &mut W,
-    ) -> fmt::Result {
+    fn to_css<W: fmt::Write>(&self, _dest: &mut W) -> fmt::Result {
         match *self {}
     }
 }
@@ -160,13 +138,8 @@ pub struct ElementRef<'a> {
 }
 
 impl<'a> fmt::Debug for ElementRef<'a> {
-    fn fmt(
-        &self,
-        f: &mut fmt::Formatter<'_>,
-    ) -> fmt::Result {
-        f.debug_struct("ElementRef")
-            .field("id", &self.id)
-            .finish()
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ElementRef").field("id", &self.id).finish()
     }
 }
 
@@ -178,12 +151,10 @@ impl<'a> selectors::Element for ElementRef<'a> {
     }
 
     fn parent_element(&self) -> Option<Self> {
-        self.tree.nodes[self.id]
-            .parent
-            .map(|id| ElementRef {
-                tree: self.tree,
-                id,
-            })
+        self.tree.nodes[self.id].parent.map(|id| ElementRef {
+            tree: self.tree,
+            id,
+        })
     }
 
     fn parent_node_is_shadow_root(&self) -> bool {
@@ -202,9 +173,7 @@ impl<'a> selectors::Element for ElementRef<'a> {
         let node = &self.tree.nodes[self.id];
         let parent = node.parent?;
         let siblings = &self.tree.nodes[parent].children;
-        let idx = siblings
-            .iter()
-            .position(|&c| c == self.id)?;
+        let idx = siblings.iter().position(|&c| c == self.id)?;
         idx.checked_sub(1).map(|i| ElementRef {
             tree: self.tree,
             id: siblings[i],
@@ -215,15 +184,11 @@ impl<'a> selectors::Element for ElementRef<'a> {
         let node = &self.tree.nodes[self.id];
         let parent = node.parent?;
         let siblings = &self.tree.nodes[parent].children;
-        let idx = siblings
-            .iter()
-            .position(|&c| c == self.id)?;
-        siblings
-            .get(idx + 1)
-            .map(|&id| ElementRef {
-                tree: self.tree,
-                id,
-            })
+        let idx = siblings.iter().position(|&c| c == self.id)?;
+        siblings.get(idx + 1).map(|&id| ElementRef {
+            tree: self.tree,
+            id,
+        })
     }
 
     fn first_element_child(&self) -> Option<Self> {
@@ -240,24 +205,15 @@ impl<'a> selectors::Element for ElementRef<'a> {
         false
     }
 
-    fn has_local_name(
-        &self,
-        local_name: &str,
-    ) -> bool {
+    fn has_local_name(&self, local_name: &str) -> bool {
         self.tree.nodes[self.id].tag == local_name
     }
 
-    fn has_namespace(
-        &self,
-        ns: &str,
-    ) -> bool {
+    fn has_namespace(&self, ns: &str) -> bool {
         ns.is_empty()
     }
 
-    fn is_same_type(
-        &self,
-        other: &Self,
-    ) -> bool {
+    fn is_same_type(&self, other: &Self) -> bool {
         self.tree.nodes[self.id].tag == self.tree.nodes[other.id].tag
     }
 
@@ -276,10 +232,7 @@ impl<'a> selectors::Element for ElementRef<'a> {
         _context: &mut context::MatchingContext<Self::Impl>,
     ) -> bool {
         match pc {
-            PseudoClass::Hover => self
-                .tree
-                .hovered_path
-                .contains(&self.id),
+            PseudoClass::Hover => self.tree.hovered_path.contains(&self.id),
             PseudoClass::Active => self.tree.active_path.contains(&self.id),
             PseudoClass::Focus => self.tree.focused == Some(self.id),
             PseudoClass::FocusWithin => {
@@ -288,11 +241,7 @@ impl<'a> selectors::Element for ElementRef<'a> {
                     if id == self.id {
                         return true;
                     }
-                    cursor = self
-                        .tree
-                        .nodes
-                        .get(id)
-                        .and_then(|n| n.parent);
+                    cursor = self.tree.nodes.get(id).and_then(|n| n.parent);
                 }
                 false
             }
@@ -307,11 +256,7 @@ impl<'a> selectors::Element for ElementRef<'a> {
         match *pe {}
     }
 
-    fn apply_selector_flags(
-        &self,
-        _flags: matching::ElementSelectorFlags,
-    ) {
-    }
+    fn apply_selector_flags(&self, _flags: matching::ElementSelectorFlags) {}
 
     fn is_link(&self) -> bool {
         false
@@ -321,67 +266,41 @@ impl<'a> selectors::Element for ElementRef<'a> {
         false
     }
 
-    fn has_id(
-        &self,
-        id: &CssString,
-        case_sensitivity: CaseSensitivity,
-    ) -> bool {
+    fn has_id(&self, id: &CssString, case_sensitivity: CaseSensitivity) -> bool {
         match &self.tree.nodes[self.id].dom_id {
-            Some(dom_id) => {
-                case_sensitivity.eq(dom_id.as_bytes(), id.0.as_bytes())
-            }
+            Some(dom_id) => case_sensitivity.eq(dom_id.as_bytes(), id.0.as_bytes()),
             None => false,
         }
     }
 
-    fn has_class(
-        &self,
-        name: &CssString,
-        case_sensitivity: CaseSensitivity,
-    ) -> bool {
+    fn has_class(&self, name: &CssString, case_sensitivity: CaseSensitivity) -> bool {
         self.tree.nodes[self.id]
             .classes
             .iter()
             .any(|c| case_sensitivity.eq(c.as_bytes(), name.0.as_bytes()))
     }
 
-    fn has_custom_state(
-        &self,
-        _name: &CssString,
-    ) -> bool {
+    fn has_custom_state(&self, _name: &CssString) -> bool {
         false
     }
 
-    fn imported_part(
-        &self,
-        _name: &CssString,
-    ) -> Option<CssString> {
+    fn imported_part(&self, _name: &CssString) -> Option<CssString> {
         None
     }
 
-    fn is_part(
-        &self,
-        _name: &CssString,
-    ) -> bool {
+    fn is_part(&self, _name: &CssString) -> bool {
         false
     }
 
     fn is_empty(&self) -> bool {
-        self.tree.nodes[self.id]
-            .children
-            .is_empty()
+        self.tree.nodes[self.id].children.is_empty()
     }
 
     fn is_root(&self) -> bool {
-        self.tree.nodes[self.id]
-            .parent
-            .is_none()
+        self.tree.nodes[self.id].parent.is_none()
     }
 
-    fn add_element_unique_hashes(
-        &self,
-        _filter: &mut bloom::BloomFilter,
-    ) -> bool {
+    fn add_element_unique_hashes(&self, _filter: &mut bloom::BloomFilter) -> bool {
         false
     }
 }

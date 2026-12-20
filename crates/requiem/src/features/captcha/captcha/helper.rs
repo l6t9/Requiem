@@ -1,57 +1,29 @@
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
-use std::{
-    io,
-    io::{
-        BufRead,
-        Write,
-    },
-    process,
-    thread,
-    time::Duration,
-};
-
 use requiem_core::utils::prefs;
-use serde::Deserialize;
+use std::io::{BufRead, Write};
+use std::io;
+use std::process;
+use std::thread;
+use std::time::Duration;
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 use tao::platform::unix::WindowExtUnix;
-use tao::{
-    dpi::{
-        LogicalPosition,
-        LogicalSize,
-    },
-    event::{
-        Event,
-        WindowEvent,
-    },
-    event_loop::{
-        ControlFlow,
-        EventLoopBuilder,
-    },
-    window::{
-        Theme,
-        WindowBuilder,
-    },
-};
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 use wry::WebViewBuilderExtUnix;
-use wry::{
-    PageLoadEvent,
-    WebContext,
-    WebViewBuilder,
-};
 
-use super::{
-    EXIT_UNAVAILABLE,
-    Request,
-    Response,
-    page,
-};
+use serde::Deserialize;
+use tao::dpi::{LogicalPosition, LogicalSize};
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::window::{Theme, WindowBuilder};
+use wry::{PageLoadEvent, WebContext, WebViewBuilder};
+
+use super::{EXIT_UNAVAILABLE, Request, Response, page};
 
 const WINDOW_SIZE: (f64, f64) = (480.0, 720.0);
 const MIN_SIZE: (f64, f64) = (440.0, 560.0);
 
-const BACKGROUND: (u8, u8, u8, u8) = (0x12, 0x12, 0x14, 0xFF);
+const BACKGROUND: (u8, u8, u8, u8) = (0x12, 0x12, 0x14, 0xff);
 
 const ORIGIN_TIMEOUT: Duration = Duration::from_secs(8);
 
@@ -104,21 +76,14 @@ pub fn run() -> i32 {
         });
     }
 
-    let (width, height) =
-        event_loop
-            .primary_monitor()
-            .map_or(WINDOW_SIZE, |monitor| {
-                let scale = monitor.scale_factor();
-                let screen = monitor.size();
-                (
-                    WINDOW_SIZE
-                        .0
-                        .min(screen.width as f64 / scale - 48.0),
-                    WINDOW_SIZE
-                        .1
-                        .min(screen.height as f64 / scale - 96.0),
-                )
-            });
+    let (width, height) = event_loop.primary_monitor().map_or(WINDOW_SIZE, |monitor| {
+        let scale = monitor.scale_factor();
+        let screen = monitor.size();
+        (
+            WINDOW_SIZE.0.min(screen.width as f64 / scale - 48.0),
+            WINDOW_SIZE.1.min(screen.height as f64 / scale - 96.0),
+        )
+    });
     let mut window = WindowBuilder::new()
         .with_title(requiem_i18n::t!("captcha-title"))
         .with_inner_size(LogicalSize::new(width, height))
@@ -141,28 +106,13 @@ pub fn run() -> i32 {
         Err(err) => return unavailable(format!("no window: {err}")),
     };
 
-    // GTK on wayland is broken and doesn't check if the DPI is -1
-    // which causes everything to be scaled wrong (millions of pixels and negative values)
-    // SEE: https://docs.gtk.org/gtk4/property.Settings.gtk-xft-dpi.html
-    #[cfg(target_os = "linux")]
-    {
-        use gtk::traits::GtkSettingsExt as _;
-
-        if let Some(settings) = gtk::Settings::default()
-            && settings.gtk_xft_dpi() == -1
-        {
-            settings.set_gtk_xft_dpi(96 * 1024);
-        }
-    };
-
     let mut context = WebContext::new(
         prefs::config_dir().map(|dir| dir.join("captcha-webview")),
     );
-    let origin_url =
-        format!("{}/robots.txt", request.origin.trim_end_matches('/'));
+    let origin_url = format!("{}/robots.txt", request.origin.trim_end_matches('/'));
     let builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_background_color(BACKGROUND)
-        .with_url(origin_url)
+        .with_url(origin_url.clone())
         .with_on_page_load_handler({
             let proxy = proxy.clone();
             move |event, url| {
@@ -177,15 +127,11 @@ pub fn run() -> i32 {
                 let _ = proxy.send_event(Msg::Page(message.into_body()));
             }
         });
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     let webview = builder.build(&window);
-    #[cfg(target_os = "linux")]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let webview = {
-        builder.build_gtk(
-            window
-                .default_vbox()
-                .expect("tao windows have a vbox"),
-        )
+        builder.build_gtk(window.default_vbox().expect("tao windows have a vbox"))
     };
     let webview = match webview {
         Ok(webview) => webview,
@@ -193,7 +139,7 @@ pub fn run() -> i32 {
     };
 
     thread::spawn({
-        let proxy = proxy;
+        let proxy = proxy.clone();
         move || {
             thread::sleep(ORIGIN_TIMEOUT);
             let _ = proxy.send_event(Msg::OriginTimeout);
@@ -233,7 +179,7 @@ pub fn run() -> i32 {
                     ))
                 } else {
                     log::warn!(
-                        "captcha: {} did not load (got {url:?}); falling back to the standalone page",
+                        "captcha: {} did not load (got {url}); using the standalone page",
                         request.origin
                     );
                     webview.load_html(&page::html(&request, true))
@@ -273,8 +219,7 @@ fn unavailable(reason: String) -> i32 {
     eprintln!("captcha: {reason}");
     println!(
         "{}",
-        serde_json::to_string(&Response::Unavailable { reason })
-            .expect("a response serializes")
+        serde_json::to_string(&Response::Unavailable { reason }).expect("a response serializes")
     );
     EXIT_UNAVAILABLE
 }

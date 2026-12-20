@@ -3,27 +3,18 @@ use std::rc::Rc;
 use requiem_ui::widget::primitives::CustomEmojiResolver;
 
 use super::twemoji;
-use crate::{
-    config::BackendConfig,
-    images::ImageCache,
-};
+use crate::config::BackendConfig;
+use crate::images::ImageCache;
 
 const MAX_JUMBO_EMOJI: usize = 30;
 
 pub const JUMBO_SCALE: f32 = 3.0;
 
-#[must_use]
-pub fn resolver(
-    images: &ImageCache,
-    backend: &BackendConfig,
-) -> CustomEmojiResolver {
+pub fn resolver(images: &ImageCache, backend: &BackendConfig) -> CustomEmojiResolver {
     let (images, backend) = (images.clone(), backend.clone());
-    Rc::new(move |id, animated| {
-        super::emoji_anim::frame(&images, &backend, id, animated)
-    })
+    Rc::new(move |id, animated| super::emoji_anim::frame(&images, &backend, id, animated))
 }
 
-#[must_use]
 pub fn is_jumbo(content: &str) -> bool {
     let mut count = 0;
     let mut rest = content.trim();
@@ -38,10 +29,7 @@ pub fn is_jumbo(content: &str) -> bool {
         if let Some(len) = custom_token_len(rest) {
             rest = &rest[len..];
         } else {
-            let grapheme =
-                unicode_segmentation::UnicodeSegmentation::graphemes(
-                    rest, true,
-                )
+            let grapheme = unicode_segmentation::UnicodeSegmentation::graphemes(rest, true)
                 .next()
                 .unwrap_or("");
             if grapheme.is_empty() || twemoji::tile(grapheme).is_none() {
@@ -57,7 +45,6 @@ pub fn is_jumbo(content: &str) -> bool {
     count > 0
 }
 
-#[must_use]
 pub fn flatten_custom_emoji(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -98,10 +85,7 @@ fn custom_token_len(text: &str) -> Option<usize> {
         return None;
     }
     let body = body[name_len..].strip_prefix(':')?;
-    let id_len = body
-        .bytes()
-        .take_while(u8::is_ascii_digit)
-        .count();
+    let id_len = body.bytes().take_while(u8::is_ascii_digit).count();
     if id_len == 0 || !body[id_len..].starts_with('>') {
         return None;
     }

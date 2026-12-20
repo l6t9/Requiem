@@ -9,7 +9,7 @@ pub struct Transform {
 }
 
 impl Transform {
-    pub const IDENTITY: Self = Self {
+    pub const IDENTITY: Transform = Transform {
         scale_x: 1.0,
         scale_y: 1.0,
         translate_x: 0.0,
@@ -17,14 +17,9 @@ impl Transform {
         rotate_deg: 0.0,
     };
 
-    #[must_use]
-    pub fn lerp(
-        a: Self,
-        b: Self,
-        t: f32,
-    ) -> Self {
-        let l = |x: f32, y: f32| (y - x).mul_add(t, x);
-        Self {
+    pub fn lerp(a: Transform, b: Transform, t: f32) -> Transform {
+        let l = |x: f32, y: f32| x + (y - x) * t;
+        Transform {
             scale_x: l(a.scale_x, b.scale_x),
             scale_y: l(a.scale_y, b.scale_y),
             translate_x: l(a.translate_x, b.translate_x),
@@ -33,7 +28,6 @@ impl Transform {
         }
     }
 
-    #[must_use]
     pub fn is_identity(&self) -> bool {
         *self == Self::IDENTITY
     }
@@ -49,8 +43,7 @@ pub fn parse(value: &str) -> Option<Transform> {
         if s == "0" {
             Some(0.0)
         } else {
-            s.strip_suffix("px")
-                .and_then(|v| v.parse::<f32>().ok())
+            s.strip_suffix("px").and_then(|v| v.parse::<f32>().ok())
         }
     };
     let deg = |s: &str| {
@@ -73,18 +66,15 @@ pub fn parse(value: &str) -> Option<Transform> {
     let translate = |t: &mut Transform, x: f32, y: f32| {
         let (x, y) = (x * t.scale_x, y * t.scale_y);
         let (sin, cos) = t.rotate_deg.to_radians().sin_cos();
-        t.translate_x += f32::mul_add(y, -sin, x * cos);
-        t.translate_y += f32::mul_add(y, cos, x * sin);
+        t.translate_x += x * cos - y * sin;
+        t.translate_y += x * sin + y * cos;
     };
     let mut rest = value;
     while !rest.is_empty() {
         let open = rest.find('(')?;
         let close = rest.find(')')?;
         let name = rest[..open].trim();
-        let args: Vec<&str> = rest[open + 1..close]
-            .split(',')
-            .map(str::trim)
-            .collect();
+        let args: Vec<&str> = rest[open + 1..close].split(',').map(str::trim).collect();
         match name {
             "scale" => {
                 let x = num(args[0])?;
@@ -118,7 +108,6 @@ pub fn parse(value: &str) -> Option<Transform> {
     Some(t)
 }
 
-#[must_use]
 pub fn parse_origin(value: &str) -> Option<(f32, f32)> {
     fn frac(s: &str) -> Option<(f32, Option<bool>)> {
         Some(match s {
@@ -127,13 +116,7 @@ pub fn parse_origin(value: &str) -> Option<(f32, f32)> {
             "top" => (0.0, Some(true)),
             "bottom" => (1.0, Some(true)),
             "center" => (0.5, None),
-            _ => (
-                s.strip_suffix('%')?
-                    .parse::<f32>()
-                    .ok()?
-                    / 100.0,
-                None,
-            ),
+            _ => (s.strip_suffix('%')?.parse::<f32>().ok()? / 100.0, None),
         })
     }
     let parts: Vec<&str> = value.split_whitespace().collect();

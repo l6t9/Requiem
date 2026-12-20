@@ -1,28 +1,12 @@
-use requiem_ui::{
-    components::{
-        ContextItem,
-        SliderProps,
-        TextProps,
-        TextVariant,
-        div,
-    },
-    node::Node,
-};
+use crate::ui::classes::voice_users;
+use crate::ui;
+use crate::voice_control;
+use requiem_ui::components::{ContextItem, SliderProps, TextProps, TextVariant, div};
+use requiem_ui::node::Node;
 
-use crate::{
-    ui,
-    ui::{
-        classes::voice_users,
-        context_menu as menu,
-    },
-    utils::voice_settings::{
-        self,
-        InputMode,
-        InputProfile,
-        slider_to_volume,
-        volume_to_slider,
-    },
-    voice_control,
+use crate::ui::context_menu as menu;
+use crate::utils::voice_settings::{
+    self, InputMode, InputProfile, slider_to_volume, volume_to_slider,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -31,11 +15,7 @@ pub enum Kind {
     Output,
 }
 
-pub fn open(
-    kind: Kind,
-    x: f32,
-    y: f32,
-) {
+pub fn open(kind: Kind, x: f32, y: f32) {
     menu::open_above(x, y - 4.0, move || items(kind));
 }
 
@@ -49,30 +29,24 @@ fn items(kind: Kind) -> Vec<ContextItem> {
                 .active_input_profile
                 .unwrap_or(InputProfile::Custom);
             items.push(
-                ContextItem::action(
-                    requiem_i18n::t!("voice-settings-input-profile"),
-                    || {},
-                )
-                .subtitle(profile_label(profile))
-                .submenu(|| {
-                    let active = voice_settings::get()
-                        .active_input_profile
-                        .unwrap_or(InputProfile::Custom);
-                    InputProfile::ALL
-                        .into_iter()
-                        .map(|profile| {
-                            ContextItem::action(
-                                profile_label(profile),
-                                move || {
+                ContextItem::action(requiem_i18n::t!("voice-settings-input-profile"), || {})
+                    .subtitle(profile_label(profile))
+                    .submenu(|| {
+                        let active = voice_settings::get()
+                            .active_input_profile
+                            .unwrap_or(InputProfile::Custom);
+                        InputProfile::ALL
+                            .into_iter()
+                            .map(|profile| {
+                                ContextItem::action(profile_label(profile), move || {
                                     voice_settings::update(|s| {
-                                        s.active_input_profile = Some(profile);
-                                    });
-                                },
-                            )
-                            .radio(profile == active)
-                        })
-                        .collect()
-                }),
+                                        s.active_input_profile = Some(profile)
+                                    })
+                                })
+                                .radio(profile == active)
+                            })
+                            .collect()
+                    }),
             );
             items.push(ContextItem::Separator);
             items.push(ContextItem::Custom(volume_row(
@@ -83,27 +57,20 @@ fn items(kind: Kind) -> Vec<ContextItem> {
             )));
             items.push(ContextItem::Separator);
 
-            if !settings
-                .mode_options
-                .shortcut
-                .is_empty()
-            {
+            if !settings.mode_options.shortcut.is_empty() {
                 let ptt = settings.mode == InputMode::PushToTalk;
-                let studio =
-                    settings.active_input_profile == Some(InputProfile::Studio);
-                let mut item = ContextItem::action(
-                    requiem_i18n::t!("voice-push-to-talk"),
-                    move || {
+                let studio = settings.active_input_profile == Some(InputProfile::Studio);
+                let mut item =
+                    ContextItem::action(requiem_i18n::t!("voice-push-to-talk"), move || {
                         voice_settings::update(|s| {
                             s.mode = if ptt {
                                 InputMode::VoiceActivity
                             } else {
                                 InputMode::PushToTalk
                             }
-                        });
-                    },
-                )
-                .checkbox(ptt);
+                        })
+                    })
+                    .checkbox(ptt);
                 if studio {
                     item = item.disabled();
                 }
@@ -124,46 +91,29 @@ fn items(kind: Kind) -> Vec<ContextItem> {
     }
     items.push(ContextItem::action(
         requiem_i18n::t!("voice-voice-settings"),
-        || {
-            (menu::actions().open_settings)(requiem_i18n::key!(
-                "settings-modal-voice-video"
-            ));
-        },
+        || (menu::actions().open_settings)(requiem_i18n::key!("settings-modal-voice-video")),
     ));
     items
 }
 
 fn profile_label(profile: InputProfile) -> String {
     match profile {
-        InputProfile::VoiceIsolation => {
-            requiem_i18n::t!("voice-settings-profile-isolation")
-        }
-        InputProfile::Studio => {
-            requiem_i18n::t!("voice-settings-profile-studio")
-        }
-        InputProfile::Custom => {
-            requiem_i18n::t!("voice-settings-profile-custom")
-        }
+        InputProfile::VoiceIsolation => requiem_i18n::t!("voice-settings-profile-isolation"),
+        InputProfile::Studio => requiem_i18n::t!("voice-settings-profile-studio"),
+        InputProfile::Custom => requiem_i18n::t!("voice-settings-profile-custom"),
     }
-    
+    .to_string()
 }
 
-fn device_submenu(
-    input: bool,
-    chosen: Option<String>,
-) -> ContextItem {
+fn device_submenu(input: bool, chosen: Option<String>) -> ContextItem {
     let label = if input {
         requiem_i18n::t!("voice-input-device")
     } else {
         requiem_i18n::t!("voice-output-device")
     };
-    let default_label = requiem_i18n::t!("voice-default-device");
+    let default_label = requiem_i18n::t!("voice-default-device").to_string();
     ContextItem::action(label, || {})
-        .subtitle(
-            chosen
-                
-                .unwrap_or_else(|| default_label.clone()),
-        )
+        .subtitle(chosen.clone().unwrap_or_else(|| default_label.clone()))
         .submenu(move || {
             let chosen = if input {
                 voice_settings::get().input_device
@@ -173,25 +123,21 @@ fn device_submenu(
             let set = move |device: Option<String>| {
                 voice_settings::update(|s| {
                     if input {
-                        s.input_device = device;
+                        s.input_device = device
                     } else {
-                        s.output_device = device;
+                        s.output_device = device
                     }
                 });
             };
             let mut items = vec![
-                ContextItem::action(
-                    requiem_i18n::t!("voice-default-device"),
-                    move || set(None),
-                )
-                .radio(chosen.is_none()),
+                ContextItem::action(requiem_i18n::t!("voice-default-device"), move || set(None))
+                    .radio(chosen.is_none()),
             ];
             for name in voice_control::devices(input) {
                 let selected = chosen.as_deref() == Some(name.as_str());
                 let value = name.clone();
                 items.push(
-                    ContextItem::action(name, move || set(Some(value.clone())))
-                        .radio(selected),
+                    ContextItem::action(name, move || set(Some(value.clone()))).radio(selected),
                 );
             }
             items
@@ -208,7 +154,7 @@ fn volume_row(
         .value(volume_to_slider(volume))
         .max(max)
         .on_change(move |value: f32| {
-            voice_settings::update(|s| set(s, slider_to_volume(value, max)));
+            voice_settings::update(|s| set(s, slider_to_volume(value, max)))
         })
         .build();
     div()

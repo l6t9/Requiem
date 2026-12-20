@@ -1,17 +1,7 @@
-use requiem_ui::{
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-    },
-};
-use skia_safe::{
-    Canvas,
-    Paint,
-    Rect,
-};
-
 use crate::ui;
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::widget::{AbsoluteRect, Widget};
+use skia_safe::{Canvas, Paint, Rect};
 
 pub struct NoResultsArt;
 
@@ -20,12 +10,7 @@ thread_local! {
 }
 
 impl Widget for NoResultsArt {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
         IMAGE.with(|image| {
             let Some(image) = image else { return };
             let mut paint = Paint::default();

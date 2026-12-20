@@ -1,7 +1,5 @@
-use std::{
-    cell::RefCell,
-    rc::Rc,
-};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 struct Popout {
     name: &'static str,
@@ -26,19 +24,17 @@ pub fn register(
             is_open: Rc::new(is_open),
             close: Rc::new(close),
             was_open: false,
-        });
+        })
     });
 }
 
-#[must_use]
 pub fn close_open() -> bool {
-    let entries: Vec<(Rc<dyn Fn() -> bool>, Rc<dyn Fn()>)> =
-        REGISTRY.with(|r| {
-            r.borrow()
-                .iter()
-                .map(|p| (p.is_open.clone(), p.close.clone()))
-                .collect()
-        });
+    let entries: Vec<(Rc<dyn Fn() -> bool>, Rc<dyn Fn()>)> = REGISTRY.with(|r| {
+        r.borrow()
+            .iter()
+            .map(|p| (p.is_open.clone(), p.close.clone()))
+            .collect()
+    });
     let mut closed = false;
     for (is_open, close) in entries {
         if is_open() {
@@ -47,11 +43,7 @@ pub fn close_open() -> bool {
         }
     }
     if closed {
-        REGISTRY.with(|r| {
-            r.borrow_mut()
-                .iter_mut()
-                .for_each(|p| p.was_open = false);
-        });
+        REGISTRY.with(|r| r.borrow_mut().iter_mut().for_each(|p| p.was_open = false));
     }
     closed
 }
@@ -61,15 +53,10 @@ pub fn reconcile() {
         REGISTRY.with(|r| {
             r.borrow()
                 .iter()
-                .map(|p| {
-                    (p.name, p.is_open.clone(), p.close.clone(), p.was_open)
-                })
+                .map(|p| (p.name, p.is_open.clone(), p.close.clone(), p.was_open))
                 .collect()
         });
-    let open: Vec<bool> = entries
-        .iter()
-        .map(|(_, is_open, _, _)| is_open())
-        .collect();
+    let open: Vec<bool> = entries.iter().map(|(_, is_open, _, _)| is_open()).collect();
     let someone_opened = entries
         .iter()
         .zip(&open)
@@ -85,11 +72,7 @@ pub fn reconcile() {
         }
     }
     REGISTRY.with(|r| {
-        for (popout, now) in r
-            .borrow_mut()
-            .iter_mut()
-            .zip(still_open)
-        {
+        for (popout, now) in r.borrow_mut().iter_mut().zip(still_open) {
             popout.was_open = now;
         }
     });

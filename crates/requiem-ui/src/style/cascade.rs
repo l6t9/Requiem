@@ -1,68 +1,33 @@
-use std::{
-    cell::RefCell,
-    cmp,
-    collections::{
-        HashMap,
-        HashSet,
-    },
-    mem,
-    rc::Rc,
-};
-
+use crate::event::CursorIcon;
+use crate::perf::Phase;
+use crate::perf;
 use cssparser::ToCss;
-use selectors::{
-    context::{
-        MatchingContext,
-        MatchingForInvalidation,
-        MatchingMode,
-        NeedsSelectorFlags,
-        QuirksMode,
-        SelectorCaches,
-    },
-    matching::matches_selector,
-    parser::{
-        Combinator,
-        Component,
-    },
+use std::cell::RefCell;
+use std::cmp;
+use std::collections::{HashMap, HashSet};
+use std::mem;
+use std::rc::Rc;
+use super::ScrollbarKind;
+use taffy::style::Dimension;
+
+use selectors::context::{
+    MatchingContext, MatchingForInvalidation, MatchingMode, NeedsSelectorFlags, QuirksMode,
+    SelectorCaches,
 };
+use selectors::matching::matches_selector;
+use selectors::parser::{Combinator, Component};
 use taffy::{
-    AlignItems,
-    Display,
-    FlexDirection,
-    JustifyContent,
-    LengthPercentage,
-    LengthPercentageAuto,
-    Overflow,
-    Position,
-    Rect as TaffyRect,
-    Size as TaffySize,
-    style::Dimension,
+    AlignItems, Display, FlexDirection, JustifyContent, LengthPercentage, LengthPercentageAuto,
+    Overflow, Position, Rect as TaffyRect, Size as TaffySize,
 };
 
-use super::{
-    ComputedStyle,
-    ScrollbarKind,
-    parser::StyleRule,
-    selector_impl::{
-        ElementRef,
-        PseudoClass,
-    },
-    values,
-};
-use crate::{
-    event::CursorIcon,
-    perf,
-    perf::Phase,
-    widget::{
-        WidgetId,
-        WidgetTree,
-    },
-};
+use super::ComputedStyle;
+use super::parser::StyleRule;
+use super::selector_impl::{ElementRef, PseudoClass};
+use super::values;
+use crate::widget::{WidgetId, WidgetTree};
 
-pub fn apply_stylesheet(
-    tree: &mut WidgetTree,
-    rules: &[StyleRule],
-) {
+pub fn apply_stylesheet(tree: &mut WidgetTree, rules: &[StyleRule]) {
     tree.rules = Some(Rc::new(StyleIndex::new(rules.to_vec())));
     recompute(tree);
 }
@@ -86,6 +51,7 @@ struct ResolvedTheme {
     custom_properties: HashMap<String, String>,
     keyframes: HashMap<String, Rc<super::animation::ResolvedKeyframes>>,
     theme: String,
+    generation: u64,
 }
 
 pub struct StyleIndex {
@@ -102,13 +68,10 @@ pub struct StyleIndex {
     sibling_interactive: bool,
 }
 
-const fn is_interactive(pc: &PseudoClass) -> bool {
+fn is_interactive(pc: &PseudoClass) -> bool {
     matches!(
         pc,
-        PseudoClass::Hover
-            | PseudoClass::Active
-            | PseudoClass::Focus
-            | PseudoClass::FocusWithin
+        PseudoClass::Hover | PseudoClass::Active | PseudoClass::Focus | PseudoClass::FocusWithin
     )
 }
 
@@ -116,17 +79,14 @@ type SelectorRef = (u32, u32);
 
 impl StyleIndex {
     fn new(rules: Vec<StyleRule>) -> Self {
-        let custom_properties =
-            custom_properties_for(&rules, &crate::theme_name());
+        let custom_properties = custom_properties_for(&rules, &crate::theme_name());
         let keyframes = super::animation::resolve_all(&custom_properties);
         let resolved = rules
             .iter()
             .map(|rule| {
                 rule.declarations
                     .iter()
-                    .map(|decl| {
-                        values::resolve_var(&decl.raw_value, &custom_properties)
-                    })
+                    .map(|decl| values::resolve_var(&decl.raw_value, &custom_properties))
                     .collect()
             })
             .collect();
@@ -137,23 +97,14 @@ impl StyleIndex {
         let mut ancestor_interactive = false;
         let mut sibling_interactive = false;
         for (rule_idx, rule) in rules.iter().enumerate() {
-            for (sel_idx, selector) in rule
-                .selectors
-                .slice()
-                .iter()
-                .enumerate()
-            {
+            for (sel_idx, selector) in rule.selectors.slice().iter().enumerate() {
                 let key = (rule_idx as u32, sel_idx as u32);
                 let (mut class, mut id, mut tag) = (None, None, None);
                 for component in selector.iter() {
                     match component {
-                        Component::Class(name) => {
-                            class = class.or(Some(name.0.clone()));
-                        }
+                        Component::Class(name) => class = class.or(Some(name.0.clone())),
                         Component::ID(name) => id = id.or(Some(name.0.clone())),
-                        Component::LocalName(local) => {
-                            tag = tag.or(Some(local.name.0.clone()));
-                        }
+                        Component::LocalName(local) => tag = tag.or(Some(local.name.0.clone())),
                         _ => {}
                     }
                 }
@@ -162,51 +113,39 @@ impl StyleIndex {
                 for component in selector.iter_raw_match_order() {
                     match component {
                         Component::Combinator(c) => {
-                            reach = if matches!(
-                                *c,
-                                Combinator::NextSibling
-                                    | Combinator::LaterSibling
-                            ) {
-                                2
-                            } else {
-                                1
-                            };
+                            reach =
+                                if matches!(*c, Combinator::NextSibling | Combinator::LaterSibling)
+                                {
+                                    2
+                                } else {
+                                    1
+                                };
                         }
-                        Component::NonTSPseudoClass(pc)
-                            if is_interactive(pc) =>
-                        {
-                            match reach {
-                                1 => ancestor_interactive = true,
-                                2 => sibling_interactive = true,
-                                _ => {}
-                            }
-                        }
+                        Component::NonTSPseudoClass(pc) if is_interactive(pc) => match reach {
+                            1 => ancestor_interactive = true,
+                            2 => sibling_interactive = true,
+                            _ => {}
+                        },
                         _ => {}
                     }
                 }
                 match (class, id, tag) {
-                    (Some(class), _, _) => by_class
-                        .entry(class)
-                        .or_default()
-                        .push(key),
-                    (None, Some(id), _) => {
-                        by_id.entry(id).or_default().push(key);
-                    }
-                    (None, None, Some(tag)) => {
-                        by_tag.entry(tag).or_default().push(key);
-                    }
+                    (Some(class), _, _) => by_class.entry(class).or_default().push(key),
+                    (None, Some(id), _) => by_id.entry(id).or_default().push(key),
+                    (None, None, Some(tag)) => by_tag.entry(tag).or_default().push(key),
                     (None, None, None) => universal.push(key),
                 }
             }
         }
         crate::install_theme_tokens(custom_properties.clone());
-        Self {
+        StyleIndex {
             rules,
             resolved: RefCell::new(ResolvedTheme {
                 resolved,
                 custom_properties,
                 keyframes,
                 theme: crate::theme_name(),
+                generation: crate::theme_generation(),
             }),
             by_class,
             by_id,
@@ -219,8 +158,9 @@ impl StyleIndex {
 
     fn rebind_theme(&self) -> bool {
         let theme = crate::theme_name();
+        let generation = crate::theme_generation();
         let mut slot = self.resolved.borrow_mut();
-        if slot.theme == theme {
+        if slot.theme == theme && slot.generation == generation {
             return false;
         }
         let custom_properties = custom_properties_for(&self.rules, &theme);
@@ -231,24 +171,18 @@ impl StyleIndex {
             .map(|rule| {
                 rule.declarations
                     .iter()
-                    .map(|decl| {
-                        values::resolve_var(&decl.raw_value, &custom_properties)
-                    })
+                    .map(|decl| values::resolve_var(&decl.raw_value, &custom_properties))
                     .collect()
             })
             .collect();
         slot.custom_properties = custom_properties;
         slot.theme = theme;
+        slot.generation = generation;
         crate::install_theme_tokens(slot.custom_properties.clone());
         true
     }
 
-    fn candidates(
-        &self,
-        tree: &WidgetTree,
-        id: WidgetId,
-        out: &mut Vec<SelectorRef>,
-    ) {
+    fn candidates(&self, tree: &WidgetTree, id: WidgetId, out: &mut Vec<SelectorRef>) {
         out.clear();
         let node = &tree.nodes[id];
         out.extend_from_slice(&self.universal);
@@ -305,14 +239,12 @@ fn recompute_interactive(tree: &mut WidgetTree) {
         return;
     }
     let affected = collect_affected(tree, &index, &changed);
-    perf::time(Phase::Cascade, || recompute_nodes(tree, &index, &affected));
+    perf::time(Phase::Cascade, || {
+        recompute_nodes(tree, &index, &affected)
+    });
 }
 
-fn collect_affected(
-    tree: &WidgetTree,
-    index: &StyleIndex,
-    changed: &[WidgetId],
-) -> Vec<WidgetId> {
+fn collect_affected(tree: &WidgetTree, index: &StyleIndex, changed: &[WidgetId]) -> Vec<WidgetId> {
     let mut seen: HashSet<WidgetId> = HashSet::new();
     let mut out = Vec::new();
     let mut stack: Vec<WidgetId> = changed.to_vec();
@@ -330,35 +262,25 @@ fn collect_affected(
     out
 }
 
-fn recompute_all(
-    tree: &mut WidgetTree,
-    index: &StyleIndex,
-) {
+fn recompute_all(tree: &mut WidgetTree, index: &StyleIndex) {
     let ids: Vec<WidgetId> = tree.nodes.keys().collect();
     recompute_nodes(tree, index, &ids);
 }
 
-fn recompute_nodes(
-    tree: &mut WidgetTree,
-    index: &StyleIndex,
-    ids: &[WidgetId],
-) {
+fn recompute_nodes(tree: &mut WidgetTree, index: &StyleIndex, ids: &[WidgetId]) {
     let mut computed_map = HashMap::with_capacity(ids.len());
     {
         let mut caches = SelectorCaches::default();
         let mut candidates = Vec::new();
         let mut matched_keys: Vec<SelectorRef> = Vec::new();
 
-        let mut shared: HashMap<Vec<SelectorRef>, ComputedStyle> =
-            HashMap::new();
+        let mut shared: HashMap<Vec<SelectorRef>, ComputedStyle> = HashMap::new();
         for &id in ids {
             let element = ElementRef { tree, id };
             index.candidates(tree, id, &mut candidates);
             matched_keys.clear();
             for &(rule_idx, sel_idx) in &candidates {
-                let selector = &index.rules[rule_idx as usize]
-                    .selectors
-                    .slice()[sel_idx as usize];
+                let selector = &index.rules[rule_idx as usize].selectors.slice()[sel_idx as usize];
                 let mut ctx = MatchingContext::new(
                     MatchingMode::Normal,
                     None,
@@ -384,24 +306,18 @@ fn recompute_nodes(
                     let mut matched: Vec<(u32, u32, usize)> = Vec::new();
                     for &(rule_idx, sel_idx) in &matched_keys {
                         let rule = &index.rules[rule_idx as usize];
-                        let specificity = rule.selectors.slice()
-                            [sel_idx as usize]
-                            .specificity();
+                        let specificity = rule.selectors.slice()[sel_idx as usize].specificity();
                         matched.extend(
-                            (0..rule.declarations.len()).map(|decl_idx| {
-                                (specificity, rule_idx, decl_idx)
-                            }),
+                            (0..rule.declarations.len())
+                                .map(|decl_idx| (specificity, rule_idx, decl_idx)),
                         );
                     }
-                    matched.sort_by_key(|&(specificity, rule_idx, _)| {
-                        (specificity, rule_idx)
-                    });
+                    matched.sort_by_key(|&(specificity, rule_idx, _)| (specificity, rule_idx));
 
                     let mut computed = ComputedStyle::default();
                     let resolved = index.resolved.borrow();
                     for (_, rule_idx, decl_idx) in matched {
-                        let decl = &index.rules[rule_idx as usize].declarations
-                            [decl_idx];
+                        let decl = &index.rules[rule_idx as usize].declarations[decl_idx];
                         apply_declaration(
                             &mut computed,
                             &decl.name,
@@ -413,10 +329,7 @@ fn recompute_nodes(
                             apply_declaration(
                                 &mut computed,
                                 &decl.name,
-                                &values::resolve_var(
-                                    &decl.raw_value,
-                                    &resolved.custom_properties,
-                                ),
+                                &values::resolve_var(&decl.raw_value, &resolved.custom_properties),
                             );
                         }
                     } else {
@@ -427,6 +340,10 @@ fn recompute_nodes(
                 }
             };
             computed.is_hovered = tree.hovered_path.contains(&id);
+            computed.is_ancestor_hovered = std::iter::successors(tree.nodes[id].parent, |&parent| {
+                tree.nodes[parent].parent
+            })
+            .any(|parent| tree.hovered_path.contains(&parent));
             computed_map.insert(id, computed);
         }
     }
@@ -438,8 +355,7 @@ fn recompute_nodes(
             .widget
             .apply_text_style(&computed.text_layout);
         let node = &mut tree.nodes[id];
-        node.transitions
-            .update(&node.style, &computed);
+        node.transitions.update(&node.style, &computed);
         node.animations
             .update(&computed.animations, &index.resolved.borrow().keyframes);
         node.style = computed;
@@ -485,10 +401,7 @@ pub struct MatchedDeclaration {
     pub overridden: bool,
 }
 
-pub(crate) fn matched_rules(
-    tree: &WidgetTree,
-    id: WidgetId,
-) -> Vec<MatchedRule> {
+pub(crate) fn matched_rules(tree: &WidgetTree, id: WidgetId) -> Vec<MatchedRule> {
     let Some(index) = tree.rules.clone() else {
         return Vec::new();
     };
@@ -498,9 +411,7 @@ pub(crate) fn matched_rules(
     let mut caches = SelectorCaches::default();
     let mut matched: Vec<(u32, u32, u32)> = Vec::new();
     for &(rule_idx, sel_idx) in &candidates {
-        let selector = &index.rules[rule_idx as usize]
-            .selectors
-            .slice()[sel_idx as usize];
+        let selector = &index.rules[rule_idx as usize].selectors.slice()[sel_idx as usize];
         let mut ctx = MatchingContext::new(
             MatchingMode::Normal,
             None,
@@ -530,10 +441,7 @@ pub(crate) fn matched_rules(
                 overridden: !seen.insert(decl.name.clone()),
                 name: decl.name.clone(),
                 value: decl.raw_value.clone(),
-                resolved: values::resolve_var(
-                    &decl.raw_value,
-                    &resolved.custom_properties,
-                ),
+                resolved: values::resolve_var(&decl.raw_value, &resolved.custom_properties),
             })
             .collect::<Vec<_>>();
         out.push(MatchedRule {
@@ -569,15 +477,11 @@ pub(crate) fn matched_rules(
 fn collect_custom_properties(rules: &[StyleRule]) -> HashMap<String, String> {
     let mut props = HashMap::new();
     for rule in rules {
-        let theme = rule
-            .selectors
-            .slice()
-            .iter()
-            .any(|selector| {
-                selector.iter().any(|component| {
+        let theme = rule.selectors.slice().iter().any(|selector| {
+            selector.iter().any(|component| {
                 matches!(component, Component::Class(name) if name.0.starts_with("theme-"))
             })
-            });
+        });
         if theme {
             continue;
         }
@@ -590,23 +494,15 @@ fn collect_custom_properties(rules: &[StyleRule]) -> HashMap<String, String> {
     props
 }
 
-#[must_use]
-pub fn custom_properties_for(
-    rules: &[StyleRule],
-    theme: &str,
-) -> HashMap<String, String> {
+pub fn custom_properties_for(rules: &[StyleRule], theme: &str) -> HashMap<String, String> {
     let mut props = collect_custom_properties(rules);
     let class = format!("theme-{theme}");
     for rule in rules {
-        let matches = rule
-            .selectors
-            .slice()
-            .iter()
-            .any(|selector| {
-                selector
-                    .iter()
-                    .any(|component| matches!(component, Component::Class(name) if name.0 == class))
-            });
+        let matches = rule.selectors.slice().iter().any(|selector| {
+            selector
+                .iter()
+                .any(|component| matches!(component, Component::Class(name) if name.0 == class))
+        });
         if !matches {
             continue;
         }
@@ -616,14 +512,14 @@ pub fn custom_properties_for(
             }
         }
     }
+    // Runtime palette overrides win over both the base tokens and theme class.
+    for (name, value) in crate::theme_overrides_snapshot() {
+        props.insert(name, value);
+    }
     props
 }
 
-pub(super) fn apply_declaration(
-    computed: &mut ComputedStyle,
-    name: &str,
-    value: &str,
-) {
+pub(super) fn apply_declaration(computed: &mut ComputedStyle, name: &str, value: &str) {
     match name {
         "background-color" => {
             if let Some(color) = values::parse_color(value) {
@@ -639,18 +535,13 @@ pub(super) fn apply_declaration(
             computed.text_underline = value.trim() == "underline";
         }
         "white-space" => {
-            computed.text_layout.nowrap =
-                matches!(value.trim(), "nowrap" | "pre");
+            computed.text_layout.nowrap = matches!(value.trim(), "nowrap" | "pre");
         }
         "text-overflow" => {
             computed.text_layout.ellipsis = value.trim() == "ellipsis";
         }
         "-webkit-line-clamp" | "line-clamp" => {
-            computed.text_layout.line_clamp = value
-                .trim()
-                .parse::<u32>()
-                .ok()
-                .filter(|n| *n > 0);
+            computed.text_layout.line_clamp = value.trim().parse::<u32>().ok().filter(|n| *n > 0);
         }
         "corner-shape" => {
             computed.squircle = value.trim() == "squircle";
@@ -658,9 +549,7 @@ pub(super) fn apply_declaration(
         "border-radius" => {
             let parts: Vec<&str> = super::calc::split_tokens(value);
             match parts.as_slice() {
-                [single] if single.trim() == "50%" => {
-                    computed.corner_ellipse = true;
-                }
+                [single] if single.trim() == "50%" => computed.corner_ellipse = true,
                 [single] => {
                     computed.corner_ellipse = false;
                     if let Some(px) = values::parse_length_px(single) {
@@ -668,14 +557,10 @@ pub(super) fn apply_declaration(
                     }
                 }
                 [top_left, top_right, bottom_right, bottom_left] => {
-                    computed.corner_radius_top_left =
-                        values::parse_length_px(top_left);
-                    computed.corner_radius_top_right =
-                        values::parse_length_px(top_right);
-                    computed.corner_radius_bottom_right =
-                        values::parse_length_px(bottom_right);
-                    computed.corner_radius_bottom_left =
-                        values::parse_length_px(bottom_left);
+                    computed.corner_radius_top_left = values::parse_length_px(top_left);
+                    computed.corner_radius_top_right = values::parse_length_px(top_right);
+                    computed.corner_radius_bottom_right = values::parse_length_px(bottom_right);
+                    computed.corner_radius_bottom_left = values::parse_length_px(bottom_left);
                 }
                 _ => {}
             }
@@ -698,12 +583,8 @@ pub(super) fn apply_declaration(
         "flex-direction" => match value {
             "row" => computed.layout.flex_direction = FlexDirection::Row,
             "column" => computed.layout.flex_direction = FlexDirection::Column,
-            "row-reverse" => {
-                computed.layout.flex_direction = FlexDirection::RowReverse;
-            }
-            "column-reverse" => {
-                computed.layout.flex_direction = FlexDirection::ColumnReverse;
-            }
+            "row-reverse" => computed.layout.flex_direction = FlexDirection::RowReverse,
+            "column-reverse" => computed.layout.flex_direction = FlexDirection::ColumnReverse,
             _ => {}
         },
         "grid-template-columns" => {
@@ -899,23 +780,16 @@ pub(super) fn apply_declaration(
         | "animation-direction"
         | "animation-fill-mode"
         | "animation-play-state" => {
-            super::animation::apply_longhand(
-                &mut computed.animations,
-                name,
-                value,
-            );
+            super::animation::apply_longhand(&mut computed.animations, name, value);
         }
         "opacity" => {
             if let Ok(opacity) = value.parse::<f32>() {
-                computed.opacity =
-                    Some(opacity.clamp(0.0, 1.0)).filter(|o| *o < 1.0);
+                computed.opacity = Some(opacity.clamp(0.0, 1.0)).filter(|o| *o < 1.0);
             }
         }
 
         "flex" => {
-            if let Some((grow, shrink, basis)) =
-                values::parse_flex_shorthand(value)
-            {
+            if let Some((grow, shrink, basis)) = values::parse_flex_shorthand(value) {
                 computed.layout.flex_grow = grow;
                 computed.layout.flex_shrink = shrink;
                 computed.layout.flex_basis = basis;
@@ -989,8 +863,7 @@ pub(super) fn apply_declaration(
             }
         }
         "border" => {
-            if let Some((width, color)) = values::parse_border_shorthand(value)
-            {
+            if let Some((width, color)) = values::parse_border_shorthand(value) {
                 computed.border_width = width;
                 computed.border_color = Some(color);
 
@@ -1001,30 +874,25 @@ pub(super) fn apply_declaration(
                     top: side,
                     bottom: side,
                 };
-                computed.border_dashed = value
-                    .split_whitespace()
-                    .any(|token| token == "dashed");
+                computed.border_dashed = value.split_whitespace().any(|token| token == "dashed");
             }
         }
         "border-bottom" => {
-            if let Some((width, color)) = values::parse_border_shorthand(value)
-            {
+            if let Some((width, color)) = values::parse_border_shorthand(value) {
                 computed.border_bottom_width = width;
                 computed.border_bottom_color = Some(color);
                 computed.layout.border.bottom = LengthPercentage::length(width);
             }
         }
         "border-top" => {
-            if let Some((width, color)) = values::parse_border_shorthand(value)
-            {
+            if let Some((width, color)) = values::parse_border_shorthand(value) {
                 computed.border_top_width = width;
                 computed.border_top_color = Some(color);
                 computed.layout.border.top = LengthPercentage::length(width);
             }
         }
         "border-left" => {
-            if let Some((width, color)) = values::parse_border_shorthand(value)
-            {
+            if let Some((width, color)) = values::parse_border_shorthand(value) {
                 computed.border_left_width = width;
                 computed.border_left_color = Some(color);
                 computed.layout.border.left = LengthPercentage::length(width);
@@ -1032,8 +900,7 @@ pub(super) fn apply_declaration(
         }
 
         "border-right" => {
-            if let Some((width, color)) = values::parse_border_shorthand(value)
-            {
+            if let Some((width, color)) = values::parse_border_shorthand(value) {
                 computed.border_right_width = width;
                 computed.border_right_color = Some(color);
                 computed.layout.border.right = LengthPercentage::length(width);
@@ -1127,38 +994,21 @@ fn parse_justify_content(value: &str) -> Option<JustifyContent> {
 
 #[cfg(test)]
 mod hover_incremental_tests {
+    use crate::style::parser;
     use super::*;
-    use crate::{
-        style::parser,
-        widget::Widget,
-    };
+    use crate::widget::Widget;
 
     struct Plain;
     impl Widget for Plain {}
 
     #[test]
     fn hover_recomputes_the_changed_node_and_its_descendants() {
-        let mut tree =
-            WidgetTree::new(Box::new(Plain), ComputedStyle::default());
+        let mut tree = WidgetTree::new(Box::new(Plain), ComputedStyle::default());
         let root = tree.root;
-        let row = tree.add_child(
-            root,
-            "div",
-            Box::new(Plain),
-            ComputedStyle::default(),
-        );
-        let child = tree.add_child(
-            row,
-            "div",
-            Box::new(Plain),
-            ComputedStyle::default(),
-        );
-        tree.nodes[row]
-            .classes
-            .push("row".to_string());
-        tree.nodes[child]
-            .classes
-            .push("child".to_string());
+        let row = tree.add_child(root, "div", Box::new(Plain), ComputedStyle::default());
+        let child = tree.add_child(row, "div", Box::new(Plain), ComputedStyle::default());
+        tree.nodes[row].classes.push("row".to_string());
+        tree.nodes[child].classes.push("child".to_string());
 
         let sheet = parser::parse_stylesheet(
             ".row:hover { background-color: #ff0000; } .row:hover .child { color: #00ff00; }",
@@ -1264,11 +1114,9 @@ mod justify_content_tests {
 
 #[cfg(test)]
 mod theme_token_tests {
+    use crate::style::parser;
+    use crate::widget::primitives;
     use super::*;
-    use crate::{
-        style::parser,
-        widget::primitives,
-    };
 
     #[test]
     fn the_selected_theme_overrides_the_default_tokens() {
@@ -1280,14 +1128,11 @@ mod theme_token_tests {
         crate::set_theme_name("dark");
         let dark = custom_properties_for(&rules, &crate::theme_name());
         assert_eq!(
-            light
-                .get("background-primary")
-                .map(String::as_str),
+            light.get("background-primary").map(String::as_str),
             Some("#eeeeee")
         );
         assert_eq!(
-            dark.get("background-primary")
-                .map(String::as_str),
+            dark.get("background-primary").map(String::as_str),
             Some("#111111")
         );
     }
@@ -1303,9 +1148,7 @@ mod theme_token_tests {
             ComputedStyle::default(),
         );
         let root = tree.root;
-        tree.nodes[root]
-            .classes
-            .push("box".into());
+        tree.nodes[root].classes.push("box".into());
         apply_stylesheet(&mut tree, &rules);
         assert_eq!(
             tree.nodes[root].style.background,
@@ -1316,12 +1159,12 @@ mod theme_token_tests {
         recompute(&mut tree);
         assert_eq!(
             tree.nodes[root].style.background,
-            Some(skia_safe::Color::from_rgb(0xEE, 0xEE, 0xEE))
+            Some(skia_safe::Color::from_rgb(0xee, 0xee, 0xee))
         );
         assert!(!refresh_theme(&mut tree));
         assert_eq!(
             crate::theme_color("background-primary", skia_safe::Color::BLACK),
-            skia_safe::Color::from_rgb(0xEE, 0xEE, 0xEE)
+            skia_safe::Color::from_rgb(0xee, 0xee, 0xee)
         );
     }
 }

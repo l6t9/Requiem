@@ -1,14 +1,10 @@
+use crate::control;
+use crate::widget;
 use std::rc::Rc;
 
-use crate::{
-    control,
-    signal::Signal,
-    widget,
-    widget::{
-        Widget,
-        primitives::BoxWidget,
-    },
-};
+use crate::signal::Signal;
+use crate::widget::{Widget, WidgetId, WidgetTree};
+use crate::widget::primitives::BoxWidget;
 
 #[derive(Clone)]
 pub struct ClassBinding {
@@ -35,7 +31,7 @@ pub struct Node {
     pub classes: Vec<String>,
     pub dom_id: Option<String>,
     pub widget: Box<dyn Widget>,
-    pub children: Vec<Self>,
+    pub children: Vec<Node>,
 
     pub wants_focus: bool,
 
@@ -57,22 +53,23 @@ pub struct Node {
 
     pub reveal: Option<(String, f32)>,
 
-    pub reactive: Option<Rc<dyn Fn() -> Self>>,
+    pub reactive: Option<Rc<dyn Fn() -> Node>>,
 
     pub context_menu: Option<ContextMenuHandler>,
 
     pub retain: Option<Retain>,
 
     pub focus_ring_host: bool,
+
+    pub mount_hook: Option<MountHook>,
 }
+
+pub type MountHook = Rc<dyn Fn(&mut WidgetTree, WidgetId)>;
 
 pub type ContextMenuHandler = Rc<dyn Fn(f32, f32)>;
 
 impl Node {
-    pub fn new(
-        tag: &'static str,
-        widget: impl Widget + 'static,
-    ) -> Self {
+    pub fn new(tag: &'static str, widget: impl Widget + 'static) -> Self {
         Self {
             tag,
             classes: Vec::new(),
@@ -93,53 +90,37 @@ impl Node {
             context_menu: None,
             retain: None,
             focus_ring_host: false,
+            mount_hook: None,
         }
     }
 
-    #[must_use]
-    pub const fn retained(
-        mut self,
-        key: u64,
-        version: u64,
-    ) -> Self {
+    pub fn on_mount(mut self, hook: impl Fn(&mut WidgetTree, WidgetId) + 'static) -> Self {
+        self.mount_hook = Some(Rc::new(hook));
+        self
+    }
+
+    pub fn retained(mut self, key: u64, version: u64) -> Self {
         self.retain = Some(Retain::Tag(key, version));
         self
     }
 
-    #[must_use]
-    pub fn reuse(
-        key: u64,
-        version: u64,
-    ) -> Self {
-        let mut node = Self::new("div", BoxWidget);
+    pub fn reuse(key: u64, version: u64) -> Self {
+        let mut node = Node::new("div", BoxWidget);
         node.retain = Some(Retain::Reuse(key, version));
         node
     }
 
-    #[must_use]
-    pub fn class(
-        mut self,
-        class: impl Into<String>,
-    ) -> Self {
+    pub fn class(mut self, class: impl Into<String>) -> Self {
         self.classes.push(class.into());
         self
     }
 
-    #[must_use]
-    pub fn classes(
-        mut self,
-        classes: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Self {
-        self.classes
-            .extend(classes.into_iter().map(Into::into));
+    pub fn classes(mut self, classes: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.classes.extend(classes.into_iter().map(Into::into));
         self
     }
 
-    #[must_use]
-    pub fn style(
-        mut self,
-        css: impl AsRef<str>,
-    ) -> Self {
+    pub fn style(mut self, css: impl AsRef<str>) -> Self {
         let css = css.as_ref();
         self.inline_style = Some(match self.inline_style.take() {
             Some(existing) => format!("{existing}; {css}"),
@@ -148,88 +129,56 @@ impl Node {
         self
     }
 
-    #[must_use]
-    pub fn bind_style(
-        mut self,
-        style: Signal<String>,
-    ) -> Self {
+    pub fn bind_style(mut self, style: Signal<String>) -> Self {
         self.style_binding = Some(style);
         self
     }
 
-    #[must_use]
-    pub fn observe_size(
-        mut self,
-        size: Signal<(f32, f32)>,
-    ) -> Self {
+    pub fn observe_size(mut self, size: Signal<(f32, f32)>) -> Self {
         self.size_observer = Some(size);
         self
     }
 
-    #[must_use]
-    pub fn observe_rect(
-        mut self,
-        rect: Signal<widget::AbsoluteRect>,
-    ) -> Self {
+    pub fn observe_rect(mut self, rect: Signal<widget::AbsoluteRect>) -> Self {
         self.rect_observer = Some(rect);
         self
     }
 
-    #[must_use]
-    pub fn reveal_when_requested(
-        mut self,
-        key: impl Into<String>,
-        padding: f32,
-    ) -> Self {
+    pub fn reveal_when_requested(mut self, key: impl Into<String>, padding: f32) -> Self {
         self.reveal = Some((key.into(), padding));
         self
     }
 
-    #[must_use]
-    pub fn dom_id(
-        mut self,
-        id: impl Into<String>,
-    ) -> Self {
+    pub fn dom_id(mut self, id: impl Into<String>) -> Self {
         self.dom_id = Some(id.into());
         self
     }
 
-    #[must_use]
-    pub fn child(
-        mut self,
-        child: Self,
-    ) -> Self {
+    pub fn child(mut self, child: Node) -> Self {
         self.children.push(child);
         self
     }
 
-    #[must_use]
-    pub fn children(
-        mut self,
-        children: impl IntoIterator<Item = Self>,
-    ) -> Self {
+    pub fn children(mut self, children: impl IntoIterator<Item = Node>) -> Self {
         self.children.extend(children);
         self
     }
 
-    #[must_use]
-    pub const fn wants_focus(mut self) -> Self {
+    pub fn wants_focus(mut self) -> Self {
         self.wants_focus = true;
         self
     }
 
-    #[must_use]
-    pub const fn focus_scope(mut self) -> Self {
+    pub fn focus_scope(mut self) -> Self {
         self.wants_focus_scope = true;
         self
     }
 
-    #[must_use]
-    pub const fn focus_ring_host(mut self) -> Self {
+    pub fn focus_ring_host(mut self) -> Self {
         self.focus_ring_host = true;
         self
     }
-    #[must_use]
+
     pub fn bind_class(
         mut self,
         signal: Signal<bool>,
@@ -243,7 +192,7 @@ impl Node {
         });
         self
     }
-    #[must_use]
+
     pub fn bind_image(
         mut self,
         tick: Signal<u64>,
@@ -257,9 +206,8 @@ impl Node {
     }
 
     #[track_caller]
-    pub fn reactive(render: impl Fn() -> Self + 'static) -> Self {
-        let mut node = Self::new("div", BoxWidget)
-            .style("display: flex; flex-direction: column");
+    pub fn reactive(render: impl Fn() -> Node + 'static) -> Node {
+        let mut node = Node::new("div", BoxWidget).style("display: flex; flex-direction: column");
         let origin = std::panic::Location::caller();
         node.reactive = Some(Rc::new(move || {
             control::set_current_origin(origin);
@@ -268,20 +216,12 @@ impl Node {
         node
     }
 
-    #[must_use]
-    pub fn on_context_menu(
-        mut self,
-        handler: impl Fn(f32, f32) + 'static,
-    ) -> Self {
+    pub fn on_context_menu(mut self, handler: impl Fn(f32, f32) + 'static) -> Self {
         self.context_menu = Some(Rc::new(handler));
         self
     }
 
-    #[must_use]
-    pub fn bind_text(
-        mut self,
-        text: Signal<String>,
-    ) -> Self {
+    pub fn bind_text(mut self, text: Signal<String>) -> Self {
         self.text_binding = Some(text);
         self
     }
@@ -289,16 +229,16 @@ impl Node {
 
 impl Default for Node {
     fn default() -> Self {
-        Self::new("div", BoxWidget)
+        Node::new("div", BoxWidget)
     }
 }
 
-impl From<Vec<Self>> for Node {
-    fn from(mut nodes: Vec<Self>) -> Self {
+impl From<Vec<Node>> for Node {
+    fn from(mut nodes: Vec<Node>) -> Self {
         match nodes.len() {
-            0 => Self::default(),
+            0 => Node::default(),
             1 => nodes.pop().expect("len() == 1"),
-            _ => Self::new("div", BoxWidget).children(nodes),
+            _ => Node::new("div", BoxWidget).children(nodes),
         }
     }
 }

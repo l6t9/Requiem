@@ -55,26 +55,21 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Self; 5] = [
-        Self::Navigation,
-        Self::Chat,
-        Self::VoiceAndVideo,
-        Self::Miscellaneous,
-        Self::Message,
+    pub const ALL: [Group; 5] = [
+        Group::Navigation,
+        Group::Chat,
+        Group::VoiceAndVideo,
+        Group::Miscellaneous,
+        Group::Message,
     ];
 
-    #[must_use]
     pub fn title(self) -> String {
         match self {
-            Self::Navigation => requiem_i18n::t!("keybinds-group-navigation"),
-            Self::Chat => requiem_i18n::t!("keybinds-group-chat"),
-            Self::VoiceAndVideo => {
-                requiem_i18n::t!("keybinds-group-voice-and-video")
-            }
-            Self::Miscellaneous => {
-                requiem_i18n::t!("keybinds-group-miscellaneous")
-            }
-            Self::Message => requiem_i18n::t!("keybinds-group-messages"),
+            Group::Navigation => requiem_i18n::t!("keybinds-group-navigation"),
+            Group::Chat => requiem_i18n::t!("keybinds-group-chat"),
+            Group::VoiceAndVideo => requiem_i18n::t!("keybinds-group-voice-and-video"),
+            Group::Miscellaneous => requiem_i18n::t!("keybinds-group-miscellaneous"),
+            Group::Message => requiem_i18n::t!("keybinds-group-messages"),
         }
     }
 }
@@ -271,9 +266,9 @@ pub fn action_for(chord: &Chord) -> Option<Action> {
         BINDINGS
             .iter()
             .flat_map(|b| {
-                b.binds.iter().filter_map(move |bind| {
-                    Chord::parse(bind).map(|chord| (chord, b.action))
-                })
+                b.binds
+                    .iter()
+                    .filter_map(move |bind| Chord::parse(bind).map(|chord| (chord, b.action)))
             })
             .collect()
     });
@@ -466,7 +461,6 @@ pub const ENTRIES: &[Entry] = &[
     },
 ];
 
-#[must_use]
 pub fn keycaps(bind: &str) -> Vec<String> {
     bind.split('+')
         .map(|part| match part {
@@ -490,21 +484,16 @@ pub fn keycaps(bind: &str) -> Vec<String> {
         .collect()
 }
 
-#[must_use]
 pub fn display_groups(binds: &[&str]) -> Vec<Vec<String>> {
     let split = |bind: &str| -> (String, String) {
         match bind.rsplit_once('+') {
-            Some((mods, key)) if !mods.is_empty() => {
-                (mods.to_string(), key.to_string())
-            }
+            Some((mods, key)) if !mods.is_empty() => (mods.to_string(), key.to_string()),
             _ => (String::new(), bind.to_string()),
         }
     };
     let parts: Vec<(String, String)> = binds.iter().map(|b| split(b)).collect();
     if parts.len() > 1
-        && parts
-            .iter()
-            .all(|(mods, _)| *mods == parts[0].0)
+        && parts.iter().all(|(mods, _)| *mods == parts[0].0)
         && matches!(
             parts[0].1.as_str(),
             "up" | "down" | "left" | "right" | "pageup" | "pagedown"
@@ -520,23 +509,15 @@ pub fn display_groups(binds: &[&str]) -> Vec<Vec<String>> {
                 .rev()
                 .collect()
         };
-        caps.extend(
-            parts
-                .iter()
-                .flat_map(|(_, key)| keycaps(key)),
-        );
+        caps.extend(parts.iter().flat_map(|(_, key)| keycaps(key)));
         return vec![caps];
     }
-    binds
-        .iter()
-        .map(|b| keycaps(b))
-        .collect()
+    binds.iter().map(|b| keycaps(b)).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
-
     use super::*;
 
     #[test]
@@ -578,10 +559,7 @@ mod tests {
 
     #[test]
     fn up_and_down_share_their_modifiers() {
-        assert_eq!(
-            display_groups(&["alt+up", "alt+down"]),
-            [["ALT", "↑", "↓"]]
-        );
+        assert_eq!(display_groups(&["alt+up", "alt+down"]), [["ALT", "↑", "↓"]]);
         assert_eq!(display_groups(&["pageup", "pagedown"]), [["PGUP", "PGDN"]]);
         assert_eq!(display_groups(&["mod+k"]), [["CTRL", "K"]]);
         assert_eq!(display_groups(&["mod+shift+n", "mod+t"]).len(), 2);

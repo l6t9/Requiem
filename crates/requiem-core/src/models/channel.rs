@@ -1,16 +1,8 @@
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
 use super::id::{
     Id,
-    marker::{
-        ChannelMarker,
-        GuildMarker,
-        MessageMarker,
-        UserMarker,
-    },
+    marker::{ChannelMarker, GuildMarker, MessageMarker, UserMarker},
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -71,7 +63,7 @@ pub struct ThreadMetadata {
     pub create_timestamp: Option<String>,
 }
 
-const fn default_auto_archive() -> u32 {
+fn default_auto_archive() -> u32 {
     1440
 }
 
@@ -93,25 +85,20 @@ pub struct ThreadMember {
 impl Channel {
     pub const OBFUSCATED: u64 = 1 << 17;
 
-    #[must_use]
     pub fn is_obfuscated(&self) -> bool {
-        self.flags & Self::OBFUSCATED != 0
-            || self.name.as_deref() == Some("___hidden___")
+        self.flags & Self::OBFUSCATED != 0 || self.name.as_deref() == Some("___hidden___")
     }
 
-    #[must_use]
     pub const fn is_thread(&self) -> bool {
         matches!(self.kind, 10..=12)
     }
 
-    #[must_use]
     pub fn is_archived_thread(&self) -> bool {
         self.thread_metadata
             .as_ref()
             .is_some_and(|metadata| metadata.archived)
     }
 
-    #[must_use]
     pub fn is_locked_thread(&self) -> bool {
         self.thread_metadata
             .as_ref()

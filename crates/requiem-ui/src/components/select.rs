@@ -1,47 +1,25 @@
-use std::{
-    mem,
-    rc::Rc,
-};
-
+use crate::classes::select as classes_select;
+use crate::classes::select as cls;
+use crate::colors::{INPUT_PLACEHOLDER, TEXT_DEFAULT, TEXT_MUTED, TEXT_SECONDARY, TEXT_STRONG};
+use crate::components::TextInputProps;
+use crate::components;
+use crate::event::NamedKey;
+use crate::font_system;
+use crate::icon_handle;
+use crate::icons;
+use crate::widget::anim::ToggleState;
+use crate::widget::primitives::CheckboxWidget;
 use skia_safe::font_style::Weight;
+use std::mem;
+use std::rc::Rc;
 
-use super::{
-    container::div,
-    text::{
-        TextProps,
-        text,
-    },
-};
-use crate::{
-    classes::{
-        select as classes_select,
-        select as cls,
-    },
-    colors::{
-        INPUT_PLACEHOLDER,
-        TEXT_DEFAULT,
-        TEXT_MUTED,
-        TEXT_SECONDARY,
-        TEXT_STRONG,
-    },
-    components,
-    components::TextInputProps,
-    event::NamedKey,
-    font_system,
-    font_system::TextFonts,
-    icon_handle,
-    icons,
-    node::Node,
-    widget::{
-        anim::ToggleState,
-        primitives::{
-            ButtonWidget,
-            CheckboxWidget,
-            ChevronWidget,
-            PopoverPanelWidget,
-        },
-    },
-};
+use crate::font_system::TextFonts;
+
+use crate::node::Node;
+use crate::widget::primitives::{ButtonWidget, ChevronWidget, PopoverPanelWidget};
+
+use super::container::div;
+use super::text::{TextProps, text};
 
 pub struct SelectOption {
     pub value: String,
@@ -63,10 +41,7 @@ pub struct SelectOption {
 }
 
 impl SelectOption {
-    pub fn new(
-        value: impl Into<String>,
-        label: impl Into<String>,
-    ) -> Self {
+    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             value: value.into(),
             label: label.into(),
@@ -79,56 +54,32 @@ impl SelectOption {
         }
     }
 
-    #[must_use]
-    pub fn with_selected_label(
-        mut self,
-        label: impl Into<String>,
-    ) -> Self {
+    pub fn with_selected_label(mut self, label: impl Into<String>) -> Self {
         self.selected_label = Some(label.into());
         self
     }
 
-    #[must_use]
-    pub fn with_description(
-        mut self,
-        description: impl Into<String>,
-    ) -> Self {
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
-    #[must_use]
-    pub fn with_group(
-        mut self,
-        group: impl Into<String>,
-    ) -> Self {
+    pub fn with_group(mut self, group: impl Into<String>) -> Self {
         self.group = Some(group.into());
         self
     }
 
-    #[must_use]
-    pub fn with_leading(
-        mut self,
-        node: Node,
-    ) -> Self {
+    pub fn with_leading(mut self, node: Node) -> Self {
         self.leading = Some(node);
         self
     }
 
-    #[must_use]
-    pub fn with_trailing(
-        mut self,
-        node: Node,
-    ) -> Self {
+    pub fn with_trailing(mut self, node: Node) -> Self {
         self.trailing = Some(node);
         self
     }
 
-    #[must_use]
-    pub const fn disabled(
-        mut self,
-        disabled: bool,
-    ) -> Self {
+    pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
@@ -145,7 +96,7 @@ pub struct OnToggle(pub Rc<dyn Fn()>);
 
 impl<F: Fn() + 'static> From<F> for OnToggle {
     fn from(f: F) -> Self {
-        Self(Rc::new(f))
+        OnToggle(Rc::new(f))
     }
 }
 
@@ -154,7 +105,7 @@ pub struct OnSelect(pub Rc<dyn Fn(String)>);
 
 impl<F: Fn(String) + 'static> From<F> for OnSelect {
     fn from(f: F) -> Self {
-        Self(Rc::new(f))
+        OnSelect(Rc::new(f))
     }
 }
 
@@ -237,10 +188,7 @@ crate::builder_fields!(SelectProps {
 });
 
 impl SelectProps {
-    pub fn new(
-        on_toggle: impl Into<OnToggle>,
-        on_select: impl Into<OnSelect>,
-    ) -> Self {
+    pub fn new(on_toggle: impl Into<OnToggle>, on_select: impl Into<OnSelect>) -> Self {
         Self {
             options: Vec::new(),
             trigger_leading: None,
@@ -265,16 +213,12 @@ impl SelectProps {
         }
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         select(self)
     }
 }
 
-fn filter_options(
-    options: Vec<SelectOption>,
-    query: &str,
-) -> Vec<SelectOption> {
+fn filter_options(options: Vec<SelectOption>, query: &str) -> Vec<SelectOption> {
     if query.is_empty() {
         return options;
     }
@@ -292,11 +236,7 @@ fn filter_options(
     prefix
 }
 
-fn step_active(
-    rows: &[(String, bool)],
-    from: usize,
-    step: isize,
-) -> usize {
+fn step_active(rows: &[(String, bool)], from: usize, step: isize) -> usize {
     let len = rows.len() as isize;
     let mut at = from as isize;
     for _ in 0..rows.len() {
@@ -308,11 +248,7 @@ fn step_active(
     from
 }
 
-fn tag(
-    label: String,
-    on_remove: impl FnMut() + 'static,
-    fonts: &TextFonts,
-) -> Node {
+fn tag(label: String, on_remove: impl FnMut() + 'static, fonts: &TextFonts) -> Node {
     div()
         .class(classes_select::TAG)
         .child(text(TextProps {
@@ -332,7 +268,6 @@ fn tag(
         )
 }
 
-#[must_use]
 pub fn select(mut props: SelectProps) -> Node {
     let fonts = font_system::resolve(props.fonts);
     let inert = props.read_only || props.disabled;
@@ -342,17 +277,8 @@ pub fn select(mut props: SelectProps) -> Node {
     let searchable_label = props
         .selected
         .as_deref()
-        .and_then(|value| {
-            props
-                .options
-                .iter()
-                .find(|o| o.value == value)
-        })
-        .map(|o| {
-            o.selected_label
-                .clone()
-                .unwrap_or_else(|| o.label.clone())
-        });
+        .and_then(|value| props.options.iter().find(|o| o.value == value))
+        .map(|o| o.selected_label.clone().unwrap_or_else(|| o.label.clone()));
     if let Some(search) = &search {
         props.options = filter_options(
             mem::take(&mut props.options),
@@ -370,8 +296,7 @@ pub fn select(mut props: SelectProps) -> Node {
     if !inert {
         trigger_btn = trigger_btn.with_on_click(move || toggle());
     }
-    let chevron =
-        ChevronWidget::new(icons::CHEVRON_LARGE_DOWN, TEXT_STRONG, open);
+    let chevron = ChevronWidget::new(icons::CHEVRON_LARGE_DOWN, TEXT_STRONG, open);
     let mut trigger_box = div().class(cls::TRIGGER_BOX);
     if props.text_only {
         trigger_box = trigger_box.class(cls::TRIGGER_BOX_TEXT_ONLY);
@@ -398,20 +323,9 @@ pub fn select(mut props: SelectProps) -> Node {
             .take()
             .filter(|_| has_value && search.query.is_none())
         {
-            trigger_box = trigger_box.child(
-                div()
-                    .class(cls::TRIGGER_LEADING)
-                    .child(leading),
-            );
+            trigger_box = trigger_box.child(div().class(cls::TRIGGER_LEADING).child(leading));
         }
-        let (
-            on_query,
-            on_active,
-            on_select_key,
-            toggle_key,
-            toggle_focus,
-            toggle_change,
-        ) = (
+        let (on_query, on_active, on_select_key, toggle_key, toggle_focus, toggle_change) = (
             search.on_query.clone(),
             search.on_active.clone(),
             props.on_select.0.clone(),
@@ -419,13 +333,13 @@ pub fn select(mut props: SelectProps) -> Node {
             props.on_toggle.0.clone(),
             props.on_toggle.0.clone(),
         );
-        let (active, rows) = (search.active, rows_for_keys);
+        let (active, rows) = (search.active, rows_for_keys.clone());
         let input = TextInputProps::new()
             .text(
                 search
                     .query
                     .clone()
-                    .or(searchable_label)
+                    .or(searchable_label.clone())
                     .unwrap_or_default(),
             )
             .placeholder(props.placeholder.clone())
@@ -441,32 +355,35 @@ pub fn select(mut props: SelectProps) -> Node {
                     toggle_focus();
                 }
             })
-            .key_hook(move |key: NamedKey, _shift: bool, _text: &str| match key
-            {
-                NamedKey::ArrowDown | NamedKey::ArrowUp => {
-                    if !open {
-                        toggle_key();
-                    } else if !rows.is_empty() {
-                        on_active(step_active(
-                            &rows,
-                            active,
-                            if key == NamedKey::ArrowDown { 1 } else { -1 },
-                        ));
+            .key_hook(
+                move |key: NamedKey, _shift: bool, _text: &str| {
+                    match key {
+                        NamedKey::ArrowDown | NamedKey::ArrowUp => {
+                            if !open {
+                                toggle_key();
+                            } else if !rows.is_empty() {
+                                on_active(step_active(
+                                    &rows,
+                                    active,
+                                    if key == NamedKey::ArrowDown { 1 } else { -1 },
+                                ));
+                            }
+                            true
+                        }
+                        NamedKey::Enter if open => {
+                            if let Some((value, false)) = rows.get(active) {
+                                on_select_key(value.clone());
+                            }
+                            true
+                        }
+                        NamedKey::Escape if open => {
+                            toggle_key();
+                            true
+                        }
+                        _ => false,
                     }
-                    true
-                }
-                NamedKey::Enter if open => {
-                    if let Some((value, false)) = rows.get(active) {
-                        on_select_key(value.clone());
-                    }
-                    true
-                }
-                NamedKey::Escape if open => {
-                    toggle_key();
-                    true
-                }
-                _ => false,
-            })
+                },
+            )
             .build()
             .class(cls::SEARCH_INPUT);
         trigger_box = trigger_box.child(input);
@@ -475,11 +392,7 @@ pub fn select(mut props: SelectProps) -> Node {
             .take()
             .filter(|_| has_value && search.query.is_none())
         {
-            trigger_box = trigger_box.child(
-                div()
-                    .class(cls::TRIGGER_TRAILING)
-                    .child(trailing),
-            );
+            trigger_box = trigger_box.child(div().class(cls::TRIGGER_TRAILING).child(trailing));
         }
     } else if props.multiple && has_value {
         let mut tags = div().class(cls::TAGS);
@@ -491,30 +404,15 @@ pub fn select(mut props: SelectProps) -> Node {
                 .map_or_else(|| value.clone(), |o| o.label.clone());
             let on_select = props.on_select.0.clone();
             let value = value.clone();
-            tags = tags.child(tag(
-                label,
-                move || on_select(value.clone()),
-                &fonts,
-            ));
+            tags = tags.child(tag(label, move || on_select(value.clone()), &fonts));
         }
-        trigger_box = trigger_box
-            .class(cls::TRIGGER_BOX_TAGS)
-            .child(tags);
+        trigger_box = trigger_box.class(cls::TRIGGER_BOX_TAGS).child(tags);
     } else {
         let selected_label = props
             .selected
             .as_deref()
-            .and_then(|value| {
-                props
-                    .options
-                    .iter()
-                    .find(|o| o.value == value)
-            })
-            .map(|o| {
-                o.selected_label
-                    .clone()
-                    .unwrap_or_else(|| o.label.clone())
-            });
+            .and_then(|value| props.options.iter().find(|o| o.value == value))
+            .map(|o| o.selected_label.clone().unwrap_or_else(|| o.label.clone()));
         let (label_text, label_color) = match selected_label {
             Some(label) => (label, TEXT_DEFAULT),
             None => (props.placeholder.clone(), INPUT_PLACEHOLDER),
@@ -524,15 +422,8 @@ pub fn select(mut props: SelectProps) -> Node {
         } else {
             Weight::NORMAL
         };
-        if let Some(leading) = props
-            .trigger_leading
-            .filter(|_| has_value)
-        {
-            trigger_box = trigger_box.child(
-                div()
-                    .class(cls::TRIGGER_LEADING)
-                    .child(leading),
-            );
+        if let Some(leading) = props.trigger_leading.filter(|_| has_value) {
+            trigger_box = trigger_box.child(div().class(cls::TRIGGER_LEADING).child(leading));
         }
         trigger_box = trigger_box.child(
             text(TextProps {
@@ -546,36 +437,21 @@ pub fn select(mut props: SelectProps) -> Node {
             })
             .class(cls::TRIGGER_LABEL),
         );
-        if let Some(trailing) = props
-            .trigger_trailing
-            .filter(|_| has_value)
-        {
-            trigger_box = trigger_box.child(
-                div()
-                    .class(cls::TRIGGER_TRAILING)
-                    .child(trailing),
-            );
+        if let Some(trailing) = props.trigger_trailing.filter(|_| has_value) {
+            trigger_box = trigger_box.child(div().class(cls::TRIGGER_TRAILING).child(trailing));
         }
     }
-    if let Some(on_clear) = props
-        .on_clear
-        .filter(|_| has_value && !inert)
-    {
+    if let Some(on_clear) = props.on_clear.filter(|_| has_value && !inert) {
         let clear = on_clear.0.clone();
         trigger_box = trigger_box.child(
-            Node::new(
-                "button",
-                ButtonWidget::new().with_on_click(move || clear()),
-            )
-            .class(cls::CLEAR)
-            .child(
-                super::icon::icon(icons::X_SMALL, TEXT_SECONDARY)
-                    .class(cls::CLEAR_ICON),
-            ),
+            Node::new("button", ButtonWidget::new().with_on_click(move || clear()))
+                .class(cls::CLEAR)
+                .child(
+                    super::icon::icon(icons::X_SMALL, TEXT_SECONDARY).class(cls::CLEAR_ICON),
+                ),
         );
     }
-    let trigger_box =
-        trigger_box.child(Node::new("span", chevron).class(cls::CHEVRON));
+    let trigger_box = trigger_box.child(Node::new("span", chevron).class(cls::CHEVRON));
     let mut trigger = Node::new("label", trigger_btn)
         .class(cls::TRIGGER_ROW)
         .child(trigger_box);
@@ -604,23 +480,17 @@ pub fn select(mut props: SelectProps) -> Node {
         for (index, option) in props.options.into_iter().enumerate() {
             if option.group.is_some() && option.group != current_group {
                 current_group = option.group.clone();
-                rows.push(
-                    div()
-                        .class(cls::GROUP_HEADER)
-                        .child(text(TextProps {
-                            content: option.group.clone().unwrap_or_default(),
-                            size: 14.0,
-                            color: TEXT_MUTED,
-                            weight: Weight::SEMI_BOLD.into(),
-                            fonts: Some(fonts.clone()),
-                            ..Default::default()
-                        })),
-                );
+                rows.push(div().class(cls::GROUP_HEADER).child(text(TextProps {
+                    content: option.group.clone().unwrap_or_default(),
+                    size: 14.0,
+                    color: TEXT_MUTED,
+                    weight: Weight::SEMI_BOLD.into(),
+                    fonts: Some(fonts.clone()),
+                    ..Default::default()
+                })));
             }
             let is_selected = if props.multiple {
-                props
-                    .selected_values
-                    .contains(&option.value)
+                props.selected_values.contains(&option.value)
             } else {
                 props.selected.as_deref() == Some(option.value.as_str())
             };
@@ -628,17 +498,13 @@ pub fn select(mut props: SelectProps) -> Node {
             let on_select = props.on_select.0.clone();
             let mut option_btn = ButtonWidget::new();
             if !option.disabled {
-                option_btn =
-                    option_btn.with_on_click(move || on_select(value.clone()));
+                option_btn = option_btn.with_on_click(move || on_select(value.clone()));
             }
             let mut row = Node::new("button", option_btn).class(cls::OPTION);
             if is_selected && !props.multiple {
                 row = row.class(cls::OPTION_SELECTED);
             }
-            if search
-                .as_ref()
-                .is_some_and(|s| s.active == index)
-            {
+            if search.as_ref().is_some_and(|s| s.active == index) {
                 row = row.class(cls::OPTION_ACTIVE);
             }
             if option.disabled {
@@ -647,15 +513,13 @@ pub fn select(mut props: SelectProps) -> Node {
             if let Some(leading) = option.leading {
                 row = row.child(div().class(cls::LEADING).child(leading));
             }
-            let mut labels = div()
-                .class(cls::OPTION_LABELS)
-                .child(text(TextProps {
-                    content: option.label,
-                    size: 16.0,
-                    color: TEXT_STRONG,
-                    fonts: Some(fonts.clone()),
-                    ..Default::default()
-                }));
+            let mut labels = div().class(cls::OPTION_LABELS).child(text(TextProps {
+                content: option.label,
+                size: 16.0,
+                color: TEXT_STRONG,
+                fonts: Some(fonts.clone()),
+                ..Default::default()
+            }));
             if let Some(description) = option.description {
                 labels = labels.child(text(TextProps {
                     content: description,
@@ -673,7 +537,9 @@ pub fn select(mut props: SelectProps) -> Node {
                 row = row.child(
                     Node::new(
                         "div",
-                        CheckboxWidget::new(ToggleState::new(is_selected)),
+                        CheckboxWidget::new(
+                            ToggleState::new(is_selected),
+                        ),
                     )
                     .class(cls::CHECK),
                 );
@@ -686,17 +552,13 @@ pub fn select(mut props: SelectProps) -> Node {
             rows.push(row);
         }
         if search.is_some() && rows.is_empty() {
-            rows.push(
-                div()
-                    .class(cls::EMPTY)
-                    .child(text(TextProps {
-                        content: requiem_i18n::t!("ui-select-no-results"),
-                        size: 14.0,
-                        color: TEXT_MUTED,
-                        fonts: Some(fonts),
-                        ..Default::default()
-                    })),
-            );
+            rows.push(div().class(cls::EMPTY).child(text(TextProps {
+                content: requiem_i18n::t!("ui-select-no-results"),
+                size: 14.0,
+                color: TEXT_MUTED,
+                fonts: Some(fonts.clone()),
+                ..Default::default()
+            })));
         }
         panel = if scrolls {
             panel.child(
@@ -723,15 +585,11 @@ mod search_tests {
     use super::*;
 
     fn labels(options: &[SelectOption]) -> Vec<&str> {
-        options
-            .iter()
-            .map(|o| o.label.as_str())
-            .collect()
+        options.iter().map(|o| o.label.as_str()).collect()
     }
 
     #[test]
-    fn typing_keeps_labels_that_start_with_it_first_then_those_that_contain_it()
-    {
+    fn typing_keeps_labels_that_start_with_it_first_then_those_that_contain_it() {
         let options = [
             "Samsung",
             "Microsoft 3D Fluent",

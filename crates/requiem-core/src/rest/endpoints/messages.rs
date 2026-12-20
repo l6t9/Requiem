@@ -1,29 +1,15 @@
-use std::{
-    time,
-    time::SystemTime,
-};
-
+use crate::models::id;
+use crate::plugins::IncomingSource;
+use crate::plugins;
+use crate::rest::RequestExtras;
 use serde::Serialize;
+use std::time::SystemTime;
+use std::time;
 
-use super::super::{
-    HttpClient,
-    RestError,
-};
-use crate::{
-    models::{
-        Id,
-        Message,
-        id,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-            MessageMarker,
-        },
-    },
-    plugins,
-    plugins::IncomingSource,
-    rest::RequestExtras,
-};
+use crate::models::id::marker::{ChannelMarker, GuildMarker, MessageMarker, StickerMarker};
+use crate::models::{Id, Message};
+
+use super::super::{HttpClient, RestError};
 
 async fn history(messages: Vec<Message>) -> Result<Vec<Message>, RestError> {
     plugins::transform(&messages, IncomingSource::History).await;
@@ -46,9 +32,7 @@ pub async fn get_channel_messages_before(
         .request_with::<()>(
             "GET /channels/:id/messages",
             wreq::Method::GET,
-            &format!(
-                "/channels/{channel_id}/messages?before={before}&limit={limit}"
-            ),
+            &format!("/channels/{channel_id}/messages?before={before}&limit={limit}"),
             None,
             &RequestExtras {
                 retries: 2,
@@ -69,9 +53,7 @@ pub async fn get_channel_messages_after(
         .request_with::<()>(
             "GET /channels/:id/messages",
             wreq::Method::GET,
-            &format!(
-                "/channels/{channel_id}/messages?after={after}&limit={limit}"
-            ),
+            &format!("/channels/{channel_id}/messages?after={after}&limit={limit}"),
             None,
             &RequestExtras {
                 retries: 2,
@@ -92,9 +74,7 @@ pub async fn get_channel_messages_around(
         .request_with::<()>(
             "GET /channels/:id/messages",
             wreq::Method::GET,
-            &format!(
-                "/channels/{channel_id}/messages?around={around}&limit={limit}"
-            ),
+            &format!("/channels/{channel_id}/messages?around={around}&limit={limit}"),
             None,
             &RequestExtras {
                 retries: 2,
@@ -134,12 +114,22 @@ pub struct ReplyTo {
     pub pings: bool,
 }
 
+/// Identifies the message being forwarded, including the guild it came from when applicable.
+#[derive(Debug, Clone, Copy)]
+pub struct ForwardSource {
+    pub message_id: Id<MessageMarker>,
+    pub channel_id: Id<ChannelMarker>,
+    pub guild_id: Option<Id<GuildMarker>>,
+}
+
 #[derive(Serialize)]
 struct MessageReferencePayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     guild_id: Option<String>,
     channel_id: String,
     message_id: String,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    kind: Option<u8>,
 }
 
 #[derive(Serialize)]
@@ -162,10 +152,11 @@ pub struct SendBody<'a> {
     flags: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     attachments: Option<&'a [super::attachments::MessageAttachmentRef]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sticker_ids: Option<Vec<String>>,
 }
 
 impl<'a> SendBody<'a> {
-    #[must_use]
     pub fn new(
         content: &'a str,
         nonce: &'a str,
@@ -181,15 +172,60 @@ impl<'a> SendBody<'a> {
                 guild_id: r.guild_id.map(|g| g.to_string()),
                 channel_id: r.channel_id.to_string(),
                 message_id: r.message_id.to_string(),
+                kind: None,
             }),
-            allowed_mentions: reply.filter(|r| !r.pings).map(|_| {
-                AllowedMentionsPayload {
-                    parse: ["users", "roles", "everyone"],
-                    replied_user: false,
-                }
+            allowed_mentions: reply.filter(|r| !r.pings).map(|_| AllowedMentionsPayload {
+                parse: ["users", "roles", "everyone"],
+                replied_user: false,
             }),
             flags: 0,
             attachments,
+            sticker_ids: None,
+        }
+    }
+
+    /// A sticker-only message still goes through the normal send body, but carries
+    /// Discord's `sticker_ids` array instead of writing anything into `content`.
+    pub fn stickers(
+        content: &'a str,
+        nonce: &'a str,
+        sticker_ids: &'a [Id<StickerMarker>],
+    ) -> Self {
+        Self {
+            mobile_network_type: "unknown",
+            content,
+            nonce,
+            tts: false,
+            message_reference: None,
+            allowed_mentions: None,
+            flags: 0,
+            attachments: None,
+            sticker_ids: Some(sticker_ids.iter().map(ToString::to_string).collect()),
+        }
+    }
+
+    /// Discord forwards are a message with `message_reference.type == 1`, not a reply.
+    /// `content` is the optional comment the user added in the forward dialog.
+    pub fn forward(
+        content: &'a str,
+        nonce: &'a str,
+        source: ForwardSource,
+    ) -> Self {
+        Self {
+            mobile_network_type: "unknown",
+            content,
+            nonce,
+            tts: false,
+            message_reference: Some(MessageReferencePayload {
+                guild_id: source.guild_id.map(|g| g.to_string()),
+                channel_id: source.channel_id.to_string(),
+                message_id: source.message_id.to_string(),
+                kind: Some(1),
+            }),
+            allowed_mentions: None,
+            flags: 0,
+            attachments: None,
+            sticker_ids: None,
         }
     }
 }
@@ -203,11 +239,11 @@ const EDIT_EXTRAS: RequestExtras = RequestExtras {
     requeue_on_429: true,
 };
 
-#[must_use]
 pub fn new_nonce() -> String {
     let now_ms = SystemTime::now()
         .duration_since(time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
     (now_ms.saturating_sub(id::DISCORD_EPOCH_MS as u64) << 22).to_string()
 }
 
@@ -225,8 +261,34 @@ pub async fn send_reply(
     content: &str,
     reply: Option<&ReplyTo>,
 ) -> Result<Message, RestError> {
-    send_reply_from(http, channel_id, content, reply, send_location::CHAT_INPUT)
-        .await
+    send_reply_from(http, channel_id, content, reply, send_location::CHAT_INPUT).await
+}
+
+/// Sends a sticker message. Stickers use the same endpoint as text messages but
+/// need a `sticker_ids` array; the plugin hook still runs on the (usually empty) content.
+pub async fn send_reply_with_stickers(
+    http: &HttpClient,
+    channel_id: Id<ChannelMarker>,
+    content: &str,
+    reply: Option<&ReplyTo>,
+    sticker_ids: &[Id<StickerMarker>],
+) -> Result<Message, RestError> {
+    let (content, _reply) = plugins::before_send(channel_id, content, reply).await?;
+    let nonce = new_nonce();
+    let response = http
+        .request_with(
+            "POST /channels/:id/messages",
+            wreq::Method::POST,
+            &format!("/channels/{channel_id}/messages"),
+            Some(&SendBody::stickers(&content, &nonce, sticker_ids)),
+            &RequestExtras {
+                retries: 3,
+                requeue_on_429: true,
+                ..RequestExtras::context(send_location::CHAT_INPUT)
+            },
+        )
+        .await?;
+    Ok(response.json().await?)
 }
 
 pub mod send_location {
@@ -236,6 +298,8 @@ pub mod send_location {
     pub const USER_PROFILE: &str = "user_profile";
 
     pub const INVITE_SUGGESTION: &str = "Guild Create Invite Suggestion";
+
+    pub const FORWARD: &str = "forward";
 }
 
 pub async fn send_reply_from(
@@ -245,8 +309,7 @@ pub async fn send_reply_from(
     reply: Option<&ReplyTo>,
     location: &str,
 ) -> Result<Message, RestError> {
-    let (content, reply) =
-        plugins::before_send(channel_id, content, reply).await?;
+    let (content, reply) = plugins::before_send(channel_id, content, reply).await?;
     let nonce = new_nonce();
     let response = http
         .request_with(
@@ -258,6 +321,31 @@ pub async fn send_reply_from(
                 retries: 3,
                 requeue_on_429: true,
                 ..RequestExtras::context(location)
+            },
+        )
+        .await?;
+    Ok(response.json().await?)
+}
+
+/// Sends a Discord forward. This intentionally bypasses `plugins::before_send`: that hook
+/// rewrites ordinary outgoing drafts as replies, while a forward already carries its own
+/// `message_reference` with `type = 1`.
+pub async fn send_forward(
+    http: &HttpClient,
+    channel_id: Id<ChannelMarker>,
+    source: ForwardSource,
+) -> Result<Message, RestError> {
+    let nonce = new_nonce();
+    let response = http
+        .request_with(
+            "POST /channels/:id/messages",
+            wreq::Method::POST,
+            &format!("/channels/{channel_id}/messages"),
+            Some(&SendBody::forward("", &nonce, source)),
+            &RequestExtras {
+                retries: 3,
+                requeue_on_429: true,
+                ..RequestExtras::context(send_location::FORWARD)
             },
         )
         .await?;
@@ -290,8 +378,7 @@ pub async fn edit_message_content(
     original: &str,
     content: &str,
 ) -> Result<(), RestError> {
-    let content =
-        plugins::before_edit(channel_id, message_id, original, content).await?;
+    let content = plugins::before_edit(channel_id, message_id, original, content).await?;
     http.request_with(
         "PATCH /channels/:id/messages/:id",
         wreq::Method::PATCH,
@@ -339,12 +426,20 @@ mod tests {
 
     #[test]
     fn a_plain_send_has_discords_fields_in_discords_order() {
-        let body =
-            serde_json::to_string(&SendBody::new("hi", "1234", None, None))
-                .unwrap();
+        let body = serde_json::to_string(&SendBody::new("hi", "1234", None, None)).unwrap();
         assert_eq!(
             body,
             r#"{"mobile_network_type":"unknown","content":"hi","nonce":"1234","tts":false,"flags":0}"#
+        );
+    }
+
+    #[test]
+    fn a_sticker_send_uses_discords_sticker_ids_field() {
+        let ids = [Id::<StickerMarker>::new(42), Id::<StickerMarker>::new(99)];
+        let body = serde_json::to_string(&SendBody::stickers("", "1234", &ids)).unwrap();
+        assert_eq!(
+            body,
+            r#"{"mobile_network_type":"unknown","content":"","nonce":"1234","tts":false,"flags":0,"sticker_ids":["42","99"]}"#
         );
     }
 
@@ -357,13 +452,7 @@ mod tests {
             pings: false,
         };
         assert_eq!(
-            serde_json::to_string(&SendBody::new(
-                "hi",
-                "1",
-                Some(&silent),
-                None
-            ))
-            .unwrap(),
+            serde_json::to_string(&SendBody::new("hi", "1", Some(&silent), None)).unwrap(),
             r#"{"mobile_network_type":"unknown","content":"hi","nonce":"1","tts":false,"message_reference":{"guild_id":"3","channel_id":"9","message_id":"7"},"allowed_mentions":{"parse":["users","roles","everyone"],"replied_user":false},"flags":0}"#
         );
         let pinging = ReplyTo {
@@ -372,14 +461,29 @@ mod tests {
             ..silent
         };
         assert_eq!(
-            serde_json::to_string(&SendBody::new(
-                "hi",
-                "1",
-                Some(&pinging),
-                None
-            ))
-            .unwrap(),
+            serde_json::to_string(&SendBody::new("hi", "1", Some(&pinging), None)).unwrap(),
             r#"{"mobile_network_type":"unknown","content":"hi","nonce":"1","tts":false,"message_reference":{"channel_id":"9","message_id":"7"},"flags":0}"#
+        );
+    }
+
+    #[test]
+    fn a_forward_is_a_typed_message_reference_not_a_reply() {
+        let source = ForwardSource {
+            message_id: Id::new(7),
+            channel_id: Id::new(9),
+            guild_id: Some(Id::new(3)),
+        };
+        assert_eq!(
+            serde_json::to_string(&SendBody::forward("", "1", source)).unwrap(),
+            r#"{"mobile_network_type":"unknown","content":"","nonce":"1","tts":false,"message_reference":{"guild_id":"3","channel_id":"9","message_id":"7","type":1},"flags":0}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&SendBody::forward("", "2", ForwardSource {
+                guild_id: None,
+                ..source
+            }))
+            .unwrap(),
+            r#"{"mobile_network_type":"unknown","content":"","nonce":"2","tts":false,"message_reference":{"channel_id":"9","message_id":"7","type":1},"flags":0}"#
         );
     }
 

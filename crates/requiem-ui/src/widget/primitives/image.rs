@@ -1,40 +1,20 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::HashMap,
-    time::Instant,
-};
+use crate::app;
+use crate::perf;
+use skia_safe::canvas::SrcRectConstraint;
+use skia_safe::surfaces;
+use std::cell::Cell;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::Instant;
 
 use skia_safe::{
-    Canvas,
-    CubicResampler,
-    FilterMode,
-    IRect,
-    Image,
-    MipmapMode,
-    Paint,
-    RRect,
-    Rect,
+    Canvas, CubicResampler, FilterMode, IRect, Image, MipmapMode, Paint, RRect, Rect,
     SamplingOptions,
-    canvas::SrcRectConstraint,
-    surfaces,
 };
 
-use super::container::{
-    corner_radii,
-    has_any_corner_radius,
-};
-use crate::{
-    app,
-    perf,
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-    },
-};
+use super::container::{corner_radii, has_any_corner_radius};
+use crate::style::ComputedStyle;
+use crate::widget::{AbsoluteRect, Widget};
 
 pub struct ImageWidget {
     image: Option<Image>,
@@ -49,8 +29,7 @@ pub struct ImageWidget {
 }
 
 impl ImageWidget {
-    #[must_use]
-    pub const fn new(image: Option<Image>) -> Self {
+    pub fn new(image: Option<Image>) -> Self {
         Self {
             image,
             src_rect: None,
@@ -60,57 +39,37 @@ impl ImageWidget {
         }
     }
 
-    #[must_use]
-    pub const fn with_src_rect(
-        mut self,
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
-    ) -> Self {
+    pub fn with_src_rect(mut self, x: f32, y: f32, width: f32, height: f32) -> Self {
         self.src_rect = Some((x, y, width, height));
         self
     }
 
-    #[must_use]
-    pub const fn with_cover(mut self) -> Self {
+    pub fn with_cover(mut self) -> Self {
         self.cover = true;
         self
     }
 
-    #[must_use]
-    pub const fn with_cover_centered(mut self) -> Self {
+    pub fn with_cover_centered(mut self) -> Self {
         self.cover = true;
         self.cover_centered = true;
         self
     }
 
-    #[must_use]
-    pub const fn with_intrinsic_size(
-        mut self,
-        width: f32,
-        height: f32,
-    ) -> Self {
+    pub fn with_intrinsic_size(mut self, width: f32, height: f32) -> Self {
         self.intrinsic_size = Some((width, height));
         self
     }
 
-    pub fn set_image(
-        &mut self,
-        image: Image,
-    ) {
+    pub fn set_image(&mut self, image: Image) {
         self.image = Some(image);
     }
 }
 
 impl Widget for ImageWidget {
     fn debug_props(&self) -> Vec<(&'static str, String)> {
-        let loaded = self
-            .image
-            .as_ref()
-            .map_or("none".to_string(), |i| {
-                format!("{}x{}", i.width(), i.height())
-            });
+        let loaded = self.image.as_ref().map_or("none".to_string(), |i| {
+            format!("{}x{}", i.width(), i.height())
+        });
         vec![
             ("image", loaded),
             ("intrinsic_size", format!("{:?}", self.intrinsic_size)),
@@ -128,12 +87,7 @@ impl Widget for ImageWidget {
         }
     }
 
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         let Some(image) = &self.image else {
             return;
         };
@@ -150,10 +104,7 @@ impl Widget for ImageWidget {
                 }
                 let (iw, ih) = (image.width() as f32, image.height() as f32);
                 let scale = (rect.width / iw).max(rect.height / ih);
-                let (sw, sh) = (
-                    (rect.width / scale).min(iw),
-                    (rect.height / scale).min(ih),
-                );
+                let (sw, sh) = ((rect.width / scale).min(iw), (rect.height / scale).min(ih));
                 let (sx, sy) = if self.cover_centered {
                     ((iw - sw) / 2.0, (ih - sh) / 2.0)
                 } else {
@@ -185,7 +136,6 @@ const SCALED_CACHE_BYTE_LIMIT: usize = 64 * 1024 * 1024;
 
 const RESIZE_SIZE_STEP: i32 = 128;
 
-#[must_use]
 pub fn scaled_cache_stats() -> (usize, usize) {
     SCALED_CACHE.with(|cache| {
         cache
@@ -200,16 +150,8 @@ pub fn scaled_cache_stats() -> (usize, usize) {
 
 const SCALED_CACHE_LIMIT: usize = 2048;
 
-pub fn sampling_for(
-    canvas: &Canvas,
-    src_w: f32,
-    dst_w: f32,
-) -> SamplingOptions {
-    let device_w = dst_w
-        * canvas
-            .local_to_device_as_3x3()
-            .scale_x()
-            .abs();
+pub fn sampling_for(canvas: &Canvas, src_w: f32, dst_w: f32) -> SamplingOptions {
+    let device_w = dst_w * canvas.local_to_device_as_3x3().scale_x().abs();
     if device_w < src_w * 0.5 {
         SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear)
     } else {
@@ -224,12 +166,10 @@ pub fn draw_image_filtered(
     dst: Rect,
     paint: &Paint,
 ) {
-    let src =
-        src.unwrap_or_else(|| Rect::from_iwh(image.width(), image.height()));
+    let src = src.unwrap_or_else(|| Rect::from_iwh(image.width(), image.height()));
     let matrix = canvas.local_to_device_as_3x3();
-    let axis_aligned = matrix.skew_x() == 0.0
-        && matrix.skew_y() == 0.0
-        && !matrix.has_perspective();
+    let axis_aligned =
+        matrix.skew_x() == 0.0 && matrix.skew_y() == 0.0 && !matrix.has_perspective();
     let (mut target_w, mut target_h) = (
         (dst.width() * matrix.scale_x().abs()).round() as i32,
         (dst.height() * matrix.scale_y().abs()).round() as i32,
@@ -239,15 +179,14 @@ pub fn draw_image_filtered(
     }
     if app::live_resizing() && axis_aligned {
         let ratio = target_h as f32 / target_w as f32;
-        let snapped = ((target_w + RESIZE_SIZE_STEP - 1) / RESIZE_SIZE_STEP
-            * RESIZE_SIZE_STEP)
+        let snapped = ((target_w + RESIZE_SIZE_STEP - 1) / RESIZE_SIZE_STEP * RESIZE_SIZE_STEP)
             .min(src.width().round() as i32)
             .max(1);
         target_w = snapped;
         target_h = ((snapped as f32 * ratio).round() as i32).max(1);
     }
-    let shrinking = (target_w as f32) < src.width() * 0.75
-        || (target_h as f32) < src.height() * 0.75;
+    let shrinking =
+        (target_w as f32) < src.width() * 0.75 || (target_h as f32) < src.height() * 0.75;
     if !axis_aligned || !shrinking {
         let sampling = SamplingOptions::from(CubicResampler::catmull_rom());
         canvas.draw_image_rect_with_sampling_options(
@@ -303,12 +242,7 @@ pub fn draw_image_filtered(
                 }
                 if let Some(made) = &made {
                     SCALED_BYTES.with(|b| {
-                        b.set(
-                            b.get()
-                                + made.width() as usize
-                                    * made.height() as usize
-                                    * 4,
-                        );
+                        b.set(b.get() + made.width() as usize * made.height() as usize * 4)
                     });
                 }
                 made
@@ -326,26 +260,13 @@ pub fn draw_image_filtered(
     }
 }
 
-pub fn draw_atlas_tile(
-    canvas: &Canvas,
-    atlas: &Image,
-    src: Rect,
-    dst: Rect,
-    paint: &Paint,
-) {
+pub fn draw_atlas_tile(canvas: &Canvas, atlas: &Image, src: Rect, dst: Rect, paint: &Paint) {
     draw_image_filtered(canvas, atlas, Some(src), dst, paint);
 }
 
-fn downsample(
-    image: &Image,
-    src: IRect,
-    target_w: i32,
-    target_h: i32,
-) -> Option<Image> {
-    let whole = src.left <= 0
-        && src.top <= 0
-        && src.right >= image.width()
-        && src.bottom >= image.height();
+fn downsample(image: &Image, src: IRect, target_w: i32, target_h: i32) -> Option<Image> {
+    let whole =
+        src.left <= 0 && src.top <= 0 && src.right >= image.width() && src.bottom >= image.height();
     let mut scaled = if whole {
         image.clone()
     } else {

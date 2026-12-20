@@ -1,23 +1,17 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    sync::OnceLock,
-};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use skia_safe::Image;
 
-use super::twemoji_atlas_data::{
-    TWEMOJI_ATLAS_ENTRIES,
-    TWEMOJI_ATLAS_TILE_PX,
-};
+use super::twemoji_atlas_data::{TWEMOJI_ATLAS_ENTRIES, TWEMOJI_ATLAS_TILE_PX};
 
 static PACK: &[u8] = include_bytes!("../../assets/twemoji/tiles.bin");
 const GRID_COLS: usize = 63;
 
 const TILE_CACHE_LIMIT: usize = 768;
 
-static ATLAS_LOOKUP: OnceLock<HashMap<&'static str, (u16, u16)>> =
-    OnceLock::new();
+static ATLAS_LOOKUP: OnceLock<HashMap<&'static str, (u16, u16)>> = OnceLock::new();
 
 thread_local! {
 
@@ -63,15 +57,10 @@ fn tile_image(index: usize) -> Option<Image> {
             return image.clone();
         }
         if map.len() >= TILE_CACHE_LIMIT {
-            let mut by_use: Vec<(u64, usize)> = map
-                .iter()
-                .map(|(k, (_, used))| (*used, *k))
-                .collect();
+            let mut by_use: Vec<(u64, usize)> =
+                map.iter().map(|(k, (_, used))| (*used, *k)).collect();
             by_use.sort_unstable();
-            for (_, key) in by_use
-                .into_iter()
-                .take(TILE_CACHE_LIMIT / 4)
-            {
+            for (_, key) in by_use.into_iter().take(TILE_CACHE_LIMIT / 4) {
                 map.remove(&key);
             }
         }
@@ -81,17 +70,14 @@ fn tile_image(index: usize) -> Option<Image> {
     })
 }
 
-#[must_use]
 pub fn tile(emoji: &str) -> Option<(Image, (f32, f32, f32, f32))> {
     super::requiem_emoji::tile(emoji)
 }
 
-#[must_use]
 pub fn exact_tile(emoji: &str) -> Option<(Image, (f32, f32, f32, f32))> {
     super::requiem_emoji::tile_exact(emoji)
 }
 
-#[must_use]
 pub fn bundled_tile(emoji: &str) -> Option<(Image, (f32, f32, f32, f32))> {
     let &(col, row) = lookup().get(emoji)?;
     let image = tile_image(row as usize * GRID_COLS + col as usize)?;

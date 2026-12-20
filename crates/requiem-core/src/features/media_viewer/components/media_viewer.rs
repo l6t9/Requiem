@@ -1,111 +1,50 @@
-#[cfg(feature = "video")]
-use std::collections::HashMap;
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    rc::Rc,
-    time::{
-        Duration,
-        Instant,
-    },
-};
-
-use ipc_channel::ipc::IpcSharedMemory;
-use requiem_ui::{
-    app,
-    clipboard,
-    components::{
-        ButtonProps,
-        ButtonVariant,
-        StackProps,
-        TextProps,
-        TextVariant,
-        TooltipPosition,
-        TooltipProps,
-        div,
-        icon,
-        toast::{
-            ToastKind,
-            ToastState,
-        },
-        tooltip,
-    },
-    control::section,
-    event::{
-        CursorIcon,
-        EventResult,
-        MouseButton,
-        UiEvent,
-    },
-    icons::{
-        ARROW_LARGE_LEFT,
-        ARROW_LARGE_RIGHT,
-        CHEVRON_SMALL_RIGHT,
-        COPY,
-        DOWNLOAD,
-        Icon,
-        IconPath,
-        LINK,
-        MAGNIFYING_GLASS_MINUS,
-        MAGNIFYING_GLASS_PLUS,
-        MORE_HORIZONTAL,
-        WINDOW_LAUNCH,
-        X_SMALL,
-    },
-    node::Node,
-    paint as requiem_ui_paint,
-    signal as requiem_ui_signal,
-    signal::{
-        Effect,
-        Signal,
-        signal,
-    },
-    style::ComputedStyle,
-    timer,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        WidgetId,
-        WidgetTree,
-        primitives,
-        primitives::{
-            ClickAreaWidget,
-            ImageWidget,
-        },
-    },
-};
-#[cfg(feature = "video")]
-use skia_safe::images;
-use skia_safe::{
-    Canvas,
-    Image,
-    Paint,
-    Rect,
-    image::CachingHint,
-};
-
+use crate::config;
+use crate::ui::classes::media_viewer as css;
+use crate::ui;
+use crate::utils::format;
+use crate::utils::link as utils_link;
 #[cfg(feature = "video")]
 use crate::video;
-use crate::{
-    config,
-    images::ImageCache,
-    models::{
-        Id,
-        id::marker::UserMarker,
-    },
-    ui,
-    ui::{
-        Fonts,
-        TEXT_STRONG,
-        TEXT_SUBTLE,
-        classes::media_viewer as css,
-    },
-    utils::{
-        format,
-        link as utils_link,
-    },
+use requiem_ui::app;
+use requiem_ui::clipboard;
+use requiem_ui::components::ButtonVariant;
+use requiem_ui::components::StackProps;
+use requiem_ui::components::TextVariant;
+use requiem_ui::components::toast::ToastState;
+use requiem_ui::icons::{Icon, IconPath};
+use requiem_ui::paint as requiem_ui_paint;
+use requiem_ui::signal as requiem_ui_signal;
+use requiem_ui::timer;
+use requiem_ui::widget::primitives;
+use skia_safe::image::CachingHint;
+#[cfg(feature = "video")]
+use skia_safe::images;
+use std::cell::{Cell, RefCell};
+#[cfg(feature = "video")]
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use requiem_ui::components::{
+    ButtonProps, TextProps, TooltipPosition, TooltipProps, div, icon, tooltip,
+};
+use requiem_ui::control::section;
+use requiem_ui::event::{CursorIcon, EventResult, MouseButton, UiEvent};
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Effect, Signal, signal};
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::widget::primitives::{ClickAreaWidget, ImageWidget};
+use requiem_ui::widget::{AbsoluteRect, Widget, WidgetId, WidgetTree};
+use skia_safe::{Canvas, Image, Paint, Rect};
+
+use crate::images::ImageCache;
+use crate::models::Id;
+use crate::models::id::marker::UserMarker;
+use crate::ui::{Fonts, TEXT_STRONG, TEXT_SUBTLE};
+use requiem_ui::components::toast::ToastKind;
+use requiem_ui::icons::{
+    ARROW_LARGE_LEFT, ARROW_LARGE_RIGHT, CHEVRON_SMALL_RIGHT, COPY, DOWNLOAD, LINK,
+    MAGNIFYING_GLASS_MINUS, MAGNIFYING_GLASS_PLUS, MORE_HORIZONTAL, WINDOW_LAUNCH, X_SMALL,
 };
 
 const ZOOM_SCALE: f32 = 2.5;
@@ -116,7 +55,7 @@ const CLICK_SLOP_SQ: f32 = 400.0;
 
 const FADE: Duration = Duration::from_millis(200);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ViewerAuthor {
     pub id: Id<UserMarker>,
     pub discriminator: String,
@@ -126,7 +65,7 @@ pub struct ViewerAuthor {
     pub timestamp: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MediaItem {
     pub url: String,
 
@@ -146,21 +85,12 @@ pub struct MediaItem {
 }
 
 impl MediaItem {
-    #[must_use]
     pub fn link(&self) -> &str {
-        self.video_url
-            .as_deref()
-            .unwrap_or(&self.url)
+        self.video_url.as_deref().unwrap_or(&self.url)
     }
 }
 
-#[must_use]
-pub fn scale_to_fit(
-    w: f32,
-    h: f32,
-    max_w: f32,
-    max_h: f32,
-) -> (f32, f32) {
+pub fn scale_to_fit(w: f32, h: f32, max_w: f32, max_h: f32) -> (f32, f32) {
     if w == max_w && h == max_h {
         return (w, h);
     }
@@ -176,15 +106,9 @@ pub fn scale_to_fit(
     )
 }
 
-#[must_use]
-pub fn fit_dims(
-    multiple: bool,
-    w: f32,
-    h: f32,
-    window: (f32, f32),
-) -> (f32, f32) {
+pub fn fit_dims(multiple: bool, w: f32, h: f32, window: (f32, f32)) -> (f32, f32) {
     let (inner_w, inner_h) = window;
-    let max_w = f32::mul_add((if multiple { 76.0 } else { 24.0 }), -2.0, inner_w);
+    let max_w = inner_w - if multiple { 76.0 } else { 24.0 } * 2.0;
     let max_h = inner_h - 176.0;
     if w <= 0.0 || h <= 0.0 {
         return (max_w.max(0.0), max_h.max(0.0));
@@ -194,12 +118,11 @@ pub fn fit_dims(
         w,
         h,
         inner_w - 544.0,
-        f32::mul_add((if multiple { 88.0 } else { 36.0 }), -2.0, inner_h),
+        inner_h - if multiple { 88.0 } else { 36.0 } * 2.0,
     );
     if wide.0 >= narrow.0 { wide } else { narrow }
 }
 
-#[must_use]
 pub fn clamp_pan(
     size: (f32, f32),
     viewport: (f32, f32),
@@ -245,8 +168,7 @@ impl Spring {
     const TENSION: f32 = 300.0;
     const FRICTION: f32 = 30.0;
 
-    #[must_use]
-    pub const fn new(value: f32) -> Self {
+    pub fn new(value: f32) -> Self {
         Self {
             value,
             velocity: 0.0,
@@ -254,31 +176,21 @@ impl Spring {
         }
     }
 
-    pub const fn set(
-        &mut self,
-        value: f32,
-    ) {
+    pub fn set(&mut self, value: f32) {
         self.value = value;
         self.goal = value;
         self.velocity = 0.0;
     }
 
-    pub const fn start(
-        &mut self,
-        goal: f32,
-    ) {
+    pub fn start(&mut self, goal: f32) {
         self.goal = goal;
     }
 
-    #[must_use]
     pub fn at_rest(&self) -> bool {
         (self.value - self.goal).abs() < 0.001 && self.velocity.abs() < 0.001
     }
 
-    pub fn step(
-        &mut self,
-        dt: f32,
-    ) {
+    pub fn step(&mut self, dt: f32) {
         if self.at_rest() {
             self.value = self.goal;
             self.velocity = 0.0;
@@ -287,9 +199,10 @@ impl Spring {
         let mut remaining = dt.min(0.25);
         while remaining > 0.0 {
             let h = remaining.min(1.0 / 240.0);
-            let acceleration = f32::mul_add(Self::FRICTION, -self.velocity, -Self::TENSION * (self.value - self.goal));
-            self.velocity = acceleration.mul_add(h, self.velocity);
-            self.value = self.velocity.mul_add(h, self.value);
+            let acceleration =
+                -Self::TENSION * (self.value - self.goal) - Self::FRICTION * self.velocity;
+            self.velocity += acceleration * h;
+            self.value += self.velocity * h;
             remaining -= h;
         }
         if self.at_rest() {
@@ -300,10 +213,7 @@ impl Spring {
 }
 
 #[cfg(feature = "video")]
-#[must_use]
-pub fn video_frames(
-    videos: video::VideoCache
-) -> Rc<dyn Fn(&str) -> Option<Image>> {
+pub fn video_frames(videos: video::VideoCache) -> Rc<dyn Fn(&str) -> Option<Image>> {
     let cache: RefCell<HashMap<String, (u64, Image)>> =
         RefCell::new(HashMap::new());
     Rc::new(move |url| {
@@ -313,10 +223,8 @@ pub fn video_frames(
         }
         let version = player.frame_version();
         let mut cache = cache.borrow_mut();
-        if cache
-            .get(url)
-            .is_none_or(|(v, _)| *v != version)
-            && let Some(frame) = player.current_frame() {
+        if cache.get(url).is_none_or(|(v, _)| *v != version) {
+            if let Some(frame) = player.current_frame() {
                 let info = skia_safe::ImageInfo::new(
                     (frame.width as i32, frame.height as i32),
                     skia_safe::ColorType::RGBA8888,
@@ -331,9 +239,8 @@ pub fn video_frames(
                     cache.insert(url.to_string(), (version, image));
                 }
             }
-        cache
-            .get(url)
-            .map(|(_, image)| image.clone())
+        }
+        cache.get(url).map(|(_, image)| image.clone())
     })
 }
 
@@ -368,25 +275,16 @@ pub struct MediaViewerState {
 }
 
 impl MediaViewerState {
-    #[must_use]
-    pub fn with_toasts(
-        mut self,
-        toasts: ToastState,
-    ) -> Self {
+    pub fn with_toasts(mut self, toasts: ToastState) -> Self {
         self.toasts = toasts;
         self
     }
 
-    #[must_use]
-    pub fn with_video_frames(
-        mut self,
-        source: Rc<dyn Fn(&str) -> Option<Image>>,
-    ) -> Self {
+    pub fn with_video_frames(mut self, source: Rc<dyn Fn(&str) -> Option<Image>>) -> Self {
         self.video_frame = Some(source);
         self
     }
 
-    #[must_use]
     pub fn new(on_save: Option<Rc<dyn Fn(Vec<u8>, String)>>) -> Self {
         Self {
             session: signal(None),
@@ -404,21 +302,15 @@ impl MediaViewerState {
         }
     }
 
-    #[must_use]
     pub fn inert() -> Self {
         Self::new(None)
     }
 
-    #[must_use]
     pub fn is_open(&self) -> bool {
         self.session.peek().is_some()
     }
 
-    pub fn open(
-        &self,
-        items: Vec<MediaItem>,
-        start: usize,
-    ) {
+    pub fn open(&self, items: Vec<MediaItem>, start: usize) {
         if items.is_empty() {
             return;
         }
@@ -427,8 +319,7 @@ impl MediaViewerState {
         self.details_open.set(false);
         self.zoom_command.set(None);
         self.opening.set(true);
-        self.index
-            .set(start.min(items.len() - 1));
+        self.index.set(start.min(items.len() - 1));
         self.shown.set(false);
         self.session.set(Some(ViewerSession {
             items: Rc::new(items),
@@ -461,10 +352,7 @@ impl MediaViewerState {
         });
     }
 
-    pub fn step(
-        &self,
-        delta: i32,
-    ) {
+    pub fn step(&self, delta: i32) {
         let Some(session) = self.session.peek() else {
             return;
         };
@@ -472,14 +360,12 @@ impl MediaViewerState {
         if count < 2 {
             return;
         }
-        let next =
-            (self.index.peek() as i32 + delta).rem_euclid(count) as usize;
+        let next = (self.index.peek() as i32 + delta).rem_euclid(count) as usize;
         self.menu_open.set(false);
         self.zoomed.set(false);
         self.index.set(next);
     }
 
-    #[must_use]
     pub fn escape(&self) -> bool {
         if !self.is_open() {
             return false;
@@ -492,10 +378,7 @@ impl MediaViewerState {
         true
     }
 
-    fn set_zoomed(
-        &self,
-        zoomed: bool,
-    ) {
+    fn set_zoomed(&self, zoomed: bool) {
         self.zoomed.set(zoomed);
         self.zoom_command.set(Some(zoomed));
     }
@@ -525,12 +408,7 @@ struct ZoomImageWidget {
 }
 
 impl ZoomImageWidget {
-    fn new(
-        state: &MediaViewerState,
-        images: &ImageCache,
-        item: MediaItem,
-        multiple: bool,
-    ) -> Self {
+    fn new(state: &MediaViewerState, images: &ImageCache, item: MediaItem, multiple: bool) -> Self {
         let start = if state.opening.replace(false) {
             OPEN_SCALE
         } else {
@@ -559,31 +437,23 @@ impl ZoomImageWidget {
     }
 
     fn decoded(&self) -> Option<Image> {
-        if let (Some(url), Some(frames)) =
-            (&self.item.video_url, &self.state.video_frame)
-            && let Some(frame) = frames(url) {
+        if let (Some(url), Some(frames)) = (&self.item.video_url, &self.state.video_frame) {
+            if let Some(frame) = frames(url) {
                 return Some(frame);
             }
-        self.images
-            .get_or_decode_image(&self.item.url)
+        }
+        self.images.get_or_decode_image(&self.item.url)
     }
 
-    fn fitted(
-        &self,
-        decoded: Option<&Image>,
-    ) -> (f32, f32) {
+    fn fitted(&self, decoded: Option<&Image>) -> (f32, f32) {
         let (w, h) = match (self.item.width, self.item.height) {
             (Some(w), Some(h)) if w > 0 && h > 0 => (w as f32, h as f32),
-            _ => decoded
-                .map_or((0.0, 0.0), |i| (i.width() as f32, i.height() as f32)),
+            _ => decoded.map_or((0.0, 0.0), |i| (i.width() as f32, i.height() as f32)),
         };
         fit_dims(self.multiple, w, h, app::current_window_size())
     }
 
-    fn screen_rect(
-        &self,
-        rect: AbsoluteRect,
-    ) -> Rect {
+    fn screen_rect(&self, rect: AbsoluteRect) -> Rect {
         let zoom = self.zoom.borrow();
         let (w, h) = self.fitted(self.decoded().as_ref());
         let (cx, cy) = (
@@ -594,20 +464,12 @@ impl ZoomImageWidget {
         Rect::new(cx - hw, cy - hh, cx + hw, cy + hh)
     }
 
-    fn contains(
-        &self,
-        rect: AbsoluteRect,
-        x: f32,
-        y: f32,
-    ) -> bool {
+    fn contains(&self, rect: AbsoluteRect, x: f32, y: f32) -> bool {
         let r = self.screen_rect(rect);
         x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
     }
 
-    fn pan(
-        &self,
-        delta: (f32, f32),
-    ) {
+    fn pan(&self, delta: (f32, f32)) {
         let (w, h) = self.fitted(self.decoded().as_ref());
         let mut zoom = self.zoom.borrow_mut();
         let goal = zoom.scale.goal;
@@ -625,17 +487,11 @@ impl ZoomImageWidget {
 }
 
 impl Widget for ZoomImageWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
         if let Some(zoomed) = self.state.zoom_command.take() {
             let mut zoom = self.zoom.borrow_mut();
             zoom.zoomed = zoomed;
-            zoom.scale
-                .start(if zoomed { ZOOM_SCALE } else { 1.0 });
+            zoom.scale.start(if zoomed { ZOOM_SCALE } else { 1.0 });
             if !zoomed {
                 zoom.x.start(0.0);
                 zoom.y.start(0.0);
@@ -653,10 +509,7 @@ impl Widget for ZoomImageWidget {
             self.item
                 .placeholder
                 .as_deref()
-                .and_then(|hash| {
-                    self.images
-                        .get_or_decode_placeholder(hash)
-                })
+                .and_then(|hash| self.images.get_or_decode_placeholder(hash))
         } else {
             None
         };
@@ -708,20 +561,14 @@ impl Widget for ZoomImageWidget {
         if moving {
             let sampling =
                 primitives::sampling_for(canvas, image.width() as f32, w);
-            canvas.draw_image_rect_with_sampling_options(
-                &image, None, dst, sampling, &paint,
-            );
+            canvas.draw_image_rect_with_sampling_options(&image, None, dst, sampling, &paint);
         } else {
             primitives::draw_image_filtered(canvas, &image, None, dst, &paint);
         }
         canvas.restore();
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, rect: AbsoluteRect) -> EventResult {
         match event {
             UiEvent::MouseDown {
                 x,
@@ -753,9 +600,7 @@ impl Widget for ZoomImageWidget {
                     let delta = (x - zoom.last.0, y - zoom.last.1);
                     zoom.last = (*x, *y);
 
-                    if (y - zoom.press.1).mul_add(y - zoom.press.1, (x - zoom.press.0).powi(2))
-                        >= CLICK_SLOP_SQ
-                    {
+                    if (x - zoom.press.0).powi(2) + (y - zoom.press.1).powi(2) >= CLICK_SLOP_SQ {
                         zoom.moved = true;
                     }
                     delta
@@ -771,8 +616,7 @@ impl Widget for ZoomImageWidget {
                 let inside = self.contains(rect, *x, *y);
                 let (zoomed, dragging, moved, pressed) = {
                     let mut zoom = self.zoom.borrow_mut();
-                    let state =
-                        (zoom.zoomed, zoom.dragging, zoom.moved, zoom.pressed);
+                    let state = (zoom.zoomed, zoom.dragging, zoom.moved, zoom.pressed);
                     zoom.dragging = false;
                     zoom.pressed = false;
                     state
@@ -842,12 +686,7 @@ impl Widget for ZoomImageWidget {
         self.zoom.borrow().dragging
     }
 
-    fn cursor_icon_at(
-        &self,
-        rect: AbsoluteRect,
-        x: f32,
-        y: f32,
-    ) -> Option<CursorIcon> {
+    fn cursor_icon_at(&self, rect: AbsoluteRect, x: f32, y: f32) -> Option<CursorIcon> {
         if !self.contains(rect, x, y) {
             return None;
         }
@@ -868,16 +707,10 @@ struct MenuProbe {
 }
 
 impl Widget for MenuProbe {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         primitives::BoxWidget.paint(canvas, rect, style);
         let window = app::current_window_size();
-        self.left
-            .set(rect.x + rect.width + 4.0 + 188.0 > window.0);
+        self.left.set(rect.x + rect.width + 4.0 + 188.0 > window.0);
     }
 }
 
@@ -895,9 +728,7 @@ fn round_button(
         .child(
             div()
                 .class(css::ROUND_BUTTON_INNER)
-                .child(
-                    icon(icon_path, ui::TEXT_SECONDARY).class(css::ROUND_ICON),
-                ),
+                .child(icon(icon_path, ui::TEXT_SECONDARY).class(css::ROUND_ICON)),
         );
     tooltip(
         button,
@@ -908,11 +739,7 @@ fn round_button(
     .class(positioned)
 }
 
-fn action_button(
-    icon_path: impl IconPath,
-    label: &str,
-    on_click: impl FnMut() + 'static,
-) -> Node {
+fn action_button(icon_path: impl IconPath, label: &str, on_click: impl FnMut() + 'static) -> Node {
     let button = ButtonProps::default()
         .variant(ButtonVariant::Bare)
         .extra_classes(vec![css::ACTION_BUTTON.to_string()])
@@ -921,9 +748,7 @@ fn action_button(
         .child(
             div()
                 .class(css::ACTION_BUTTON_INNER)
-                .child(
-                    icon(icon_path, ui::TEXT_SECONDARY).class(css::ACTION_ICON),
-                ),
+                .child(icon(icon_path, ui::TEXT_SECONDARY).class(css::ACTION_ICON)),
         );
     tooltip(
         button,
@@ -945,21 +770,17 @@ fn author_block(
         .as_deref()
         .and_then(|url| images.get_or_decode_image(url));
     let _ = backend;
-    let mut avatar_props =
-        ui::user_avatar_props(author.id, &author.discriminator, fonts);
+    let mut avatar_props = ui::user_avatar_props(author.id, &author.discriminator, fonts);
     if let Some(image) = image {
         avatar_props = avatar_props.image(image);
     }
-    let avatar = avatar_props
+    let avatar = avatar_props.build().class(css::AUTHOR_AVATAR);
+    let name = TextProps::styled(author.username.clone(), TextVariant::TEXT_MD_MEDIUM)
+        .line_height(22.0_f32)
+        .color(TEXT_STRONG)
+        .line_clamp(1_u32)
         .build()
-        .class(css::AUTHOR_AVATAR);
-    let name =
-        TextProps::styled(author.username.clone(), TextVariant::TEXT_MD_MEDIUM)
-            .line_height(22.0_f32)
-            .color(TEXT_STRONG)
-            .line_clamp(1_u32)
-            .build()
-            .class(css::AUTHOR_NAME);
+        .class(css::AUTHOR_NAME);
     let mut column = div().class(css::AUTHOR).child(name);
     if let Some(timestamp) = &author.timestamp {
         column = column.child(
@@ -968,12 +789,7 @@ fn author_block(
                 .build(),
         );
     }
-    Some(
-        div()
-            .class(css::AUTHOR_ROW)
-            .child(avatar)
-            .child(column),
-    )
+    Some(div().class(css::AUTHOR_ROW).child(avatar).child(column))
 }
 
 fn is_http(url: &str) -> bool {
@@ -990,8 +806,7 @@ fn menu_item(
         .variant(ButtonVariant::Bare)
         .extra_classes(vec![css::MENU_ITEM.to_string()]);
     if let Some(extra) = extra {
-        props = props
-            .extra_classes(vec![css::MENU_ITEM.to_string(), extra.to_string()]);
+        props = props.extra_classes(vec![css::MENU_ITEM.to_string(), extra.to_string()]);
     }
     let mut item = props.on_click(on_click).build();
     if let Some(path) = icon_path {
@@ -1004,11 +819,7 @@ fn menu_item(
     )
 }
 
-fn more_menu(
-    state: &MediaViewerState,
-    item: &MediaItem,
-    images: &ImageCache,
-) -> Node {
+fn more_menu(state: &MediaViewerState, item: &MediaItem, images: &ImageCache) -> Node {
     let mut menu = Node::new(
         "div",
         MenuProbe {
@@ -1021,8 +832,7 @@ fn more_menu(
 
     let can_copy_image = item.video_url.is_none();
     if can_copy_image {
-        let (images, url, state) =
-            (images.clone(), item.url.clone(), state.clone());
+        let (images, url, state) = (images.clone(), item.url.clone(), state.clone());
         first_group.push(menu_item(
             Some(COPY),
             &requiem_i18n::t!("media-viewer-copy-image"),
@@ -1084,7 +894,7 @@ fn more_menu(
             .build()
             .child(
                 TextProps::styled(
-                    requiem_i18n::t!("media-viewer-view-details"),
+                    requiem_i18n::t!("media-viewer-view-details").to_string(),
                     TextVariant::TEXT_SM_MEDIUM,
                 )
                 .color(TEXT_STRONG)
@@ -1092,8 +902,7 @@ fn more_menu(
                 .class(css::MENU_LABEL_GROW),
             )
             .child(
-                icon(CHEVRON_SMALL_RIGHT, ui::TEXT_SECONDARY)
-                    .class(css::MENU_ICON_TRAILING),
+                icon(CHEVRON_SMALL_RIGHT, ui::TEXT_SECONDARY).class(css::MENU_ICON_TRAILING),
             );
         let submenu_state = state.clone();
         let item = item.clone();
@@ -1106,9 +915,7 @@ fn more_menu(
                 move || {
                     if clipboard::set_text(value.clone()) {
                         toasts.show(
-                            &requiem_i18n::t!(
-                                "media-viewer-copied-to-clipboard"
-                            ),
+                            &requiem_i18n::t!("media-viewer-copied-to-clipboard"),
                             ToastKind::Success,
                         );
                     }
@@ -1125,7 +932,8 @@ fn more_menu(
             if let (Some(w), Some(h)) = (item.width, item.height) {
                 let size = item
                     .size
-                    .map_or_default(format::file_size);
+                    .map(format::file_size)
+                    .unwrap_or_default();
                 let value = format!("{w}x{h} ({size})");
                 panel = panel.child(detail_row(
                     &requiem_i18n::t!("media-viewer-size"),
@@ -1133,11 +941,7 @@ fn more_menu(
                     copy(value.clone()),
                 ));
             }
-            if let Some(alt) = item
-                .alt
-                .as_ref()
-                .filter(|a| !a.is_empty())
-            {
+            if let Some(alt) = item.alt.as_ref().filter(|a| !a.is_empty()) {
                 panel = panel.child(detail_row(
                     &requiem_i18n::t!("media-viewer-description-alt-text"),
                     alt,
@@ -1171,11 +975,7 @@ fn more_menu(
     menu
 }
 
-fn detail_row(
-    label: &str,
-    value: &str,
-    on_click: impl FnMut() + 'static,
-) -> Node {
+fn detail_row(label: &str, value: &str, on_click: impl FnMut() + 'static) -> Node {
     ButtonProps::default()
         .variant(ButtonVariant::Bare)
         .extra_classes(vec![css::DETAIL_ROW.to_string()])
@@ -1194,7 +994,6 @@ fn detail_row(
         )
 }
 
-#[must_use]
 pub fn copy_image(image: &Image) -> bool {
     let (width, height) = (image.width() as usize, image.height() as usize);
     let info = skia_safe::ImageInfo::new(
@@ -1203,22 +1002,17 @@ pub fn copy_image(image: &Image) -> bool {
         skia_safe::AlphaType::Unpremul,
         None,
     );
-    let mut buf = IpcSharedMemory::from_byte(0, width * height * 4);
+    let mut pixels = vec![0u8; width * height * 4];
     image.read_pixels(
         &info,
-        // SAFETY: We just allocated this shm buffer and have exclusive ownership of it
-        unsafe { buf.deref_mut() },
+        &mut pixels,
         width * 4,
         (0, 0),
         CachingHint::Disallow,
-    ) && clipboard::set_image(width, height, buf)
+    ) && clipboard::set_image(width, height, pixels)
 }
 
-fn action_bar(
-    state: &MediaViewerState,
-    item: &MediaItem,
-    images: &ImageCache,
-) -> Node {
+fn action_bar(state: &MediaViewerState, item: &MediaItem, images: &ImageCache) -> Node {
     let mut bar = div().class(css::ACTION_BAR);
 
     let zoom_state = state.clone();
@@ -1302,12 +1096,7 @@ fn action_bar(
             .class(css::MENU_ANCHOR)
             .child(more_menu(&menu_state, &menu_item_data, &menu_images))
     });
-    bar.child(
-        div()
-            .class(css::MORE_WRAP)
-            .child(more_button)
-            .child(menu),
-    )
+    bar.child(div().class(css::MORE_WRAP).child(more_button).child(menu))
 }
 
 fn gallery(
@@ -1316,20 +1105,15 @@ fn gallery(
     index: usize,
     images: &ImageCache,
 ) -> Node {
-    let mut row = StackProps::horizontal()
-        .gap(2)
-        .full_width(false)
-        .build();
+    let mut row = StackProps::horizontal().gap(2).full_width(false).build();
     let last = items.len().saturating_sub(1);
     for (i, item) in items.iter().enumerate() {
         let active = i == index;
-        let thumbnail = images
-            .get_or_decode_image(&item.url)
-            .or_else(|| {
-                item.placeholder
-                    .as_deref()
-                    .and_then(|hash| images.get_or_decode_placeholder(hash))
-            });
+        let thumbnail = images.get_or_decode_image(&item.url).or_else(|| {
+            item.placeholder
+                .as_deref()
+                .and_then(|hash| images.get_or_decode_placeholder(hash))
+        });
         let (iw, ih) = thumbnail
             .as_ref()
             .map_or((40.0, 40.0), |t| (t.width() as f32, t.height() as f32));
@@ -1346,8 +1130,7 @@ fn gallery(
             cell = cell.child(
                 Node::new(
                     "div",
-                    ImageWidget::new(Some(thumbnail))
-                        .with_intrinsic_size(w.max(1.0), h.max(1.0)),
+                    ImageWidget::new(Some(thumbnail)).with_intrinsic_size(w.max(1.0), h.max(1.0)),
                 )
                 .class(css::GALLERY_IMAGE),
             );
@@ -1386,7 +1169,7 @@ fn build_view(
     let scrim = Node::new(
         "div",
         ClickAreaWidget::new().with_on_click({
-            let s = close_state;
+            let s = close_state.clone();
             move || s.close()
         }),
     )
@@ -1401,11 +1184,8 @@ fn build_view(
 
     let zoomed = state.zoomed.clone();
     let fade_with_zoom = |node: Node| {
-        node.class(css::CHROME_FADE).bind_class(
-            zoomed.clone(),
-            css::CHROME_HIDDEN,
-            "",
-        )
+        node.class(css::CHROME_FADE)
+            .bind_class(zoomed.clone(), css::CHROME_HIDDEN, "")
     };
     let mut top = div().class(css::TOP_BAR);
     if let Some(author) = author_block(&item, fonts, images, backend) {
@@ -1463,10 +1243,7 @@ fn build_view(
     .children(chrome)
     .child(close_button);
 
-    div()
-        .class(css::VIEWER)
-        .child(scrim)
-        .child(modal)
+    div().class(css::VIEWER).child(scrim).child(modal)
 }
 
 pub fn mount(
@@ -1482,11 +1259,13 @@ pub fn mount(
     let blur = requiem_ui_signal::create_effect(
         move |tree| {
             let open = session.get().is_some();
-            if open && !was_open.get()
-                && let Some(focused) = tree.focused.take()
-                    && let Some(node) = tree.nodes.get_mut(focused) {
+            if open && !was_open.get() {
+                if let Some(focused) = tree.focused.take() {
+                    if let Some(node) = tree.nodes.get_mut(focused) {
                         node.widget.on_focus_change(false);
                     }
+                }
+            }
             was_open.set(open);
         },
         tree,
@@ -1509,52 +1288,34 @@ pub fn mount(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        env,
-        fs,
-        io::{
-            Read,
-            Write,
-        },
-        net::TcpListener,
-        path::Path,
-        thread,
-    };
-
-    use requiem_ui::{
-        font_system,
-        font_system::TextFonts,
-        layout,
-        paint as requiem_ui_paint,
-        signal as requiem_ui_signal,
-        style::{
-            ComputedStyle,
-            cascade,
-            parser,
-        },
-        theme,
-        widget::primitives::BoxWidget,
-    };
-    use skia_safe::{
-        font_style::Weight,
-        surfaces,
-    };
-    use taffy::{
-        AvailableSpace,
-        Size,
-    };
-    use tokio::runtime::Runtime;
-
+    use requiem_ui::font_system::TextFonts;
+    use requiem_ui::font_system;
+    use requiem_ui::layout;
+    use requiem_ui::paint as requiem_ui_paint;
+    use requiem_ui::signal as requiem_ui_signal;
+    use requiem_ui::style::ComputedStyle;
+    use requiem_ui::style::cascade;
+    use requiem_ui::style::parser;
+    use requiem_ui::theme;
+    use requiem_ui::widget::primitives::BoxWidget;
+    use skia_safe::font_style::Weight;
+    use skia_safe::surfaces;
+    use std::env;
+    use std::fs;
+    use std::io::Read;
+    use std::io::Write;
+    use std::net::TcpListener;
+    use std::path::Path;
+    use std::thread;
     use super::*;
+    use taffy::AvailableSpace;
+    use taffy::Size;
+    use tokio::runtime::Runtime;
 
     #[test]
     fn opening_takes_focus_off_the_composer() {
         let runtime = Runtime::new().unwrap();
-        let images = ImageCache::new(
-            runtime.handle().clone(),
-            wreq::Client::new(),
-            || {},
-        );
+        let images = ImageCache::new(runtime.handle().clone(), wreq::Client::new(), || {});
         let fonts = Fonts {
             typeface: theme::make_typeface(Weight::MEDIUM),
             text_fonts: TextFonts::new(1024 * 1024),
@@ -1566,18 +1327,11 @@ mod tests {
             cdn_base_url: String::new(),
         };
         let state = MediaViewerState::inert();
-        let mut tree =
-            WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
+        let mut tree = WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
         let root = tree.root;
-        let composer = tree.add_child(
-            root,
-            "div",
-            Box::new(BoxWidget),
-            ComputedStyle::default(),
-        );
+        let composer = tree.add_child(root, "div", Box::new(BoxWidget), ComputedStyle::default());
         tree.focused = Some(composer);
-        let _effects =
-            mount(&mut tree, root, &state, &fonts, &images, &backend);
+        let _effects = mount(&mut tree, root, &state, &fonts, &images, &backend);
         assert_eq!(
             tree.focused,
             Some(composer),
@@ -1629,30 +1383,14 @@ mod tests {
 
     #[test]
     fn pan_clamps_at_the_edges() {
-        let offset = clamp_pan(
-            (2000.0, 500.0),
-            (1000.0, 800.0),
-            (0.0, 0.0),
-            (900.0, 50.0),
-        );
+        let offset = clamp_pan((2000.0, 500.0), (1000.0, 800.0), (0.0, 0.0), (900.0, 50.0));
         assert_eq!(offset.0, 500.0);
         assert_eq!(offset.1, 0.0, "it fits vertically, so no vertical pan");
-        let offset = clamp_pan(
-            (2000.0, 500.0),
-            (1000.0, 800.0),
-            (0.0, 0.0),
-            (-900.0, 0.0),
-        );
+        let offset = clamp_pan((2000.0, 500.0), (1000.0, 800.0), (0.0, 0.0), (-900.0, 0.0));
         assert_eq!(offset.0, -500.0);
 
         assert_eq!(
-            clamp_pan(
-                (2000.0, 500.0),
-                (1000.0, 800.0),
-                (100.0, 0.0),
-                (-30.0, 0.0)
-            )
-            .0,
+            clamp_pan((2000.0, 500.0), (1000.0, 800.0), (100.0, 0.0), (-30.0, 0.0)).0,
             70.0
         );
     }
@@ -1729,11 +1467,7 @@ mod tests {
         (base, handle)
     }
 
-    fn test_png(
-        width: i32,
-        height: i32,
-        tint: u8,
-    ) -> Vec<u8> {
+    fn test_png(width: i32, height: i32, tint: u8) -> Vec<u8> {
         let mut surface = surfaces::raster_n32_premul((width, height)).unwrap();
         let canvas = surface.canvas();
         canvas.clear(skia_safe::Color::from_rgb(40, 60, 90));
@@ -1769,11 +1503,7 @@ mod tests {
         };
         let (base, _server) = serve_png(test_png(1600, 1000, 30));
         let runtime = Runtime::new().unwrap();
-        let images = ImageCache::new(
-            runtime.handle().clone(),
-            wreq::Client::new(),
-            || {},
-        );
+        let images = ImageCache::new(runtime.handle().clone(), wreq::Client::new(), || {});
         let fonts = Fonts {
             typeface: theme::make_typeface(Weight::MEDIUM),
             text_fonts: TextFonts::new(16 * 1024 * 1024),
@@ -1807,14 +1537,10 @@ mod tests {
 
         app::set_window_size(1400.0, 900.0);
         let state = MediaViewerState::new(Some(Rc::new(|_, _| {})));
-        let mut tree =
-            WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
+        let mut tree = WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
         let root = tree.root;
-        tree.nodes[root]
-            .classes
-            .push("root".to_string());
-        let _effects =
-            mount(&mut tree, root, &state, &fonts, &images, &backend);
+        tree.nodes[root].classes.push("root".to_string());
+        let _effects = mount(&mut tree, root, &state, &fonts, &images, &backend);
         let theme = parser::parse_stylesheet(&format!(
             "{}\n{}\n.root {{ position: relative; width: 1400px; height: 900px; background-color: #242429; }}",
             requiem_ui::BUNDLED_CSS,

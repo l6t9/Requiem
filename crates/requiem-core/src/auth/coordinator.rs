@@ -1,24 +1,15 @@
-use std::sync::{
-    Arc,
-    RwLock,
-    atomic::{
-        AtomicBool,
-        Ordering,
-    },
-};
+use crate::net_profile;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
 
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::{
-    auth::TokenStore,
-    config::BackendConfig,
-    net_profile,
-};
+use crate::auth::TokenStore;
+use crate::config::BackendConfig;
 
 const TOKEN_STORE_ACCOUNT: &str = "default";
 
 #[derive(Clone)]
-#[must_use]
 pub struct AuthCoordinator {
     token: Arc<RwLock<String>>,
 
@@ -30,10 +21,7 @@ pub struct AuthCoordinator {
 }
 
 impl AuthCoordinator {
-    pub fn new(
-        config: BackendConfig,
-        initial_token: String,
-    ) -> Self {
+    pub fn new(config: BackendConfig, initial_token: String) -> Self {
         net_profile::set_origin(&config.web_base_url());
         Self {
             token: Arc::new(RwLock::new(initial_token)),
@@ -44,30 +32,19 @@ impl AuthCoordinator {
     }
 
     pub fn mark_logged_out(&self) {
-        self.logged_out
-            .store(true, Ordering::SeqCst);
+        self.logged_out.store(true, Ordering::SeqCst);
     }
 
-    pub fn with_token_account(
-        mut self,
-        account: impl Into<String>,
-    ) -> Self {
+    pub fn with_token_account(mut self, account: impl Into<String>) -> Self {
         self.token_account = account.into();
         self
     }
 
-    #[must_use]
     pub fn current_token(&self) -> String {
-        self.token
-            .read()
-            .expect("token lock poisoned")
-            .clone()
+        self.token.read().expect("token lock poisoned").clone()
     }
 
-    pub async fn recover_from(
-        &self,
-        stale_token: &str,
-    ) -> Result<String, String> {
+    pub async fn recover_from(&self, stale_token: &str) -> Result<String, String> {
         let _guard = self.reauth_lock.lock().await;
         if self.logged_out.load(Ordering::SeqCst) {
             return Err("logged out".to_string());

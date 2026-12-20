@@ -1,23 +1,9 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::HashMap,
-};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
-use crate::{
-    models::{
-        Channel,
-        Id,
-        Permissions,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-        },
-    },
-    state::AppState,
-};
+use crate::models::id::marker::{ChannelMarker, GuildMarker};
+use crate::models::{Channel, Id, Permissions};
+use crate::state::AppState;
 
 type ChannelId = Id<ChannelMarker>;
 type GuildId = Id<GuildMarker>;
@@ -30,17 +16,10 @@ thread_local! {
     static CURRENT_GUILD: Cell<Option<GuildId>> = const { Cell::new(None) };
 }
 
-pub fn note_selection(
-    state: &AppState,
-    channel_id: ChannelId,
-) {
-    let guild =
-        super::find_channel(state, channel_id).map(|(guild_id, _)| guild_id);
+pub fn note_selection(state: &AppState, channel_id: ChannelId) {
+    let guild = super::find_channel(state, channel_id).map(|(guild_id, _)| guild_id);
     if let Some(guild_id) = guild {
-        LAST_CHANNEL.with(|m| {
-            m.borrow_mut()
-                .insert(guild_id, channel_id)
-        });
+        LAST_CHANNEL.with(|m| m.borrow_mut().insert(guild_id, channel_id));
     }
     if CURRENT_GUILD.with(Cell::get) != guild {
         PREVIOUS_GUILD.with(|p| p.set(CURRENT_GUILD.with(Cell::get)));
@@ -65,11 +44,7 @@ pub fn previous_guild() -> Option<GuildId> {
     PREVIOUS_GUILD.with(Cell::get)
 }
 
-#[must_use]
-pub fn channel_for_guild(
-    state: &AppState,
-    guild_id: GuildId,
-) -> Option<ChannelId> {
+pub fn channel_for_guild(state: &AppState, guild_id: GuildId) -> Option<ChannelId> {
     let remembered = LAST_CHANNEL.with(|m| m.borrow().get(&guild_id).copied());
     remembered
         .filter(|id| {
@@ -79,7 +54,6 @@ pub fn channel_for_guild(
         .or_else(|| super::default_channel(state, Some(guild_id)).map(|c| c.id))
 }
 
-#[must_use]
 pub fn guild_ids(state: &AppState) -> Vec<GuildId> {
     state
         .guilds
@@ -87,50 +61,38 @@ pub fn guild_ids(state: &AppState) -> Vec<GuildId> {
         .with_untracked(|guilds| guilds.iter().map(|g| g.id).collect())
 }
 
-#[must_use]
-pub fn guild_channels(
-    state: &AppState,
-    guild_id: GuildId,
-) -> Vec<ChannelId> {
-    state
-        .channels
-        .by_guild
-        .with_untracked(|by_guild| {
-            let Some(channels) = by_guild.get(&guild_id) else {
-                return Vec::new();
-            };
-            let viewable =
-                |c: &&Channel| state.can(c, Permissions::VIEW_CHANNEL);
-            let mut loose: Vec<&Channel> = channels
+pub fn guild_channels(state: &AppState, guild_id: GuildId) -> Vec<ChannelId> {
+    state.channels.by_guild.with_untracked(|by_guild| {
+        let Some(channels) = by_guild.get(&guild_id) else {
+            return Vec::new();
+        };
+        let viewable = |c: &&Channel| state.can(c, Permissions::VIEW_CHANNEL);
+        let mut loose: Vec<&Channel> = channels
+            .iter()
+            .filter(|c| c.kind != 4 && c.parent_id.is_none())
+            .filter(viewable)
+            .collect();
+        loose.sort_by_key(|c| c.position.unwrap_or(0));
+        let mut categories: Vec<&Channel> = channels.iter().filter(|c| c.kind == 4).collect();
+        categories.sort_by_key(|c| c.position.unwrap_or(0));
+        let mut ordered = loose;
+        for category in categories {
+            let mut children: Vec<&Channel> = channels
                 .iter()
-                .filter(|c| c.kind != 4 && c.parent_id.is_none())
+                .filter(|c| c.parent_id == Some(category.id))
                 .filter(viewable)
                 .collect();
-            loose.sort_by_key(|c| c.position.unwrap_or(0));
-            let mut categories: Vec<&Channel> = channels
-                .iter()
-                .filter(|c| c.kind == 4)
-                .collect();
-            categories.sort_by_key(|c| c.position.unwrap_or(0));
-            let mut ordered = loose;
-            for category in categories {
-                let mut children: Vec<&Channel> = channels
-                    .iter()
-                    .filter(|c| c.parent_id == Some(category.id))
-                    .filter(viewable)
-                    .collect();
-                children.sort_by_key(|c| c.position.unwrap_or(0));
-                ordered.extend(children);
-            }
-            ordered
-                .into_iter()
-                .filter(|c| matches!(c.kind, 0 | 5))
-                .map(|c| c.id)
-                .collect()
-        })
+            children.sort_by_key(|c| c.position.unwrap_or(0));
+            ordered.extend(children);
+        }
+        ordered
+            .into_iter()
+            .filter(|c| matches!(c.kind, 0 | 5))
+            .map(|c| c.id)
+            .collect()
+    })
 }
 
-#[must_use]
 pub fn dm_channels(state: &AppState) -> Vec<ChannelId> {
     state
         .dms
@@ -144,28 +106,20 @@ pub enum Place {
     Guild(GuildId),
 }
 
-#[must_use]
-pub fn place(
-    state: &AppState,
-    selected: Option<ChannelId>,
-) -> Place {
+pub fn place(state: &AppState, selected: Option<ChannelId>) -> Place {
     match super::resolve_selected_guild(state, selected) {
         Some(guild_id) => Place::Guild(guild_id),
         None => Place::Home,
     }
 }
 
-fn channels_of(
-    state: &AppState,
-    place: Place,
-) -> Vec<ChannelId> {
+fn channels_of(state: &AppState, place: Place) -> Vec<ChannelId> {
     match place {
         Place::Home => dm_channels(state),
         Place::Guild(guild_id) => guild_channels(state, guild_id),
     }
 }
 
-#[must_use]
 pub fn step_channel(
     state: &AppState,
     selected: Option<ChannelId>,
@@ -175,17 +129,12 @@ pub fn step_channel(
     step_in(&list, selected, step)
 }
 
-fn step_in(
-    list: &[ChannelId],
-    current: Option<ChannelId>,
-    step: isize,
-) -> Option<ChannelId> {
+fn step_in(list: &[ChannelId], current: Option<ChannelId>, step: isize) -> Option<ChannelId> {
     if list.is_empty() {
         return None;
     }
     let len = list.len() as isize;
-    let target = match current.and_then(|c| list.iter().position(|id| *id == c))
-    {
+    let target = match current.and_then(|c| list.iter().position(|id| *id == c)) {
         Some(index) => (index as isize + step).rem_euclid(len),
         None if step > 0 => 0,
         None => len - 1,
@@ -220,7 +169,6 @@ pub fn find_channel_where(
         .find(|id| wanted(*id) && Some(*id) != selected)
 }
 
-#[must_use]
 pub fn next_unread(
     state: &AppState,
     selected: Option<ChannelId>,
@@ -232,7 +180,6 @@ pub fn next_unread(
     })
 }
 
-#[must_use]
 pub fn next_mention(
     state: &AppState,
     selected: Option<ChannelId>,
@@ -243,12 +190,7 @@ pub fn next_mention(
     })
 }
 
-#[must_use]
-pub fn step_guild(
-    state: &AppState,
-    selected: Option<ChannelId>,
-    step: isize,
-) -> Option<GuildId> {
+pub fn step_guild(state: &AppState, selected: Option<ChannelId>, step: isize) -> Option<GuildId> {
     let guilds = guild_ids(state);
     let slots = guilds.len() as isize + 1;
     let current = match place(state, selected) {
@@ -262,18 +204,11 @@ pub fn step_guild(
     (target > 0).then(|| guilds[target as usize - 1])
 }
 
-pub fn guild_slot(
-    state: &AppState,
-    n: usize,
-) -> Result<Option<GuildId>, ()> {
+pub fn guild_slot(state: &AppState, n: usize) -> Result<Option<GuildId>, ()> {
     match n {
         0 => Err(()),
         1 => Ok(None),
-        n => guild_ids(state)
-            .get(n - 2)
-            .copied()
-            .map(Some)
-            .ok_or(()),
+        n => guild_ids(state).get(n - 2).copied().map(Some).ok_or(()),
     }
 }
 

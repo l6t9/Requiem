@@ -1,7 +1,5 @@
-use std::{
-    io,
-    result,
-};
+use std::io;
+use std::result;
 
 pub mod cache;
 pub mod compose;

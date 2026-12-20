@@ -1,15 +1,11 @@
+use crate::colors;
 use skia_safe::Color;
 
-use super::text::{
-    TextProps,
-    text,
-};
-use crate::{
-    colors,
-    font_system::TextFonts,
-    node::Node,
-    typography::TextVariant,
-};
+use crate::font_system::TextFonts;
+use crate::node::Node;
+use crate::typography::TextVariant;
+
+use super::text::{TextProps, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum HeadingLevel {
@@ -23,26 +19,25 @@ pub enum HeadingLevel {
 }
 
 impl HeadingLevel {
-    #[must_use]
-    pub const fn default_variant(self) -> TextVariant {
+    pub fn default_variant(self) -> TextVariant {
         match self {
-            Self::H1 => TextVariant::HEADING_XXL_BOLD,
-            Self::H2 => TextVariant::HEADING_XL_BOLD,
-            Self::H3 => TextVariant::HEADING_LG_BOLD,
-            Self::H4 => TextVariant::HEADING_MD_BOLD,
-            Self::H5 => TextVariant::HEADING_SM_BOLD,
-            Self::H6 => TextVariant::HEADING_SM_SEMIBOLD,
+            HeadingLevel::H1 => TextVariant::HEADING_XXL_BOLD,
+            HeadingLevel::H2 => TextVariant::HEADING_XL_BOLD,
+            HeadingLevel::H3 => TextVariant::HEADING_LG_BOLD,
+            HeadingLevel::H4 => TextVariant::HEADING_MD_BOLD,
+            HeadingLevel::H5 => TextVariant::HEADING_SM_BOLD,
+            HeadingLevel::H6 => TextVariant::HEADING_SM_SEMIBOLD,
         }
     }
 
-    const fn tag(self) -> &'static str {
+    fn tag(self) -> &'static str {
         match self {
-            Self::H1 => "h1",
-            Self::H2 => "h2",
-            Self::H3 => "h3",
-            Self::H4 => "h4",
-            Self::H5 => "h5",
-            Self::H6 => "h6",
+            HeadingLevel::H1 => "h1",
+            HeadingLevel::H2 => "h2",
+            HeadingLevel::H3 => "h3",
+            HeadingLevel::H4 => "h4",
+            HeadingLevel::H5 => "h5",
+            HeadingLevel::H6 => "h6",
         }
     }
 }
@@ -73,10 +68,7 @@ crate::builder_fields!(HeadingProps {
 });
 
 impl HeadingProps {
-    pub fn new(
-        level: HeadingLevel,
-        content: impl Into<String>,
-    ) -> Self {
+    pub fn new(level: HeadingLevel, content: impl Into<String>) -> Self {
         Self {
             level,
             content: content.into(),
@@ -86,16 +78,13 @@ impl HeadingProps {
         }
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         heading(self)
     }
 }
 
-#[must_use]
 pub fn heading(props: HeadingProps) -> Node {
-    let mut text_props =
-        TextProps::styled(props.content, props.variant).color(props.color);
+    let mut text_props = TextProps::styled(props.content, props.variant).color(props.color);
     text_props.fonts = props.fonts;
     let node = text(text_props);
     Node {

@@ -1,29 +1,20 @@
 #![allow(clippy::print_stdout)]
 
-use std::{
-    env, net::SocketAddr, time::Duration,
-};
+use std::env;
+use std::time::Duration;
+use tokio::net;
 
 use futures_util::StreamExt;
-use requiem_h3::connection::{
-    RequestBody,
-    RequestHead,
-};
-use tokio::net;
+use requiem_h3::connection::{RequestBody, RequestHead};
 use wreq::IntoEmulation;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let insecure = args.iter().any(|a| a == "--insecure");
-    let positional: Vec<&String> = args
-        .iter()
-        .filter(|a| !a.starts_with("--"))
-        .collect();
+    let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let url = positional.first().expect("a URL");
-    let rest = url
-        .strip_prefix("https://")
-        .expect("https URL");
+    let rest = url.strip_prefix("https://").expect("https URL");
     let (host, path) = rest
         .split_once('/')
         .map_or((rest, "/".to_string()), |(h, p)| (h, format!("/{p}")));
@@ -32,7 +23,7 @@ async fn main() {
         None => net::lookup_host((host, 443))
             .await
             .unwrap()
-            .find(SocketAddr::is_ipv4)
+            .find(|a| a.is_ipv4())
             .expect("an address"),
     };
     let emulation: wreq::Emulation = wreq_util::Emulation::builder()
@@ -44,10 +35,7 @@ async fn main() {
     let connection = requiem_h3::connect(
         remote,
         host,
-        emulation
-            .tls_options
-            .clone()
-            .expect("tls options"),
+        emulation.tls_options.clone().expect("tls options"),
         !insecure,
         None,
         Duration::from_secs(10),
@@ -78,9 +66,7 @@ async fn main() {
     while let Some(chunk) = body.next().await {
         let chunk = chunk.expect("body");
         if first.len() < 600 {
-            first.extend_from_slice(
-                &chunk[..chunk.len().min(600 - first.len())],
-            );
+            first.extend_from_slice(&chunk[..chunk.len().min(600 - first.len())]);
         }
         total += chunk.len();
     }

@@ -1,24 +1,13 @@
-use std::{
-    collections,
-    collections::HashMap,
-    env,
-    fs,
-};
-
-use requiem_assets::{
-    extract,
-    extract::extract_svg,
-    manifest::{
-        BuildRef,
-        EntryKind,
-    },
-    recipes,
-    resolve::{
-        Build,
-        Recipe,
-        resolve,
-    },
-};
+use requiem_assets::extract;
+use requiem_assets::extract::extract_svg;
+use requiem_assets::manifest::BuildRef;
+use requiem_assets::manifest::EntryKind;
+use requiem_assets::recipes;
+use requiem_assets::resolve::{Build, Recipe, resolve};
+use std::collections;
+use std::collections::HashMap;
+use std::env;
+use std::fs;
 
 fn load() -> Option<(Vec<u8>, Build)> {
     let path = env::var("ASSET_RECIPES_WEB_JS").ok()?;
@@ -46,14 +35,9 @@ fn resolves_and_extracts_check_icon() {
         "https://discord.com/assets/",
     );
     assert!(res.failures.is_empty(), "{:?}", res.failures);
-    let icon =
-        extract_svg(&res.manifest, &res.manifest.entries[0], &bytes).unwrap();
+    let icon = extract_svg(&res.manifest, &res.manifest.entries[0], &bytes).unwrap();
     eprintln!("{icon:?}");
-    assert!(
-        icon.paths[0]
-            .d
-            .starts_with("M19.06 6.94")
-    );
+    assert!(icon.paths[0].d.starts_with("M19.06 6.94"));
 }
 
 #[test]
@@ -87,8 +71,7 @@ fn survey_icon_exports() {
     let mut reasons = collections::BTreeMap::<String, usize>::new();
     for (_, why) in &res.failures {
         let key = why
-            .split('`')
-            .rfind(|_| true)
+            .split('`').rfind(|_| true)
             .unwrap_or(why)
             .trim()
             .chars()
@@ -131,11 +114,7 @@ fn whole_svg_and_fingerprint_recipes() {
     );
     eprintln!("failures: {:?}", res.failures);
     let svg = |n: &str| {
-        let entry = res
-            .manifest
-            .entries
-            .iter()
-            .find(|e| e.name == n)?;
+        let entry = res.manifest.entries.iter().find(|e| e.name == n)?;
         Some(
             extract_svg(&res.manifest, entry, &bytes)
                 .unwrap()
@@ -158,8 +137,7 @@ fn whole_svg_and_fingerprint_recipes() {
     assert!(
         res.failures
             .iter()
-            .any(|(n, why)| n == "icon/ambiguous"
-                && why.contains("components match")),
+            .any(|(n, why)| n == "icon/ambiguous" && why.contains("components match")),
         "{:?}",
         res.failures
     );
@@ -167,8 +145,7 @@ fn whole_svg_and_fingerprint_recipes() {
 
 #[test]
 fn font_face_recipes() {
-    let (Ok(path), Some(_)) = (env::var("ASSET_RECIPES_FONT_CSS"), load())
-    else {
+    let (Ok(path), Some(_)) = (env::var("ASSET_RECIPES_FONT_CSS"), load()) else {
         return;
     };
     let mut build = Build::default();
@@ -246,18 +223,13 @@ fn lottie_and_asset_files_from_full_build() {
     let mut bytes_of = HashMap::<String, Vec<u8>>::new();
     for entry in fs::read_dir(&dir).unwrap().flatten() {
         let path = entry.path();
-        if path
-            .extension()
-            .is_none_or(|e| e != "js")
-        {
+        if path.extension().is_none_or(|e| e != "js") {
             continue;
         }
         let bytes = fs::read(&path).unwrap();
         let url = format!(
             "https://discord.com/assets/{}",
-            path.file_name()
-                .unwrap()
-                .to_string_lossy()
+            path.file_name().unwrap().to_string_lossy()
         );
         if build.add_chunk(&url, &bytes).is_ok() {
             bytes_of.insert(url, bytes);
@@ -302,11 +274,8 @@ fn lottie_and_asset_files_from_full_build() {
         match &entry.kind {
             EntryKind::Text { chunk, .. } => {
                 let url = &res.manifest.chunks[*chunk as usize].url;
-                let text =
-                    extract::extract_text(&res.manifest, entry, &bytes_of[url])
-                        .unwrap();
-                let json: serde_json::Value =
-                    serde_json::from_str(&text).unwrap();
+                let text = extract::extract_text(&res.manifest, entry, &bytes_of[url]).unwrap();
+                let json: serde_json::Value = serde_json::from_str(&text).unwrap();
                 eprintln!(
                     "{} -> {} bytes, nm={}, layers={}",
                     entry.name,
@@ -330,16 +299,11 @@ fn load_full_build(dir: &str) -> (Build, HashMap<String, Vec<u8>>) {
         .collect();
     files.sort();
     for path in files {
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("");
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         let bytes = fs::read(&path).unwrap();
         let url = format!(
             "https://discord.com/assets/{}",
-            path.file_name()
-                .unwrap()
-                .to_string_lossy()
+            path.file_name().unwrap().to_string_lossy()
         );
         let ok = match ext {
             "js" => build.add_chunk(&url, &bytes).is_ok(),
@@ -421,7 +385,7 @@ fn app_spinner_video_resolves_to_the_dark_webm() {
     assert!(res.failures.is_empty(), "{:?}", res.failures);
     match &res.manifest.entries[0].kind {
         EntryKind::File { url, .. } => {
-            assert_eq!(url, "https://discord.com/assets/7ba7fcf2c4710bb7.webm");
+            assert_eq!(url, "https://discord.com/assets/7ba7fcf2c4710bb7.webm")
         }
         other => panic!("{other:?}"),
     }

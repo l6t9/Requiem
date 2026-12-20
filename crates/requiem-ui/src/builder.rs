@@ -22,7 +22,6 @@ macro_rules! builder_fields {
 
     (@opt $ty:ty; $field:ident; $inner:ty) => {
         impl $ty {
-            #[must_use = concat!("`", stringify!($ty), "` builder method")]
             pub fn $field(mut self, v: impl Into<$inner>) -> Self {
                 self.$field = Some(v.into());
                 self
@@ -31,7 +30,6 @@ macro_rules! builder_fields {
     };
     (@plain $ty:ty; $field:ident; $fty:ty) => {
         impl $ty {
-            #[must_use = concat!("`", stringify!($ty), "` builder method")]
             pub fn $field(mut self, v: impl Into<$fty>) -> Self {
                 self.$field = v.into();
                 self

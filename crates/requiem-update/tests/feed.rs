@@ -33,7 +33,7 @@ fn manifest() -> UpdateManifest {
     }
 }
 
-const fn policy<'a>(current: &'a Version) -> Policy<'a> {
+fn policy<'a>(current: &'a Version) -> Policy<'a> {
     Policy {
         current,
         channel: "stable",
@@ -43,10 +43,7 @@ const fn policy<'a>(current: &'a Version) -> Policy<'a> {
     }
 }
 
-fn signed(
-    m: &UpdateManifest,
-    k: &SigningKey,
-) -> Signed {
+fn signed(m: &UpdateManifest, k: &SigningKey) -> Signed {
     Signed::sign(KIND_UPDATE, m, "k1", k).unwrap()
 }
 
@@ -54,9 +51,7 @@ fn signed(
 fn a_correctly_signed_manifest_opens_and_offers_the_update() {
     let k = key(1);
     let keys = keyset(&[("k1", &k)]);
-    let opened: UpdateManifest = signed(&manifest(), &k)
-        .open(&keys, KIND_UPDATE)
-        .unwrap();
+    let opened: UpdateManifest = signed(&manifest(), &k).open(&keys, KIND_UPDATE).unwrap();
     let current = Version::new(1, 1, 0);
     match opened.check(&policy(&current)).unwrap() {
         Decision::Update { version, artifact } => {
@@ -125,9 +120,7 @@ fn the_official_keys_are_a_primary_and_a_spare_and_reject_other_signers() {
         ["primary-2026", "spare-2026"]
     );
 
-    let forged =
-        Signed::sign(KIND_UPDATE, &manifest(), "primary-2026", &key(1))
-            .unwrap();
+    let forged = Signed::sign(KIND_UPDATE, &manifest(), "primary-2026", &key(1)).unwrap();
     assert_eq!(
         forged.verify(&official, KIND_UPDATE),
         Err(Error::BadSignature)

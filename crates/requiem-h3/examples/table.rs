@@ -1,9 +1,7 @@
 #![allow(clippy::print_stdout)]
 
-use std::{
-    env,
-    sync::Arc,
-};
+use std::env;
+use std::sync::Arc;
 
 use requiem_h3::transport::Transport;
 use wreq::IntoEmulation;
@@ -19,8 +17,7 @@ async fn main() {
         .headers(false)
         .build()
         .into_emulation();
-    let transport =
-        Arc::new(Transport::new(emulation.tls_options.clone().unwrap(), true));
+    let transport = Arc::new(Transport::new(emulation.tls_options.clone().unwrap(), true));
     let client = wreq::Client::builder()
         .emulation(emulation)
         .cookie_store(true)
@@ -36,9 +33,7 @@ async fn main() {
             .send()
             .await;
         match response {
-            Ok(r) => {
-                println!("round {round}: {:?} {}", r.version(), r.status());
-            }
+            Ok(r) => println!("round {round}: {:?} {}", r.version(), r.status()),
             Err(e) => println!("round {round}: error {e:?}"),
         }
     }

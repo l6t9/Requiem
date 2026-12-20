@@ -1,36 +1,16 @@
-use std::{
-    cell::Cell,
-    time::Duration,
-};
+use crate::classes::tooltip as cls;
+use crate::font_system;
+use std::cell::Cell;
+use std::time::Duration;
 
-use super::{
-    container::div,
-    popover::{
-        Anchor,
-        PopoverProps,
-    },
-    tooltip::{
-        TooltipColor,
-        TooltipPosition,
-        TooltipState,
-        bubble,
-    },
-};
-use crate::{
-    classes::tooltip as cls,
-    components::{
-        PopoverAlign,
-        PopoverSide,
-    },
-    font_system,
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-    timer::set_timeout,
-    widget::AbsoluteRect,
-};
+use super::container::div;
+use super::popover::{Anchor, PopoverProps};
+use super::tooltip::{TooltipColor, TooltipPosition, TooltipState, bubble};
+use crate::components::{PopoverAlign, PopoverSide};
+use crate::node::Node;
+use crate::signal::{Signal, signal};
+use crate::timer::set_timeout;
+use crate::widget::AbsoluteRect;
 
 thread_local! {
 
@@ -40,16 +20,13 @@ thread_local! {
     static GENERATION: Cell<u64> = const { Cell::new(0) };
 }
 
-pub fn show(
-    label: String,
-    anchor: AbsoluteRect,
-) {
+pub fn show(label: String, anchor: AbsoluteRect) {
     let generation = GENERATION.with(|g| {
         g.set(g.get() + 1);
         g.get()
     });
     STATE.with(|state| state.set_label(label));
-    if TARGET.with(Signal::peek) != Some(anchor) {
+    if TARGET.with(|t| t.peek()) != Some(anchor) {
         TARGET.with(|t| t.set(Some(anchor)));
     }
 
@@ -65,7 +42,6 @@ pub fn hide() {
     STATE.with(|state| state.force_open(false));
 }
 
-#[must_use]
 pub fn hover_tooltip_layer() -> Node {
     let layer = Node::reactive(|| {
         let Some(target) = TARGET.with(Signal::get) else {
@@ -93,7 +69,5 @@ pub fn hover_tooltip_layer() -> Node {
             .bind_class(state.visible_signal(), cls::SHOWN, cls::HIDDEN)
             .child(bubble)
     });
-    div()
-        .class(cls::HOVER_HOLDER)
-        .child(layer)
+    div().class(cls::HOVER_HOLDER).child(layer)
 }

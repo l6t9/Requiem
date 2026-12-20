@@ -1,39 +1,16 @@
+use requiem_core::voice::capture::preview;
+use requiem_ui::paint as requiem_ui_paint;
+use skia_safe::images;
 use std::cell::RefCell;
 
-use requiem_core::voice::{
-    capture::preview,
-    engine::{
-        self,
-        SILENCE_DB,
-        meter,
-    },
-};
-use requiem_ui::{
-    node::Node,
-    paint as requiem_ui_paint,
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-    },
-};
-use skia_safe::{
-    Canvas,
-    Color,
-    Color4f,
-    Paint,
-    Point,
-    RRect,
-    Rect,
-    TileMode,
-    gradient::{
-        Colors,
-        Gradient,
-        Interpolation,
-        shaders::linear_gradient,
-    },
-    images,
-};
+use requiem_ui::node::Node;
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::widget::{AbsoluteRect, Widget};
+use skia_safe::gradient::shaders::linear_gradient;
+use skia_safe::gradient::{Colors, Gradient, Interpolation};
+use skia_safe::{Canvas, Color, Color4f, Paint, Point, RRect, Rect, TileMode};
+
+use requiem_core::voice::engine::{self, SILENCE_DB, meter};
 
 use crate::shell::classes::voice_settings as cls;
 
@@ -42,12 +19,7 @@ struct MicTestMeter {
 }
 
 impl Widget for MicTestMeter {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         engine::keepalive();
         let (level, _) = meter::read();
         let progress = if self.active {
@@ -57,24 +29,16 @@ impl Widget for MicTestMeter {
         };
         let width = 8.0 * (rect.width / 8.0).round();
         let height = rect.height;
-        let filled =
-            (8.0 * (width * progress / 100.0 / 8.0).round()).min(width);
+        let filled = (8.0 * (width * progress / 100.0 / 8.0).round()).min(width);
 
         let mut frame = Paint::default();
         frame.set_anti_alias(true);
         frame.set_color(style.text_color.unwrap_or(Color::BLACK));
-        canvas
-            .draw_rect(Rect::from_xywh(rect.x, rect.y, width, height), &frame);
+        canvas.draw_rect(Rect::from_xywh(rect.x, rect.y, width, height), &frame);
 
-        let empty = style
-            .background
-            .unwrap_or(Color::DARK_GRAY);
-        let start = style
-            .border_left_color
-            .unwrap_or(Color::YELLOW);
-        let end = style
-            .border_right_color
-            .unwrap_or(Color::GREEN);
+        let empty = style.background.unwrap_or(Color::DARK_GRAY);
+        let start = style.border_left_color.unwrap_or(Color::YELLOW);
+        let end = style.border_right_color.unwrap_or(Color::GREEN);
         let stops = [Color4f::from(start), Color4f::from(end)];
         let gradient = linear_gradient(
             (
@@ -91,9 +55,8 @@ impl Widget for MicTestMeter {
         pill.set_anti_alias(true);
         let cells = (width / 8.0) as usize;
         for cell in 0..cells {
-            let x = (cell as f32).mul_add(8.0, rect.x);
-            let bounds =
-                Rect::from_xywh(x + 2.0, rect.y + 2.0, 4.0, height - 4.0);
+            let x = rect.x + cell as f32 * 8.0;
+            let bounds = Rect::from_xywh(x + 2.0, rect.y + 2.0, 4.0, height - 4.0);
             if (cell as f32 * 8.0) < filled {
                 pill.set_shader(gradient.clone());
                 if gradient.is_none() {
@@ -121,12 +84,7 @@ struct SpeakingBar {
 }
 
 impl Widget for SpeakingBar {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         engine::keepalive();
         let (_, speaking) = meter::read();
         let color = if speaking && !self.disabled {
@@ -171,12 +129,7 @@ struct CameraPreview {
 }
 
 impl Widget for CameraPreview {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
         preview::keepalive();
         if let Some((id, frame)) = preview::latest() {
             let mut cached = self.image.borrow_mut();
@@ -188,20 +141,14 @@ impl Widget for CameraPreview {
                     None,
                 );
                 let data = skia_safe::Data::new_copy(&frame.rgba);
-                *cached = images::raster_from_data(
-                    &info,
-                    data,
-                    frame.width as usize * 4,
-                )
-                .map(|image| (id, image));
+                *cached =
+                    images::raster_from_data(&info, data, frame.width as usize * 4)
+                        .map(|image| (id, image));
             }
             if let Some((_, image)) = cached.as_ref() {
-                let scale = (rect.width / image.width() as f32)
-                    .min(rect.height / image.height() as f32);
-                let (w, h) = (
-                    image.width() as f32 * scale,
-                    image.height() as f32 * scale,
-                );
+                let scale =
+                    (rect.width / image.width() as f32).min(rect.height / image.height() as f32);
+                let (w, h) = (image.width() as f32 * scale, image.height() as f32 * scale);
                 let dst = Rect::from_xywh(
                     rect.x + (rect.width - w) / 2.0,
                     rect.y + (rect.height - h) / 2.0,

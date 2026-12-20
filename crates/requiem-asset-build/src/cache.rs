@@ -1,29 +1,15 @@
-use std::{
-    fs,
-    io,
-    path::{
-        Path,
-        PathBuf,
-    },
-    sync::Arc,
-};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
+
+use crate::discord::{self, BuildInfo, ChunkFile};
+use crate::{Error, Result};
 use reqwest::Client;
-use tokio::{
-    fs as tokio_fs,
-    sync::Semaphore,
-    task::JoinSet,
-};
-
-use crate::{
-    Error,
-    Result,
-    discord::{
-        self,
-        BuildInfo,
-        ChunkFile,
-    },
-};
+use std::fs;
+use std::io;
+use tokio::fs as tokio_fs;
 
 pub const DISCORD_ORIGIN: &str = "https://discord.com";
 
@@ -46,10 +32,7 @@ impl Cache {
         Self::with_origin(root, DISCORD_ORIGIN)
     }
 
-    pub fn with_origin(
-        root: impl Into<PathBuf>,
-        origin: &str,
-    ) -> Result<Self> {
+    pub fn with_origin(root: impl Into<PathBuf>, origin: &str) -> Result<Self> {
         let root = root.into();
         fs::create_dir_all(root.join("files"))?;
         fs::create_dir_all(root.join("builds"))?;
@@ -63,52 +46,32 @@ impl Cache {
         })
     }
 
-    #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    fn file_path(
-        &self,
-        name: &str,
-    ) -> PathBuf {
+    fn file_path(&self, name: &str) -> PathBuf {
         let safe: String = name
             .chars()
-            .filter(|c| {
-                c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')
-            })
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
             .collect();
         self.root.join("files").join(safe)
     }
 
-    #[must_use]
-    pub fn has(
-        &self,
-        name: &str,
-    ) -> bool {
+    pub fn has(&self, name: &str) -> bool {
         self.file_path(name).is_file()
     }
 
-    pub fn read(
-        &self,
-        name: &str,
-    ) -> io::Result<Vec<u8>> {
+    pub fn read(&self, name: &str) -> io::Result<Vec<u8>> {
         fs::read(self.file_path(name))
     }
 
-    pub async fn ensure(
-        &self,
-        name: &str,
-    ) -> Result<PathBuf> {
+    pub async fn ensure(&self, name: &str) -> Result<PathBuf> {
         self.ensure_from(name, &format!("{}/assets/{name}", self.origin))
             .await
     }
 
-    pub async fn ensure_from(
-        &self,
-        name: &str,
-        url: &str,
-    ) -> Result<PathBuf> {
+    pub async fn ensure_from(&self, name: &str, url: &str) -> Result<PathBuf> {
         let path = self.file_path(name);
         if path.is_file() {
             return Ok(path);
@@ -148,10 +111,7 @@ impl Cache {
         for name in todo {
             let (cache, permits) = (self.clone(), permits.clone());
             set.spawn(async move {
-                let _permit = permits
-                    .acquire_owned()
-                    .await
-                    .expect("semaphore open");
+                let _permit = permits.acquire_owned().await.expect("semaphore open");
                 let result = cache
                     .ensure(&name)
                     .await
@@ -167,9 +127,7 @@ impl Cache {
             match joined {
                 Ok((name, Err(reason))) => missing.push((name, reason)),
                 Ok(_) => {}
-                Err(join_error) => {
-                    missing.push(("(task)".to_string(), join_error.to_string()));
-                }
+                Err(join_error) => missing.push(("(task)".to_string(), join_error.to_string())),
             }
         }
         DownloadReport {
@@ -200,10 +158,7 @@ impl Cache {
         Ok(info)
     }
 
-    pub fn save_build(
-        &self,
-        info: &BuildInfo,
-    ) -> Result<()> {
+    pub fn save_build(&self, info: &BuildInfo) -> Result<()> {
         let path = self
             .root
             .join("builds")
@@ -212,17 +167,13 @@ impl Cache {
         Ok(())
     }
 
-    pub fn load_build(
-        &self,
-        build_id: &str,
-    ) -> Result<BuildInfo> {
+    pub fn load_build(&self, build_id: &str) -> Result<BuildInfo> {
         let path = self
             .root
             .join("builds")
             .join(format!("{}.json", sanitize(build_id)));
-        let bytes = fs::read(&path).map_err(|_| {
-            Error::NotFound(format!("build `{build_id}` has not been fetched"))
-        })?;
+        let bytes = fs::read(&path)
+            .map_err(|_| Error::NotFound(format!("build `{build_id}` has not been fetched")))?;
         Ok(serde_json::from_slice(&bytes)?)
     }
 }

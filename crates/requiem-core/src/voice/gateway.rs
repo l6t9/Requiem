@@ -1,45 +1,19 @@
-use std::{
-    time as std_time,
-    time::{
-        Duration,
-        SystemTime,
-    },
-};
+use crate::net_profile;
+use crate::rest;
+use std::time as std_time;
+use std::time::Duration;
+use std::time::SystemTime;
+use tokio::time::MissedTickBehavior;
+use tokio::time;
+use wreq::ws;
 
-use futures_util::{
-    SinkExt,
-    StreamExt,
-};
+use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use serde_json::{
-    Value,
-    json,
-};
-use tokio::{
-    sync::mpsc::{
-        UnboundedReceiver,
-        UnboundedSender,
-        unbounded_channel,
-    },
-    time,
-    time::MissedTickBehavior,
-};
-use wreq::{
-    ws,
-    ws::message::{
-        CloseFrame,
-        Message as WsMessage,
-    },
-};
+use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use wreq::ws::message::{CloseFrame, Message as WsMessage};
 
-use super::opcodes::{
-    self,
-    EncryptionMode,
-};
-use crate::{
-    net_profile,
-    rest,
-};
+use super::opcodes::{self, EncryptionMode};
 
 const VOICE_GATEWAY_VERSION: u8 = 10;
 
@@ -166,10 +140,7 @@ impl VoiceGateway {
         ))
     }
 
-    pub fn select_protocol_webrtc(
-        &self,
-        sdp_fragment: &str,
-    ) {
+    pub fn select_protocol_webrtc(&self, sdp_fragment: &str) {
         log::info!("voice: SELECT_PROTOCOL fragment={sdp_fragment:?}");
         self.send_json(
             opcodes::op::SELECT_PROTOCOL,
@@ -185,12 +156,7 @@ impl VoiceGateway {
         );
     }
 
-    pub fn select_protocol_udp(
-        &self,
-        address: &str,
-        port: u16,
-        mode: EncryptionMode,
-    ) {
+    pub fn select_protocol_udp(&self, address: &str, port: u16, mode: EncryptionMode) {
         log::info!("voice: SELECT_PROTOCOL udp {address}:{port} mode={mode:?}");
         self.send_json(
             opcodes::op::SELECT_PROTOCOL,
@@ -210,55 +176,35 @@ impl VoiceGateway {
         );
     }
 
-    pub fn video(
-        &self,
-        audio_ssrc: u32,
-        video_ssrc: u32,
-        rtx_ssrc: u32,
-    ) {
+    pub fn video(&self, audio_ssrc: u32, video_ssrc: u32, rtx_ssrc: u32) {
         self.send_json(
             opcodes::op::VIDEO,
             json!({ "audio_ssrc": audio_ssrc, "video_ssrc": video_ssrc, "rtx_ssrc": rtx_ssrc, "streams": [] }),
         );
     }
 
-    pub fn speaking(
-        &self,
-        speaking: u8,
-        ssrc: u32,
-        delay: u32,
-    ) {
+    pub fn speaking(&self, speaking: u8, ssrc: u32, delay: u32) {
         self.send_json(
             opcodes::op::SPEAKING,
             json!({ "speaking": speaking, "ssrc": ssrc, "delay": delay }),
         );
     }
 
-    pub fn dave_transition_ready(
-        &self,
-        transition_id: u16,
-    ) {
+    pub fn dave_transition_ready(&self, transition_id: u16) {
         self.send_json(
             opcodes::op::DAVE_TRANSITION_READY,
             json!({ "transition_id": transition_id }),
         );
     }
 
-    pub fn dave_invalid_commit_welcome(
-        &self,
-        transition_id: u16,
-    ) {
+    pub fn dave_invalid_commit_welcome(&self, transition_id: u16) {
         self.send_json(
             opcodes::op::DAVE_MLS_INVALID_COMMIT_WELCOME,
             json!({ "transition_id": transition_id }),
         );
     }
 
-    pub fn dave_binary(
-        &self,
-        opcode: u8,
-        payload: Vec<u8>,
-    ) {
+    pub fn dave_binary(&self, opcode: u8, payload: Vec<u8>) {
         let mut frame = Vec::with_capacity(1 + payload.len());
         frame.push(opcode);
         frame.extend_from_slice(&payload);
@@ -269,11 +215,7 @@ impl VoiceGateway {
         self.send_json(opcodes::op::NO_ROUTE, json!({}));
     }
 
-    pub fn send_json(
-        &self,
-        op: u8,
-        d: Value,
-    ) {
+    pub fn send_json(&self, op: u8, d: Value) {
         let _ = self.tx.send(Outgoing::Json { op, d });
     }
 
@@ -282,10 +224,7 @@ impl VoiceGateway {
     }
 }
 
-fn voice_websocket(
-    client: &wreq::Client,
-    url: &str,
-) -> ws::WebSocketRequestBuilder {
+fn voice_websocket(client: &wreq::Client, url: &str) -> ws::WebSocketRequestBuilder {
     let mut emulation = rest::emulation_with_weight(220);
     if let Some(tls) = emulation.tls_options.as_mut() {
         tls.alps_protocols = None;
@@ -306,9 +245,7 @@ async fn run(
     mut rx: UnboundedReceiver<Outgoing>,
 ) {
     let url = format!("wss://{}/?v={VOICE_GATEWAY_VERSION}", config.endpoint);
-    if let Err(err) =
-        run_inner(&client, &config, &url, &event_tx, &mut rx).await
-    {
+    if let Err(err) = run_inner(&client, &config, &url, &event_tx, &mut rx).await {
         log::warn!("voice: gateway ended: {err}");
     }
     let _ = event_tx.send(VoiceEvent::Closed { code: None });
@@ -321,22 +258,14 @@ async fn run_inner(
     event_tx: &UnboundedSender<VoiceEvent>,
     rx: &mut UnboundedReceiver<Outgoing>,
 ) -> Result<(), GatewayError> {
-    let upgrade = voice_websocket(client, url)
-        .send()
-        .await?;
+    let upgrade = voice_websocket(client, url).send().await?;
     let ws = upgrade.into_websocket().await?;
     let (mut write, mut read) = ws.split();
 
     let hello_text = time::timeout(Duration::from_secs(20), async {
         loop {
-            match read
-                .next()
-                .await
-                .ok_or(GatewayError::ClosedBeforeHello)??
-            {
-                WsMessage::Close(_) => {
-                    return Err(GatewayError::ClosedBeforeHello);
-                }
+            match read.next().await.ok_or(GatewayError::ClosedBeforeHello)?? {
+                WsMessage::Close(_) => return Err(GatewayError::ClosedBeforeHello),
                 WsMessage::Text(text) => return Ok(text.to_string()),
                 _ => continue,
             }
@@ -354,17 +283,13 @@ async fn run_inner(
         .get("heartbeat_interval")
         .and_then(Value::as_u64)
         .unwrap_or(13_750);
-    let version = hello_d
-        .get("v")
-        .and_then(Value::as_u64)
-        .unwrap_or(0) as u8;
+    let version = hello_d.get("v").and_then(Value::as_u64).unwrap_or(0) as u8;
     let _ = event_tx.send(VoiceEvent::Hello {
         v: version,
         heartbeat_interval,
     });
 
-    send_json(&mut write, opcodes::op::IDENTIFY, &identify_payload(config))
-        .await?;
+    send_json(&mut write, opcodes::op::IDENTIFY, &identify_payload(config)).await?;
 
     let mut last_seq: Option<u64> = None;
     let mut beat = time::interval(Duration::from_millis(heartbeat_interval));
@@ -398,7 +323,7 @@ async fn run_inner(
                     Some(Ok(WsMessage::Close(frame))) => {
                         let code = frame.as_ref().map(|f| u16::from(f.code.clone()));
                         let reason = frame.as_ref().map(|f| f.reason.as_str().to_string());
-                        log::info!("voice: gateway closed by server: code {code:?} reason {reason:?}");
+                        log::info!("voice: gateway closed by server: code {:?} reason {:?}", code, reason);
                         let _ = event_tx.send(VoiceEvent::Closed { code });
                         return Err(GatewayError::Closed);
                     }
@@ -441,26 +366,19 @@ fn identify_payload(config: &VoiceGatewayConfig) -> Value {
 fn unix_millis() -> u64 {
     SystemTime::now()
         .duration_since(std_time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
-fn heartbeat_payload(
-    version: u8,
-    t: u64,
-    last_seq: Option<u64>,
-) -> Value {
+fn heartbeat_payload(version: u8, t: u64, last_seq: Option<u64>) -> Value {
     if version >= 8 {
-        json!({ "t": t, "seq_ack": last_seq.map_or(-1, |seq| seq as i64) })
+        json!({ "t": t, "seq_ack": last_seq.map(|seq| seq as i64).unwrap_or(-1) })
     } else {
         json!(t)
     }
 }
 
-fn handle_text(
-    text: &str,
-    last_seq: &mut Option<u64>,
-    tx: &UnboundedSender<VoiceEvent>,
-) {
+fn handle_text(text: &str, last_seq: &mut Option<u64>, tx: &UnboundedSender<VoiceEvent>) {
     let Ok(raw) = serde_json::from_str::<RawPayload>(text) else {
         log::warn!("voice: gateway text was not a payload ({}B)", text.len());
         return;
@@ -524,16 +442,11 @@ fn handle_text(
                     dave_protocol_version: w.dave_protocol_version.unwrap_or(0),
                 });
             } else {
-                log::warn!(
-                    "voice: SESSION_DESCRIPTION didn't parse: {}",
-                    keys_of(&d)
-                );
+                log::warn!("voice: SESSION_DESCRIPTION didn't parse: {}", keys_of(&d));
             }
         }
         opcodes::recv::SPEAKING => {
-            if let Ok(w) =
-                serde_json::from_value::<opcodes::Speaking>(d.clone())
-            {
+            if let Ok(w) = serde_json::from_value::<opcodes::Speaking>(d.clone()) {
                 if let Some(user_id) = w.user_id {
                     let _ = tx.send(VoiceEvent::Speaking {
                         user_id: user_id.get(),
@@ -541,36 +454,26 @@ fn handle_text(
                         speaking: w.speaking,
                     });
                 } else {
-                    log::debug!(
-                        "voice: SPEAKING without a user id (ssrc={})",
-                        w.ssrc
-                    );
+                    log::debug!("voice: SPEAKING without a user id (ssrc={})", w.ssrc);
                 }
             } else {
                 log::warn!("voice: SPEAKING didn't parse: {}", keys_of(&d));
             }
         }
         opcodes::recv::CLIENTS_CONNECT => {
-            if let Ok(w) = serde_json::from_value::<opcodes::ClientsConnect>(d)
-            {
-                let ids: Vec<u64> = w
-                    .user_ids
-                    .iter()
-                    .map(|id| id.get())
-                    .collect();
+            if let Ok(w) = serde_json::from_value::<opcodes::ClientsConnect>(d) {
+                let ids: Vec<u64> = w.user_ids.iter().map(|id| id.get()).collect();
                 let _ = tx.send(VoiceEvent::ClientsConnect(ids));
             }
         }
         opcodes::recv::CLIENT_DISCONNECT => {
-            if let Ok(w) =
-                serde_json::from_value::<opcodes::ClientDisconnect>(d)
-            {
+            if let Ok(w) = serde_json::from_value::<opcodes::ClientDisconnect>(d) {
                 let _ = tx.send(VoiceEvent::ClientDisconnect(w.user_id.get()));
             }
         }
         opcodes::recv::VIDEO => {
-            if let Ok(w) = serde_json::from_value::<opcodes::Video>(d)
-                && let Some(user_id) = w.user_id {
+            if let Ok(w) = serde_json::from_value::<opcodes::Video>(d) {
+                if let Some(user_id) = w.user_id {
                     let _ = tx.send(VoiceEvent::Video {
                         user_id: user_id.get(),
                         audio_ssrc: w.audio_ssrc,
@@ -578,6 +481,7 @@ fn handle_text(
                         rtx_ssrc: w.rtx_ssrc,
                     });
                 }
+            }
         }
         opcodes::recv::SESSION_UPDATE => {
             if let Ok(w) = serde_json::from_value::<opcodes::SessionUpdate>(d) {
@@ -589,9 +493,7 @@ fn handle_text(
             }
         }
         opcodes::recv::VOICE_BACKEND_VERSION => {
-            if let Ok(w) =
-                serde_json::from_value::<opcodes::VoiceBackendVersion>(d)
-            {
+            if let Ok(w) = serde_json::from_value::<opcodes::VoiceBackendVersion>(d) {
                 let _ = tx.send(VoiceEvent::VoiceBackendVersion {
                     voice: w.voice,
                     rtc_worker: w.rtc_worker,
@@ -599,10 +501,7 @@ fn handle_text(
             }
         }
         opcodes::recv::HEARTBEAT_ACK => {
-            let t = d
-                .get("t")
-                .and_then(Value::as_u64)
-                .or_else(|| d.as_u64());
+            let t = d.get("t").and_then(Value::as_u64).or_else(|| d.as_u64());
             let rtt_ms = t.map(|t| unix_millis().saturating_sub(t));
             log::debug!("voice: heartbeat ack rtt={rtt_ms:?}");
             let _ = tx.send(VoiceEvent::HeartbeatAck { rtt_ms });
@@ -611,9 +510,7 @@ fn handle_text(
             let _ = tx.send(VoiceEvent::Resumed);
         }
         opcodes::recv::DAVE_PREPARE_TRANSITION => {
-            if let Ok(w) =
-                serde_json::from_value::<opcodes::DavePrepareTransition>(d)
-            {
+            if let Ok(w) = serde_json::from_value::<opcodes::DavePrepareTransition>(d) {
                 let _ = tx.send(VoiceEvent::DavePrepareTransition {
                     transition_id: w.transition_id,
                     protocol_version: w.protocol_version,
@@ -621,18 +518,14 @@ fn handle_text(
             }
         }
         opcodes::recv::DAVE_EXECUTE_TRANSITION => {
-            if let Ok(w) =
-                serde_json::from_value::<opcodes::DaveExecuteTransition>(d)
-            {
+            if let Ok(w) = serde_json::from_value::<opcodes::DaveExecuteTransition>(d) {
                 let _ = tx.send(VoiceEvent::DaveExecuteTransition {
                     transition_id: w.transition_id,
                 });
             }
         }
         opcodes::recv::DAVE_PREPARE_EPOCH => {
-            if let Ok(w) =
-                serde_json::from_value::<opcodes::DavePrepareEpoch>(d)
-            {
+            if let Ok(w) = serde_json::from_value::<opcodes::DavePrepareEpoch>(d) {
                 let _ = tx.send(VoiceEvent::DavePrepareEpoch {
                     epoch: w.epoch,
                     protocol_version: w.protocol_version,
@@ -644,11 +537,7 @@ fn handle_text(
     }
 }
 
-fn handle_binary(
-    bytes: &[u8],
-    last_seq: &mut Option<u64>,
-    tx: &UnboundedSender<VoiceEvent>,
-) {
+fn handle_binary(bytes: &[u8], last_seq: &mut Option<u64>, tx: &UnboundedSender<VoiceEvent>) {
     let Some(frame) = opcodes::BinaryFrame::parse(bytes) else {
         log::debug!("voice: binary frame didn't parse ({}B)", bytes.len());
         return;
@@ -666,16 +555,13 @@ fn handle_binary(
         payload: frame.payload.to_vec(),
     });
 }
-fn note_seq(
-    last_seq: &mut Option<u64>,
-    seq: u64,
-) {
+fn note_seq(last_seq: &mut Option<u64>, seq: u64) {
     if last_seq.is_none_or(|seen| seq > seen) {
         *last_seq = Some(seq);
     }
 }
 
-const fn opcode_name(op: u8) -> &'static str {
+fn opcode_name(op: u8) -> &'static str {
     match op {
         opcodes::recv::READY => "READY",
         opcodes::recv::HEARTBEAT => "HEARTBEAT",
@@ -702,19 +588,12 @@ const fn opcode_name(op: u8) -> &'static str {
 
 fn keys_of(value: &Value) -> String {
     value
-        .as_object().map_or_else(|| value.to_string(), |map| {
-            map.keys()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join(",")
-        })
+        .as_object()
+        .map(|map| map.keys().map(String::as_str).collect::<Vec<_>>().join(","))
+        .unwrap_or_else(|| value.to_string())
 }
 
-async fn send_json<S>(
-    write: &mut S,
-    op: u8,
-    d: &Value,
-) -> Result<(), GatewayError>
+async fn send_json<S>(write: &mut S, op: u8, d: &Value) -> Result<(), GatewayError>
 where
     S: futures_util::Sink<WsMessage, Error = wreq::Error> + Unpin,
 {
@@ -855,11 +734,7 @@ mod tests {
             &mut seq,
             &tx,
         );
-        handle_text(
-            r#"{"op":11,"d":{"user_ids":["111","222"]}}"#,
-            &mut seq,
-            &tx,
-        );
+        handle_text(r#"{"op":11,"d":{"user_ids":["111","222"]}}"#, &mut seq, &tx);
         match rx.try_recv().unwrap() {
             VoiceEvent::Speaking {
                 user_id,

@@ -1,17 +1,10 @@
-use std::{
-    cell::Cell,
-    rc::Rc,
-    time::Duration,
-};
+use requiem_ui::timer;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
 
-use requiem_ui::{
-    signal::{
-        Signal,
-        signal,
-    },
-    timer,
-    widget::anim::ToggleState,
-};
+use requiem_ui::signal::{Signal, signal};
+use requiem_ui::widget::anim::ToggleState;
 
 const CLOSE_GRACE: Duration = Duration::from_millis(350);
 
@@ -24,7 +17,6 @@ pub struct Dialog {
 }
 
 impl Dialog {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             toggle: signal(ToggleState::new(false)),
@@ -33,17 +25,14 @@ impl Dialog {
         }
     }
 
-    #[must_use]
     pub fn is_open(&self) -> bool {
         self.toggle.peek().on
     }
 
-    #[must_use]
     pub fn toggle(&self) -> ToggleState {
         self.toggle.get()
     }
 
-    #[must_use]
     pub fn is_mounted(&self) -> bool {
         self.mounted.get()
     }
@@ -57,12 +46,8 @@ impl Dialog {
         self.close_then(|| {});
     }
 
-    pub fn close_then(
-        &self,
-        after: impl FnOnce() + 'static,
-    ) {
-        self.toggle
-            .update(|t| *t = t.set(false));
+    pub fn close_then(&self, after: impl FnOnce() + 'static) {
+        self.toggle.update(|t| *t = t.set(false));
         self.closing.set(self.closing.get() + 1);
         let ticket = self.closing.get();
         let this = self.clone();

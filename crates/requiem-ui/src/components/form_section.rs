@@ -1,28 +1,16 @@
-use skia_safe::{
-    Color,
-    font_style::Weight,
-};
+use crate::classes::form_section as cls;
+use crate::font_system;
+use crate::icons;
+use skia_safe::Color;
+use skia_safe::font_style::Weight;
 
-use super::{
-    badge::{
-        BadgeProps,
-        BadgeVariant,
-        badge,
-    },
-    container::div,
-    icon::icon,
-    text::{
-        TextProps,
-        text,
-    },
-};
-use crate::{
-    classes::form_section as cls,
-    font_system,
-    font_system::TextFonts,
-    icons,
-    node::Node,
-};
+use crate::font_system::TextFonts;
+use crate::node::Node;
+
+use super::badge::{BadgeProps, BadgeVariant, badge};
+use super::container::div;
+use super::icon::icon;
+use super::text::{TextProps, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeatureTag {
@@ -31,7 +19,6 @@ pub enum FeatureTag {
     Premium,
 }
 
-#[must_use]
 pub fn premium_section_tags() -> Vec<FeatureTag> {
     vec![FeatureTag::Premium]
 }
@@ -52,6 +39,7 @@ pub struct FormSectionProps {
     pub fonts: Option<TextFonts>,
 }
 
+
 crate::builder_fields!(FormSectionProps {
     title: String,
     tags: Vec<FeatureTag>,
@@ -63,13 +51,11 @@ crate::builder_fields!(FormSectionProps {
 });
 
 impl FormSectionProps {
-    #[must_use]
     pub fn build(self) -> Node {
         form_section(self)
     }
 }
 
-#[must_use]
 pub fn feature_tag(tag: FeatureTag) -> Node {
     let fonts = &font_system::resolve(None);
     match tag {
@@ -80,37 +66,31 @@ pub fn feature_tag(tag: FeatureTag) -> Node {
                 .fonts(fonts.clone()),
         ),
         FeatureTag::Premium => {
-            icon(icons::NITRO_WHEEL, Color::from_rgb(0xC9, 0xCD, 0xFB))
-                .class(cls::TAG_ICON)
+            icon(icons::NITRO_WHEEL, Color::from_rgb(0xc9, 0xcd, 0xfb)).class(cls::TAG_ICON)
         }
     }
 }
 
-#[must_use]
 pub fn form_section(props: FormSectionProps) -> Node {
     let fonts = font_system::resolve(props.fonts);
-    let mut title_row = div()
-        .class(cls::TITLE_ROW)
-        .child(text(TextProps {
-            content: props.title,
-            size: 16.0,
-            color: Color::from_rgb(0xFB, 0xFB, 0xFB),
-            weight: Weight::MEDIUM.into(),
-            fonts: Some(fonts.clone()),
-            ..Default::default()
-        }));
+    let mut title_row = div().class(cls::TITLE_ROW).child(text(TextProps {
+        content: props.title,
+        size: 16.0,
+        color: Color::from_rgb(0xfb, 0xfb, 0xfb),
+        weight: Weight::MEDIUM.into(),
+        fonts: Some(fonts.clone()),
+        ..Default::default()
+    }));
     for tag in props.tags {
         title_row = title_row.child(feature_tag(tag));
     }
-    let mut node = div()
-        .class(cls::SECTION)
-        .child(title_row);
+    let mut node = div().class(cls::SECTION).child(title_row);
     if let Some(description) = props.description {
         node = node.child(text(TextProps {
             content: description,
             size: 14.0,
-            color: Color::from_rgb(0xEF, 0xEF, 0xF1),
-            fonts: Some(fonts),
+            color: Color::from_rgb(0xef, 0xef, 0xf1),
+            fonts: Some(fonts.clone()),
             ..Default::default()
         }));
     }

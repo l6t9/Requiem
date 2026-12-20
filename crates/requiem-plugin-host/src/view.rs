@@ -49,7 +49,7 @@ pub const KNOWN_CONTENT_SLOTS: &[&str] = &[
 
 pub const MAX_NODES: usize = 2000;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewNode {
     pub parent: Option<u32>,
     pub tag: String,
@@ -62,7 +62,7 @@ pub struct ViewNode {
     pub events: Vec<(String, String)>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewTree {
     pub nodes: Vec<ViewNode>,
 }
@@ -76,10 +76,7 @@ impl ViewTree {
             .map(|(i, _)| i as u32)
     }
 
-    pub fn children(
-        &self,
-        id: u32,
-    ) -> impl Iterator<Item = u32> + '_ {
+    pub fn children(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
         self.nodes
             .iter()
             .enumerate()
@@ -87,20 +84,11 @@ impl ViewTree {
             .map(|(i, _)| i as u32)
     }
 
-    #[must_use]
-    pub fn node(
-        &self,
-        id: u32,
-    ) -> &ViewNode {
+    pub fn node(&self, id: u32) -> &ViewNode {
         &self.nodes[id as usize]
     }
 
-    #[must_use]
-    pub fn action(
-        &self,
-        id: u32,
-        event: &str,
-    ) -> Option<&str> {
+    pub fn action(&self, id: u32, event: &str) -> Option<&str> {
         self.node(id)
             .events
             .iter()
@@ -116,12 +104,7 @@ pub(crate) struct ViewBuilderState {
 }
 
 impl ViewBuilderState {
-    pub fn element(
-        &mut self,
-        parent: Option<u32>,
-        tag: String,
-        key: String,
-    ) -> u32 {
+    pub fn element(&mut self, parent: Option<u32>, tag: String, key: String) -> u32 {
         let parent = parent.filter(|p| (*p as usize) < self.tree.nodes.len());
         if self.tree.nodes.len() >= MAX_NODES {
             self.overflowed = true;
@@ -136,10 +119,7 @@ impl ViewBuilderState {
         (self.tree.nodes.len() - 1) as u32
     }
 
-    pub fn node_mut(
-        &mut self,
-        id: u32,
-    ) -> Option<&mut ViewNode> {
+    pub fn node_mut(&mut self, id: u32) -> Option<&mut ViewNode> {
         self.tree.nodes.get_mut(id as usize)
     }
 }

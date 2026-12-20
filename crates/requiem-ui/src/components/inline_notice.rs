@@ -1,11 +1,8 @@
-use super::{
-    container::div,
-    text::TextProps,
-};
-use crate::{
-    classes::inline_notice as classes_inline_notice,
-    node::Node,
-};
+use crate::classes::inline_notice as classes_inline_notice;
+use crate::node::Node;
+
+use super::container::div;
+use super::text::TextProps;
 
 pub struct InlineNoticeProps {
     pub text: String,
@@ -16,13 +13,11 @@ impl InlineNoticeProps {
         Self { text: text.into() }
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         inline_notice(self)
     }
 }
 
-#[must_use]
 pub fn inline_notice(props: InlineNoticeProps) -> Node {
     div()
         .class(classes_inline_notice::ROOT)

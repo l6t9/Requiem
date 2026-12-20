@@ -1,53 +1,25 @@
-use std::{
-    collections::HashMap,
-    error,
-    net::SocketAddr,
-    pin::Pin,
-    sync,
-    sync::{
-        Arc,
-        Mutex as StdMutex,
-        PoisonError,
-        atomic::{
-            AtomicUsize,
-            Ordering,
-        },
-    },
-    time::{
-        Duration,
-        Instant,
-        SystemTime,
-        UNIX_EPOCH,
-    },
-};
+use std::collections::HashMap;
+use std::error;
+use std::pin::Pin;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::sync;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::net;
+use tokio::time::Instant as TimeInstant;
+use tokio::time;
+use wreq::tls;
 
 use futures_core::Stream;
-use futures_util::{
-    StreamExt,
-    future::BoxFuture,
-};
+use futures_util::StreamExt;
+use futures_util::future::BoxFuture;
 use http::HeaderMap;
-use tokio::{
-    net,
-    sync::watch,
-    time,
-    time::Instant as TimeInstant,
-};
-use wreq::{
-    Http3Body,
-    Http3Head,
-    Http3Response,
-    Http3Session,
-    Http3Transport,
-    tls,
-    tls::TlsOptions,
-};
+use tokio::sync::watch;
+use wreq::tls::TlsOptions;
+use wreq::{Http3Body, Http3Head, Http3Response, Http3Session, Http3Transport};
 
-use crate::connection::{
-    Connection,
-    RequestBody,
-    RequestHead,
-};
+use crate::connection::{Connection, RequestBody, RequestHead};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -99,26 +71,15 @@ pub struct Transport {
 }
 
 fn lock(origin: &StdMutex<Origin>) -> sync::MutexGuard<'_, Origin> {
-    origin
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    origin.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Transport {
-    #[must_use]
-    pub fn new(
-        tls: TlsOptions,
-        verify: bool,
-    ) -> Self {
+    pub fn new(tls: TlsOptions, verify: bool) -> Self {
         Self::with_store(tls, verify, None)
     }
 
-    #[must_use]
-    pub fn with_store(
-        tls: TlsOptions,
-        verify: bool,
-        store: Option<requiem_db::Db>,
-    ) -> Self {
+    pub fn with_store(tls: TlsOptions, verify: bool, store: Option<requiem_db::Db>) -> Self {
         let transport = Self {
             inner: Arc::new(Inner {
                 tls,
@@ -134,20 +95,16 @@ impl Transport {
         transport
     }
 
-    #[must_use]
-    pub const fn disabled(mut self) -> Self {
+    pub fn disabled(mut self) -> Self {
         self.disabled = true;
         self
     }
 
-    fn origin(
-        &self,
-        key: &str,
-    ) -> Arc<StdMutex<Origin>> {
+    fn origin(&self, key: &str) -> Arc<StdMutex<Origin>> {
         self.inner
             .origins
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or_else(|e| e.into_inner())
             .entry(key.to_string())
             .or_default()
             .clone()
@@ -176,18 +133,13 @@ impl Transport {
             .inner
             .origins
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or_else(|e| e.into_inner())
             .iter()
             .filter_map(|(key, origin)| {
-                let until = lock(origin)
-                    .alt_svc_until
-                    .filter(|until| *until > now)?;
+                let until = lock(origin).alt_svc_until.filter(|until| *until > now)?;
                 Some((
                     key.clone(),
-                    until
-                        .duration_since(UNIX_EPOCH)
-                        .ok()?
-                        .as_secs(),
+                    until.duration_since(UNIX_EPOCH).ok()?.as_secs(),
                 ))
             })
             .collect();
@@ -203,21 +155,13 @@ impl Transport {
         }
     }
 
-    pub fn set_alt_svc(
-        &self,
-        authority: &str,
-        max_age: Option<Duration>,
-    ) {
+    pub fn set_alt_svc(&self, authority: &str, max_age: Option<Duration>) {
         let (key, _, _) = split_authority(authority);
-        lock(&self.origin(&key)).alt_svc_until =
-            max_age.map(|age| SystemTime::now() + age);
+        lock(&self.origin(&key)).alt_svc_until = max_age.map(|age| SystemTime::now() + age);
         self.save();
     }
 
-    fn mark_broken(
-        &self,
-        key: &str,
-    ) {
+    fn mark_broken(&self, key: &str) {
         let origin = self.origin(key);
         let mut origin = lock(&origin);
         origin.connection = None;
@@ -228,19 +172,14 @@ impl Transport {
         origin.broken_until = Some(Instant::now() + delay);
     }
 
-    fn spawn_connect(
-        &self,
-        key: String,
-        host: String,
-        port: u16,
-    ) {
+    fn spawn_connect(&self, key: String, host: String, port: u16) {
         let this = self.clone();
         tokio::spawn(async move {
             let attempt = async {
                 let remote = net::lookup_host((host.as_str(), port))
                     .await
                     .ok()?
-                    .min_by_key(SocketAddr::is_ipv6)?;
+                    .min_by_key(|a| a.is_ipv6())?;
                 crate::connect(
                     remote,
                     &host,
@@ -250,9 +189,7 @@ impl Transport {
                     HANDSHAKE_TIMEOUT,
                 )
                 .await
-                .map_err(|e| {
-                    tracing::debug!("QUIC to {host}:{port} failed: {e}");
-                })
+                .map_err(|e| tracing::debug!("QUIC to {host}:{port} failed: {e}"))
                 .ok()
             };
             let result = attempt.await;
@@ -278,10 +215,7 @@ impl Transport {
 }
 
 fn split_authority(authority: &str) -> (String, String, u16) {
-    let authority = authority
-        .rsplit('@')
-        .next()
-        .unwrap_or(authority);
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
     let (host, port) = match authority.rsplit_once(':') {
         Some((host, port))
             if port.parse::<u16>().is_ok() && !host.ends_with(']')
@@ -298,23 +232,13 @@ fn split_authority(authority: &str) -> (String, String, u16) {
     (format!("{host}:{port}"), host, port)
 }
 
-#[must_use]
-pub fn parse_alt_svc(
-    value: &str,
-    port: u16,
-) -> Option<Option<Duration>> {
-    if value
-        .trim()
-        .eq_ignore_ascii_case("clear")
-    {
+pub fn parse_alt_svc(value: &str, port: u16) -> Option<Option<Duration>> {
+    if value.trim().eq_ignore_ascii_case("clear") {
         return Some(None);
     }
     for entry in value.split(',') {
         let mut parts = entry.split(';');
-        let Some((protocol, target)) = parts
-            .next()
-            .and_then(|p| p.trim().split_once('='))
-        else {
+        let Some((protocol, target)) = parts.next().and_then(|p| p.trim().split_once('=')) else {
             continue;
         };
         if protocol.trim() != "h3" {
@@ -322,10 +246,7 @@ pub fn parse_alt_svc(
         }
         let target = target.trim().trim_matches('"');
 
-        let Some(alt_port) = target
-            .strip_prefix(':')
-            .and_then(|p| p.parse::<u16>().ok())
-        else {
+        let Some(alt_port) = target.strip_prefix(':').and_then(|p| p.parse::<u16>().ok()) else {
             continue;
         };
         if alt_port != port && alt_port != 443 {
@@ -333,14 +254,11 @@ pub fn parse_alt_svc(
         }
         let mut max_age = 86_400u64;
         for parameter in parts {
-            if let Some((name, value)) = parameter.trim().split_once('=')
-                && name.trim() == "ma" {
-                    max_age = value
-                        .trim()
-                        .trim_matches('"')
-                        .parse()
-                        .unwrap_or(86_400);
+            if let Some((name, value)) = parameter.trim().split_once('=') {
+                if name.trim() == "ma" {
+                    max_age = value.trim().trim_matches('"').parse().unwrap_or(86_400);
                 }
+            }
         }
         return Some(Some(Duration::from_secs(max_age)));
     }
@@ -348,10 +266,7 @@ pub fn parse_alt_svc(
 }
 
 impl Http3Transport for Transport {
-    fn route(
-        &self,
-        authority: &str,
-    ) -> BoxFuture<'static, Option<Arc<dyn Http3Session>>> {
+    fn route(&self, authority: &str) -> BoxFuture<'static, Option<Arc<dyn Http3Session>>> {
         let this = self.clone();
         let (key, host, port) = split_authority(authority);
         Box::pin(async move {
@@ -372,17 +287,12 @@ impl Http3Transport for Transport {
                     {
                         return None;
                     }
-                    if let Some(connection) = state
-                        .connection
-                        .as_ref()
-                        .filter(|c| c.is_alive())
-                    {
+                    if let Some(connection) = state.connection.as_ref().filter(|c| c.is_alive()) {
                         return Some(Arc::new(Session {
                             connection: connection.clone(),
                             transport: this.clone(),
                             key: key.clone(),
-                        })
-                            as Arc<dyn Http3Session>);
+                        }) as Arc<dyn Http3Session>);
                     }
                     state.connection = None;
                     if !state.connecting {
@@ -402,21 +312,18 @@ impl Http3Transport for Transport {
         })
     }
 
-    fn observe(
-        &self,
-        authority: &str,
-        headers: &HeaderMap,
-    ) {
+    fn observe(&self, authority: &str, headers: &HeaderMap) {
         if self.disabled {
             return;
         }
         let (key, _, port) = split_authority(authority);
         let mut verdict = None;
         for value in headers.get_all("alt-svc") {
-            if let Ok(value) = value.to_str()
-                && let Some(parsed) = parse_alt_svc(value, port) {
+            if let Ok(value) = value.to_str() {
+                if let Some(parsed) = parse_alt_svc(value, port) {
                     verdict = Some(parsed);
                 }
+            }
         }
 
         let new_intermediates = tls::seen_intermediates().len()
@@ -488,17 +395,12 @@ impl Http3Session for Session {
                     return Err(Box::new(e) as BoxError);
                 }
             };
-            let stream: Pin<
-                Box<
-                    dyn Stream<Item = Result<bytes::Bytes, BoxError>>
-                        + Send
-                        + Sync,
-                >,
-            > = Box::pin(
-                response
-                    .body
-                    .map(|chunk| chunk.map_err(|e| Box::new(e) as BoxError)),
-            );
+            let stream: Pin<Box<dyn Stream<Item = Result<bytes::Bytes, BoxError>> + Send + Sync>> =
+                Box::pin(
+                    response
+                        .body
+                        .map(|chunk| chunk.map_err(|e| Box::new(e) as BoxError)),
+                );
             Ok(Http3Response {
                 status: response.status,
                 headers: response.headers,

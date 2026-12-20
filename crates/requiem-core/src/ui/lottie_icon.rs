@@ -1,32 +1,16 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::HashMap,
-    time::Instant,
-};
+use requiem_ui::paint as requiem_ui_paint;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::time::Instant;
 
-use requiem_ui::{
-    node::Node,
-    paint as requiem_ui_paint,
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        primitives::AnimatedIconWidget,
-    },
-};
-use skia_safe::{
-    Canvas,
-    Color,
-};
+use requiem_ui::node::Node;
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::widget::primitives::AnimatedIconWidget;
+use requiem_ui::widget::{AbsoluteRect, Widget};
+use skia_safe::{Canvas, Color};
 
 use crate::lottie::{
-    asset_json,
-    fix_leading_subtract_masks,
-    fix_mask_gaps,
-    recolor_fills_and_strokes,
+    asset_json, fix_leading_subtract_masks, fix_mask_gaps, recolor_fills_and_strokes,
 };
 
 #[derive(Clone, Copy)]
@@ -82,10 +66,7 @@ pub const SOUNDBOARD: (&str, f64) = ("lottie/soundboard", 66.0);
 
 const FPS: f64 = 60.0;
 
-fn json(
-    asset: &'static str,
-    color: Color,
-) -> &'static str {
+fn json(asset: &'static str, color: Color) -> &'static str {
     thread_local! {
         static CACHE: RefCell<HashMap<(&'static str, u32), &'static str>> = RefCell::new(HashMap::new());
     }
@@ -94,12 +75,7 @@ fn json(
             .borrow_mut()
             .entry((
                 asset,
-                u32::from_be_bytes([
-                    color.a(),
-                    color.r(),
-                    color.g(),
-                    color.b(),
-                ]),
+                u32::from_be_bytes([color.a(), color.r(), color.g(), color.b()]),
             ))
             .or_insert_with(|| {
                 let raw = asset_json(asset);
@@ -128,10 +104,7 @@ thread_local! {
     static TOGGLES: RefCell<HashMap<&'static str, (bool, Option<Instant>)>> = RefCell::new(HashMap::new());
 }
 
-fn changed_at(
-    key: &'static str,
-    on: bool,
-) -> Option<Instant> {
+fn changed_at(key: &'static str, on: bool) -> Option<Instant> {
     TOGGLES.with(|toggles| {
         let mut toggles = toggles.borrow_mut();
         let entry = toggles.entry(key).or_insert((on, None));
@@ -142,10 +115,7 @@ fn changed_at(
     })
 }
 
-fn hover_clock(
-    cell: &Cell<Option<Instant>>,
-    hovered: bool,
-) -> Option<Instant> {
+fn hover_clock(cell: &Cell<Option<Instant>>, hovered: bool) -> Option<Instant> {
     if hovered && cell.get().is_none() {
         cell.set(Some(Instant::now()));
     } else if !hovered {
@@ -154,10 +124,7 @@ fn hover_clock(
     cell.get()
 }
 
-fn centered(
-    rect: AbsoluteRect,
-    size: f32,
-) -> AbsoluteRect {
+fn centered(rect: AbsoluteRect, size: f32) -> AbsoluteRect {
     AbsoluteRect {
         x: rect.x + (rect.width - size) / 2.0,
         y: rect.y + (rect.height - size) / 2.0,
@@ -177,28 +144,22 @@ struct ToggleLottie {
 }
 
 impl Widget for ToggleLottie {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         let m = self.markers;
         let hovered = hover_clock(&self.hover_started_at, style.is_hovered);
         let in_transition = self
             .changed_at
             .map(|at| at.elapsed().as_secs_f64())
             .filter(|secs| *secs < m.span / FPS);
-        let (hover_start, hover_end) =
-            if self.on { m.hover_on } else { m.hover_off };
+        let (hover_start, hover_end) = if self.on { m.hover_on } else { m.hover_off };
         let frame = match (in_transition, hovered) {
-            (Some(secs), _) => {
-                f64::mul_add(secs, FPS, (if self.on { m.to_on } else { m.to_off }))
-            }
+            (Some(secs), _) => (if self.on { m.to_on } else { m.to_off }) + secs * FPS,
             (None, Some(at)) => {
-                f64::mul_add(at.elapsed()
+                hover_start
+                    + at.elapsed()
                         .as_secs_f64()
-                        .min((hover_end - hover_start) / FPS), FPS, hover_start)
+                        .min((hover_end - hover_start) / FPS)
+                        * FPS
             }
             (None, None) => hover_start,
         };
@@ -210,16 +171,14 @@ impl Widget for ToggleLottie {
         icon.set_scene(frame, frame, false);
         icon.paint(canvas, centered(rect, self.size), style);
         if in_transition.is_some()
-            || hovered.is_some_and(|at| {
-                at.elapsed().as_secs_f64() < (hover_end - hover_start) / FPS
-            })
+            || hovered
+                .is_some_and(|at| at.elapsed().as_secs_f64() < (hover_end - hover_start) / FPS)
         {
             requiem_ui_paint::request_repaint();
         }
     }
 }
 
-#[must_use]
 pub fn toggle(
     key: &'static str,
     markers: ToggleMarkers,
@@ -239,18 +198,8 @@ pub fn toggle(
             markers,
             on,
             changed_at: changed_at(key, on),
-            rest: AnimatedIconWidget::new(
-                json(markers.asset, color),
-                start,
-                start,
-                false,
-            ),
-            hover: AnimatedIconWidget::new(
-                json(markers.asset, hover_color),
-                start,
-                start,
-                false,
-            ),
+            rest: AnimatedIconWidget::new(json(markers.asset, color), start, start, false),
+            hover: AnimatedIconWidget::new(json(markers.asset, hover_color), start, start, false),
             hover_started_at: Cell::new(None),
             size,
         },
@@ -266,18 +215,10 @@ struct HoverLottie {
 }
 
 impl Widget for HoverLottie {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         let hovered = hover_clock(&self.hover_started_at, style.is_hovered);
         let frame = hovered.map_or(0.0, |at| {
-            at.elapsed()
-                .as_secs_f64()
-                .min(self.frames / FPS)
-                * FPS
+            at.elapsed().as_secs_f64().min(self.frames / FPS) * FPS
         });
         let icon = if hovered.is_some() {
             &self.hover
@@ -286,15 +227,12 @@ impl Widget for HoverLottie {
         };
         icon.set_scene(frame, frame, false);
         icon.paint(canvas, centered(rect, self.size), style);
-        if hovered
-            .is_some_and(|at| at.elapsed().as_secs_f64() < self.frames / FPS)
-        {
+        if hovered.is_some_and(|at| at.elapsed().as_secs_f64() < self.frames / FPS) {
             requiem_ui_paint::request_repaint();
         }
     }
 }
 
-#[must_use]
 pub fn hover(
     (asset, frames): (&'static str, f64),
     color: Color,
@@ -306,12 +244,7 @@ pub fn hover(
         HoverLottie {
             frames,
             rest: AnimatedIconWidget::new(json(asset, color), 0.0, 0.0, false),
-            hover: AnimatedIconWidget::new(
-                json(asset, hover_color),
-                0.0,
-                0.0,
-                false,
-            ),
+            hover: AnimatedIconWidget::new(json(asset, hover_color), 0.0, 0.0, false),
             hover_started_at: Cell::new(None),
             size,
         },

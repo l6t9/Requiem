@@ -1,55 +1,29 @@
+use crate::rest::endpoints::search as endpoints_search;
+use crate::ui::classes::search as classes_search;
+use crate::ui::classes::search_filters as cls;
+use crate::ui::search;
+use crate::ui::search_state;
+use crate::ui;
+use crate::utils::time;
+use requiem_ui::colors;
+use requiem_ui::components::TextVariant;
+use requiem_ui::components::icon;
+use requiem_ui::components::{Align, StackProps};
+use requiem_ui::components::{
+    ButtonProps, FormItemProps, ModalProps, SelectOption, SelectProps, TextLinkProps, TextProps,
+    div,
+};
+use requiem_ui::components::{ButtonVariant, ModalSize};
+use requiem_ui::node::Node;
+use requiem_ui::widget::anim::ToggleState;
 use std::rc::Rc;
 
-use requiem_ui::{
-    colors,
-    components::{
-        Align,
-        ButtonProps,
-        ButtonVariant,
-        FormItemProps,
-        ModalProps,
-        ModalSize,
-        SelectOption,
-        SelectProps,
-        StackProps,
-        TextLinkProps,
-        TextProps,
-        TextVariant,
-        div,
-        icon,
-    },
-    icons::{
-        CALENDAR,
-        PLUS_MEDIUM,
-        TRASH,
-    },
-    node::Node,
-    widget::anim::ToggleState,
-};
+use crate::models::Channel;
+use crate::state::AppState;
 
-use crate::{
-    models::Channel,
-    rest::endpoints::search as endpoints_search,
-    state::AppState,
-    ui,
-    ui::{
-        TEXT_DEFAULT,
-        classes::{
-            search as classes_search,
-            search_filters as cls,
-        },
-        search,
-        search_state,
-        search_state::{
-            AUTHOR_TYPES,
-            Answer,
-            FilterKind,
-            HAS_VALUES,
-            SearchState,
-        },
-    },
-    utils::time,
-};
+use crate::ui::TEXT_DEFAULT;
+use crate::ui::search_state::{AUTHOR_TYPES, Answer, FilterKind, HAS_VALUES, SearchState};
+use requiem_ui::icons::{CALENDAR, PLUS_MEDIUM, TRASH};
 
 pub struct FilterChoices {
     pub example_user: Option<String>,
@@ -58,30 +32,19 @@ pub struct FilterChoices {
     pub channels: Vec<(u64, String)>,
 }
 
-#[must_use]
-pub fn choices(
-    state: &AppState,
-    channel: &Channel,
-) -> FilterChoices {
+pub fn choices(state: &AppState, channel: &Channel) -> FilterChoices {
     let c = search::candidates(state, channel);
     FilterChoices {
-        example_user: state.users.current.with_untracked(|u| {
-            u.as_ref()
-                .map(|u| state.users.display_name(u))
-        }),
-        users: c
+        example_user: state
             .users
-            .into_iter()
-            .map(|u| (u.0, u.1))
-            .collect(),
+            .current
+            .with_untracked(|u| u.as_ref().map(|u| state.users.display_name(u))),
+        users: c.users.into_iter().map(|u| (u.0, u.1)).collect(),
         channels: c.channels,
     }
 }
 
-fn toggle<T: PartialEq>(
-    list: &mut Vec<T>,
-    value: T,
-) {
+fn toggle<T: PartialEq>(list: &mut Vec<T>, value: T) {
     match list.iter().position(|v| *v == value) {
         Some(i) => {
             list.remove(i);
@@ -107,20 +70,16 @@ fn multi_select(
     let mut props = SelectProps::new(
         move || {
             let now = toggler.filters_select.peek();
-            toggler
-                .filters_select
-                .set(if now.as_deref() == Some(key) {
-                    None
-                } else {
-                    Some(key.to_string())
-                });
+            toggler.filters_select.set(if now.as_deref() == Some(key) {
+                None
+            } else {
+                Some(key.to_string())
+            });
         },
         move |value: String| {
             on_toggle_value(value);
 
-            selecter
-                .filters_select
-                .set(Some(key.to_string()));
+            selecter.filters_select.set(Some(key.to_string()));
         },
     )
     .options(options)
@@ -132,25 +91,19 @@ fn multi_select(
     if !selected.is_empty() {
         props = props.on_clear(move || {
             let _ = clear_key;
-            clearer
-                .filters_draft
-                .update(|d| match clear_key {
-                    "from" => d.from.clear(),
-                    "in" => d.in_channels.clear(),
-                    "has" => d.has.clear(),
-                    "mentions" => d.mentions.clear(),
-                    _ => d.author_types.clear(),
-                });
+            clearer.filters_draft.update(|d| match clear_key {
+                "from" => d.from.clear(),
+                "in" => d.in_channels.clear(),
+                "has" => d.has.clear(),
+                "mentions" => d.mentions.clear(),
+                _ => d.author_types.clear(),
+            });
         });
     }
     props.build()
 }
 
-fn field(
-    title: &str,
-    description: &str,
-    control: Node,
-) -> Node {
+fn field(title: &str, description: &str, control: Node) -> Node {
     div().class(cls::FIELD).child(
         FormItemProps::default()
             .title(title.to_string())
@@ -166,10 +119,7 @@ fn answer_options(list: &[(u64, String)]) -> Vec<SelectOption> {
         .collect()
 }
 
-fn answer_for(
-    list: &[(u64, String)],
-    value: &str,
-) -> Option<Answer> {
+fn answer_for(list: &[(u64, String)], value: &str) -> Option<Answer> {
     list.iter()
         .find(|(id, _)| id.to_string() == value)
         .map(|(id, name)| Answer {
@@ -193,10 +143,7 @@ pub fn build_filters_modal(
         example = choices
             .example_user
             .clone()
-            .or_else(|| choices
-                .users
-                .first()
-                .map(|u| u.1.clone()))
+            .or_else(|| choices.users.first().map(|u| u.1.clone()))
             .unwrap_or_else(|| requiem_i18n::t!("search-filters-example-user"))
     );
     let in_hint = requiem_i18n::t!(
@@ -213,16 +160,11 @@ pub fn build_filters_modal(
             "from",
             from_hint.as_str(),
             answer_options(&choices.users),
-            draft
-                .from
-                .iter()
-                .map(|a| a.value.clone())
-                .collect(),
+            draft.from.iter().map(|a| a.value.clone()).collect(),
             search,
             move |value| {
                 if let Some(answer) = answer_for(&users, &value) {
-                    s.filters_draft
-                        .update(|d| toggle(&mut d.from, answer));
+                    s.filters_draft.update(|d| toggle(&mut d.from, answer));
                 }
             },
         )
@@ -233,11 +175,7 @@ pub fn build_filters_modal(
             "in",
             in_hint.as_str(),
             answer_options(&choices.channels),
-            draft
-                .in_channels
-                .iter()
-                .map(|a| a.value.clone())
-                .collect(),
+            draft.in_channels.iter().map(|a| a.value.clone()).collect(),
             search,
             move |value| {
                 if let Some(answer) = answer_for(&channels, &value) {
@@ -258,10 +196,7 @@ pub fn build_filters_modal(
                 .collect(),
             draft.has.clone(),
             search,
-            move |value| {
-                s.filters_draft
-                    .update(|d| toggle(&mut d.has, value));
-            },
+            move |value| s.filters_draft.update(|d| toggle(&mut d.has, value)),
         )
     };
     let mentions = {
@@ -270,16 +205,11 @@ pub fn build_filters_modal(
             "mentions",
             from_hint.as_str(),
             answer_options(&choices.users),
-            draft
-                .mentions
-                .iter()
-                .map(|a| a.value.clone())
-                .collect(),
+            draft.mentions.iter().map(|a| a.value.clone()).collect(),
             search,
             move |value| {
                 if let Some(answer) = answer_for(&users, &value) {
-                    s.filters_draft
-                        .update(|d| toggle(&mut d.mentions, answer));
+                    s.filters_draft.update(|d| toggle(&mut d.mentions, answer));
                 }
             },
         )
@@ -297,7 +227,7 @@ pub fn build_filters_modal(
             search,
             move |value| {
                 s.filters_draft
-                    .update(|d| toggle(&mut d.author_types, value));
+                    .update(|d| toggle(&mut d.author_types, value))
             },
         )
     };
@@ -307,13 +237,11 @@ pub fn build_filters_modal(
         SelectProps::new(
             move || {
                 let now = toggler.filters_select.peek();
-                toggler
-                    .filters_select
-                    .set(if now.as_deref() == Some(key) {
-                        None
-                    } else {
-                        Some(key.to_string())
-                    });
+                toggler.filters_select.set(if now.as_deref() == Some(key) {
+                    None
+                } else {
+                    Some(key.to_string())
+                });
             },
             move |value: String| {
                 selecter
@@ -324,25 +252,20 @@ pub fn build_filters_modal(
         )
         .options(vec![
             SelectOption::new("true", requiem_i18n::t!("search-filters-true")),
-            SelectOption::new(
-                "false",
-                requiem_i18n::t!("search-filters-false"),
-            ),
+            SelectOption::new("false", requiem_i18n::t!("search-filters-false")),
         ])
         .selected(match draft.pinned {
             Some(true) => "true".to_string(),
             Some(false) => "false".to_string(),
             None => String::new(),
         })
-        .placeholder(requiem_i18n::t!("search-filters-ex-true"))
+        .placeholder(requiem_i18n::t!("search-filters-ex-true").to_string())
         .open(search.filters_select.get().as_deref() == Some(key))
         .compact(true)
         .build()
     };
 
-    let mut date_column = StackProps::vertical()
-        .align(Align::Start)
-        .build();
+    let mut date_column = StackProps::vertical().align(Align::Start).build();
     for (index, (kind, value)) in dates.iter().enumerate() {
         let kind_select = {
             let (toggler, selecter) = (search.clone(), search.clone());
@@ -351,49 +274,30 @@ pub fn build_filters_modal(
             SelectProps::new(
                 move || {
                     let now = toggler.filters_select.peek();
-                    toggler.filters_select.set(
-                        if now.as_deref() == Some(key.as_str()) {
+                    toggler
+                        .filters_select
+                        .set(if now.as_deref() == Some(key.as_str()) {
                             None
                         } else {
                             Some(key.clone())
-                        },
-                    );
+                        });
                 },
                 move |picked: String| {
-                    let kind = FilterKind::from_keyword(&picked)
-                        .unwrap_or(FilterKind::Before);
-                    if let Some(row) = selecter
-                        .filters_dates
-                        .borrow_mut()
-                        .get_mut(index)
-                    {
+                    let kind = FilterKind::from_keyword(&picked).unwrap_or(FilterKind::Before);
+                    if let Some(row) = selecter.filters_dates.borrow_mut().get_mut(index) {
                         row.0 = kind;
                     }
                     selecter.filters_select.set(None);
-                    selecter
-                        .filters_tick
-                        .update(|n| *n += 1);
+                    selecter.filters_tick.update(|n| *n += 1);
                 },
             )
             .options(vec![
-                SelectOption::new(
-                    "before",
-                    requiem_i18n::t!("search-filters-before"),
-                ),
-                SelectOption::new(
-                    "during",
-                    requiem_i18n::t!("search-filters-during"),
-                ),
-                SelectOption::new(
-                    "after",
-                    requiem_i18n::t!("search-filters-after"),
-                ),
+                SelectOption::new("before", requiem_i18n::t!("search-filters-before")),
+                SelectOption::new("during", requiem_i18n::t!("search-filters-during")),
+                SelectOption::new("after", requiem_i18n::t!("search-filters-after")),
             ])
             .selected(kind.keyword().to_string())
-            .open(
-                search.filters_select.get().as_deref()
-                    == Some(open_key.as_str()),
-            )
+            .open(search.filters_select.get().as_deref() == Some(open_key.as_str()))
             .compact(true)
             .build()
             .class(cls::DATE_KIND)
@@ -403,7 +307,7 @@ pub fn build_filters_modal(
         let toggler = search.clone();
         let toggle_key = calendar_key.clone();
         let shown = if value.is_empty() {
-            requiem_i18n::t!("search-filters-select-a-date")
+            requiem_i18n::t!("search-filters-select-a-date").to_string()
         } else {
             chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
                 .map_or_else(|_| value.clone(), |d| time::date_medium(&d))
@@ -421,13 +325,13 @@ pub fn build_filters_modal(
             ])
             .on_click(move || {
                 let now = toggler.filters_select.peek();
-                toggler.filters_select.set(
-                    if now.as_deref() == Some(toggle_key.as_str()) {
+                toggler
+                    .filters_select
+                    .set(if now.as_deref() == Some(toggle_key.as_str()) {
                         None
                     } else {
                         Some(toggle_key.clone())
-                    },
-                );
+                    });
             })
             .build()
             .child(
@@ -436,21 +340,13 @@ pub fn build_filters_modal(
                     .build()
                     .class(cls::DATE_FIELD_TEXT),
             )
-            .child(
-                icon(CALENDAR, ui::TEXT_SECONDARY).class(cls::DATE_FIELD_ICON),
-            );
-        let picker = if search.filters_select.get().as_deref()
-            == Some(calendar_key.as_str())
-        {
+            .child(icon(CALENDAR, ui::TEXT_SECONDARY).class(cls::DATE_FIELD_ICON));
+        let picker = if search.filters_select.get().as_deref() == Some(calendar_key.as_str()) {
             let picked = search.clone();
             search::calendar_panel(
                 search,
                 Rc::new(move |date: String| {
-                    if let Some(row) = picked
-                        .filters_dates
-                        .borrow_mut()
-                        .get_mut(index)
-                    {
+                    if let Some(row) = picked.filters_dates.borrow_mut().get_mut(index) {
                         row.1 = date;
                     }
                     picked.filters_select.set(None);
@@ -474,9 +370,7 @@ pub fn build_filters_modal(
                 remover.filters_tick.update(|n| *n += 1);
             })
             .build()
-            .child(
-                icon(TRASH, ui::TEXT_SECONDARY).class(cls::DATE_REMOVE_ICON),
-            );
+            .child(icon(TRASH, ui::TEXT_SECONDARY).class(cls::DATE_REMOVE_ICON));
         date_column = date_column.child(
             div()
                 .class(cls::DATE_ROW)
@@ -490,7 +384,7 @@ pub fn build_filters_modal(
         let s = search.clone();
         ButtonProps::default()
             .variant(ButtonVariant::Secondary)
-            .label(requiem_i18n::t!("search-filters-add-date"))
+            .label(requiem_i18n::t!("search-filters-add-date").to_string())
             .icon(PLUS_MEDIUM)
             .full_width(true)
             .on_click(move || {
@@ -522,16 +416,12 @@ pub fn build_filters_modal(
         ))
         .child(field(
             &requiem_i18n::t!("search-filters-has"),
-            &requiem_i18n::t!(
-                "search-filters-includes-any-of-the-selected-types"
-            ),
+            &requiem_i18n::t!("search-filters-includes-any-of-the-selected-types"),
             has,
         ))
         .child(field(
             &requiem_i18n::t!("search-filters-mentions"),
-            &requiem_i18n::t!(
-                "search-filters-mentions-any-of-the-selected-users"
-            ),
+            &requiem_i18n::t!("search-filters-mentions-any-of-the-selected-users"),
             mentions,
         ))
         .child(field(
@@ -573,7 +463,7 @@ pub fn build_filters_modal(
         let s = search.clone();
         ButtonProps::default()
             .variant(ButtonVariant::Secondary)
-            .label(requiem_i18n::t!("search-filters-cancel"))
+            .label(requiem_i18n::t!("search-filters-cancel").to_string())
             .on_click(move || s.close_filters())
             .build()
             .class(cls::FOOTER_BUTTON)
@@ -585,7 +475,7 @@ pub fn build_filters_modal(
     };
     let apply_button = ButtonProps::default()
         .variant(ButtonVariant::Primary)
-        .label(requiem_i18n::t!("search-filters-apply-filters"))
+        .label(requiem_i18n::t!("search-filters-apply-filters").to_string())
         .disabled(!changed)
         .on_click(apply)
         .build()
@@ -607,10 +497,7 @@ pub fn build_filters_modal(
         .build()
 }
 
-pub fn apply(
-    search: &SearchState,
-    scope: endpoints_search::SearchScope,
-) {
+pub fn apply(search: &SearchState, scope: endpoints_search::SearchScope) {
     let draft = search.filters_draft.peek();
     let dates = search.filters_dates.borrow().clone();
 

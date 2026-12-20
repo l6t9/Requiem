@@ -1,31 +1,13 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    rc::Rc,
-    sync::OnceLock,
-};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::OnceLock;
 
 use cosmic_text::{
-    CacheKey,
-    Color as CosmicColor,
-    FontSystem,
-    PhysicalGlyph,
-    Renderer,
-    SwashCache,
+    CacheKey, Color as CosmicColor, FontSystem, PhysicalGlyph, Renderer, SwashCache,
 };
 use moka::sync::Cache;
-use skia_safe::{
-    AlphaType,
-    Canvas,
-    Color,
-    ColorType,
-    Data,
-    ISize,
-    ImageInfo,
-    Paint,
-    Rect,
-    images,
-};
+use skia_safe::{AlphaType, Canvas, Color, ColorType, Data, ISize, ImageInfo, Paint, Rect, images};
 use swash::scale::image::Content;
 
 #[derive(Clone)]
@@ -54,14 +36,11 @@ struct CachedGlyphImage {
 }
 
 impl GlyphCache {
-    #[must_use]
     pub fn new(max_capacity_bytes: u64) -> Self {
         let cache = Cache::builder()
             .max_capacity(max_capacity_bytes)
             .weigher(|_key, value: &Option<RasterizedGlyphData>| {
-                value
-                    .as_ref()
-                    .map_or(1, |g| g.data.len() as u32)
+                value.as_ref().map(|g| g.data.len() as u32).unwrap_or(1)
             })
             .build();
         Self {
@@ -94,20 +73,16 @@ impl GlyphCache {
         if let Some(cached) = self.images.borrow().get(&key) {
             return cached.clone();
         }
-        let image = self
-            .get_or_rasterize(font_system, key)
-            .and_then(|glyph| {
-                let image = build_skia_image(&glyph)?;
-                Some(Rc::new(CachedGlyphImage {
-                    image,
-                    offset_x: glyph.offset_x,
-                    offset_y: glyph.offset_y,
-                    is_color: glyph.is_color,
-                }))
-            });
-        self.images
-            .borrow_mut()
-            .insert(key, image.clone());
+        let image = self.get_or_rasterize(font_system, key).and_then(|glyph| {
+            let image = build_skia_image(&glyph)?;
+            Some(Rc::new(CachedGlyphImage {
+                image,
+                offset_x: glyph.offset_x,
+                offset_y: glyph.offset_y,
+                is_color: glyph.is_color,
+            }))
+        });
+        self.images.borrow_mut().insert(key, image.clone());
         image
     }
 
@@ -147,8 +122,7 @@ impl GlyphCache {
                     is_color,
                 })
             });
-        self.cache
-            .insert(key, rasterized.clone());
+        self.cache.insert(key, rasterized.clone());
         rasterized
     }
 }
@@ -174,11 +148,7 @@ fn build_skia_image(glyph: &RasterizedGlyphData) -> Option<skia_safe::Image> {
             AlphaType::Premul,
             None,
         );
-        images::raster_from_data(
-            &info,
-            Data::new_copy(&glyph.data),
-            glyph.width as usize * 4,
-        )
+        images::raster_from_data(&info, Data::new_copy(&glyph.data), glyph.width as usize * 4)
     } else {
         let info = ImageInfo::new(
             ISize::new(glyph.width as i32, glyph.height as i32),
@@ -186,15 +156,11 @@ fn build_skia_image(glyph: &RasterizedGlyphData) -> Option<skia_safe::Image> {
             AlphaType::Premul,
             None,
         );
-        images::raster_from_data(
-            &info,
-            Data::new_copy(&glyph.data),
-            glyph.width as usize,
-        )
+        images::raster_from_data(&info, Data::new_copy(&glyph.data), glyph.width as usize)
     }
 }
 
-const fn to_skia_color(color: CosmicColor) -> Color {
+fn to_skia_color(color: CosmicColor) -> Color {
     let (r, g, b, a) = color.as_rgba_tuple();
     Color::from_argb(a, r, g, b)
 }
@@ -207,9 +173,7 @@ pub fn paint_glyph(
     color: CosmicColor,
     origin: (f32, f32),
 ) {
-    let Some(glyph) =
-        glyph_cache.get_or_build_image(font_system, physical_glyph.cache_key)
-    else {
+    let Some(glyph) = glyph_cache.get_or_build_image(font_system, physical_glyph.cache_key) else {
         return;
     };
 
@@ -236,30 +200,19 @@ pub struct SkiaDecorationRenderer<'a> {
 }
 
 impl Renderer for SkiaDecorationRenderer<'_> {
-    fn rectangle(
-        &mut self,
-        x: i32,
-        y: i32,
-        w: u32,
-        h: u32,
-        color: CosmicColor,
-    ) {
+    fn rectangle(&mut self, x: i32, y: i32, w: u32, h: u32, color: CosmicColor) {
         let mut paint = Paint::default();
         paint.set_color(to_skia_color(color));
         let rect = Rect::from_xywh(
-            (x as f32).mul_add(self.scale, self.origin.0),
-            (y as f32).mul_add(self.scale, self.origin.1),
+            self.origin.0 + x as f32 * self.scale,
+            self.origin.1 + y as f32 * self.scale,
             w as f32 * self.scale,
             h as f32 * self.scale,
         );
         self.canvas.draw_rect(rect, &paint);
     }
 
-    fn glyph(
-        &mut self,
-        _physical_glyph: PhysicalGlyph,
-        _color: CosmicColor,
-    ) {
+    fn glyph(&mut self, _physical_glyph: PhysicalGlyph, _color: CosmicColor) {
         unreachable!(
             "render_decoration only calls Renderer::rectangle, never Renderer::glyph — see this struct's own doc comment"
         );

@@ -1,7 +1,5 @@
-use std::{
-    borrow::Cow,
-    sync::OnceLock,
-};
+use std::borrow::Cow;
+use std::sync::OnceLock;
 
 pub type Filter = for<'a> fn(&'a str) -> Cow<'a, str>;
 

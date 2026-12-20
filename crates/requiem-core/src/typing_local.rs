@@ -1,15 +1,6 @@
-use std::{
-    sync::{
-        Mutex,
-        PoisonError,
-    },
-    time::{
-        Duration,
-        Instant,
-    },
-};
-
 use requiem_ui::timer;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 const TYPING_TIMEOUT: Duration = Duration::from_millis(10_000);
@@ -30,23 +21,16 @@ pub struct LocalTyping {
 }
 
 impl LocalTyping {
-    pub fn start(
-        &mut self,
-        channel: u64,
-        now: Instant,
-    ) -> Option<Duration> {
-        if self
-            .state
-            .as_ref()
-            .is_some_and(|s| s.channel != channel)
-        {
+    pub fn start(&mut self, channel: u64, now: Instant) -> Option<Duration> {
+        if self.state.as_ref().is_some_and(|s| s.channel != channel) {
             self.state = None;
         }
         let next_send = TYPING_TIMEOUT.mul_f64(0.8);
-        if let Some(s) = &self.state
-            && (s.pending || s.prev_send + next_send > now) {
+        if let Some(s) = &self.state {
+            if s.pending || s.prev_send + next_send > now {
                 return None;
             }
+        }
 
         let recent = self
             .state
@@ -60,10 +44,7 @@ impl LocalTyping {
         Some(if recent { DELAY_LOCAL } else { Duration::ZERO })
     }
 
-    pub const fn fire(
-        &mut self,
-        channel: u64,
-    ) -> bool {
+    pub fn fire(&mut self, channel: u64) -> bool {
         match &mut self.state {
             Some(s) if s.channel == channel && s.pending => {
                 s.pending = false;
@@ -73,10 +54,7 @@ impl LocalTyping {
         }
     }
 
-    pub fn stop(
-        &mut self,
-        channel: u64,
-    ) {
+    pub fn stop(&mut self, channel: u64) {
         if self
             .state
             .as_ref()
@@ -87,7 +65,6 @@ impl LocalTyping {
     }
 }
 
-#[must_use]
 pub fn is_reaction_text(text: &str) -> bool {
     let Some(rest) = text.strip_prefix('+') else {
         return false;
@@ -105,12 +82,7 @@ pub fn is_reaction_text(text: &str) -> bool {
     rest.is_empty()
 }
 
-#[must_use]
-pub fn is_meaningful_change(
-    previous: &str,
-    text: &str,
-    first_change: bool,
-) -> bool {
+pub fn is_meaningful_change(previous: &str, text: &str, first_change: bool) -> bool {
     text != previous
         && !text.is_empty()
         && !is_reaction_text(text)
@@ -122,35 +94,25 @@ static STATE: Mutex<Option<LocalTyping>> = Mutex::new(None);
 static POSTS: Mutex<Option<mpsc::UnboundedSender<u64>>> = Mutex::new(None);
 
 pub fn set_poster(tx: mpsc::UnboundedSender<u64>) {
-    *POSTS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some(tx);
+    *POSTS.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
 }
 
 fn with<R>(f: impl FnOnce(&mut LocalTyping) -> R) -> R {
     f(STATE
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(LocalTyping::default))
 }
 
-pub fn composer_changed(
-    channel: u64,
-    previous: &str,
-    text: &str,
-    first_change: bool,
-) {
+pub fn composer_changed(channel: u64, previous: &str, text: &str, first_change: bool) {
     if is_meaningful_change(previous, text, first_change) {
         if let Some(delay) = with(|t| t.start(channel, Instant::now())) {
             timer::set_timeout(delay, move || {
-                if with(|t| t.fire(channel))
-                    && let Some(tx) = POSTS
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .as_ref()
-                    {
+                if with(|t| t.fire(channel)) {
+                    if let Some(tx) = POSTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                         let _ = tx.send(channel);
                     }
+                }
             });
         }
     } else if text.is_empty() {

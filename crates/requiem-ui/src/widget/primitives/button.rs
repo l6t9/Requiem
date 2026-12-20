@@ -1,34 +1,12 @@
-use skia_safe::{
-    Canvas,
-    Color,
-    Paint,
-    RRect,
-    Rect,
-};
+use crate::paint as crate_paint;
+use crate::style::transition::NodeTransitions;
+use skia_safe::{Canvas, Color, Paint, RRect, Rect};
 
-use crate::{
-    event::{
-        CursorIcon,
-        EventResult,
-        MouseButton,
-        NamedKey,
-        UiEvent,
-    },
-    paint as crate_paint,
-    style::{
-        ComputedStyle,
-        transition::NodeTransitions,
-    },
-    widget::{
-        AbsoluteRect,
-        Widget,
-        anim::ColorTransition,
-        primitives::container::{
-            corner_radii,
-            has_any_corner_radius,
-        },
-    },
-};
+use crate::event::{CursorIcon, EventResult, MouseButton, NamedKey, UiEvent};
+use crate::style::ComputedStyle;
+use crate::widget::anim::ColorTransition;
+use crate::widget::primitives::container::{corner_radii, has_any_corner_radius};
+use crate::widget::{AbsoluteRect, Widget};
 
 pub struct ButtonWidget {
     pressed: bool,
@@ -41,13 +19,13 @@ pub struct ButtonWidget {
 
     hovered: bool,
     on_hover_change: Option<Box<dyn FnMut(bool)>>,
+    on_press_change: Option<Box<dyn FnMut(bool)>>,
     on_click_at: Option<Box<dyn FnMut(AbsoluteRect)>>,
 
     focusable: bool,
 }
 
 impl ButtonWidget {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             pressed: false,
@@ -57,53 +35,39 @@ impl ButtonWidget {
             transition: ColorTransition::default(),
             hovered: false,
             on_hover_change: None,
+            on_press_change: None,
             on_click_at: None,
             focusable: true,
         }
     }
 
-    #[must_use]
-    pub fn with_on_click(
-        mut self,
-        on_click: impl FnMut() + 'static,
-    ) -> Self {
+    pub fn with_on_click(mut self, on_click: impl FnMut() + 'static) -> Self {
         self.on_click = Some(Box::new(on_click));
         self
     }
 
-    #[must_use]
-    pub fn with_on_click_shift(
-        mut self,
-        on_click_shift: impl FnMut(bool) + 'static,
-    ) -> Self {
+    pub fn with_on_click_shift(mut self, on_click_shift: impl FnMut(bool) + 'static) -> Self {
         self.on_click_shift = Some(Box::new(on_click_shift));
         self
     }
 
-    #[must_use]
-    pub fn with_on_click_at(
-        mut self,
-        on_click_at: impl FnMut(AbsoluteRect) + 'static,
-    ) -> Self {
+    pub fn with_on_click_at(mut self, on_click_at: impl FnMut(AbsoluteRect) + 'static) -> Self {
         self.on_click_at = Some(Box::new(on_click_at));
         self
     }
 
-    #[must_use]
-    pub const fn with_focusable(
-        mut self,
-        focusable: bool,
-    ) -> Self {
+    pub fn with_focusable(mut self, focusable: bool) -> Self {
         self.focusable = focusable;
         self
     }
 
-    #[must_use]
-    pub fn with_on_hover_change(
-        mut self,
-        on_hover_change: impl FnMut(bool) + 'static,
-    ) -> Self {
+    pub fn with_on_hover_change(mut self, on_hover_change: impl FnMut(bool) + 'static) -> Self {
         self.on_hover_change = Some(Box::new(on_hover_change));
+        self
+    }
+
+    pub fn with_on_press_change(mut self, on_press_change: impl FnMut(bool) + 'static) -> Self {
+        self.on_press_change = Some(Box::new(on_press_change));
         self
     }
 }
@@ -115,15 +79,8 @@ impl Default for ButtonWidget {
 }
 
 impl Widget for ButtonWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
-        let wanted = style
-            .background
-            .unwrap_or(Color::TRANSPARENT);
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
+        let wanted = style.background.unwrap_or(Color::TRANSPARENT);
 
         let color = if NodeTransitions::animates_background(style) {
             wanted
@@ -147,11 +104,7 @@ impl Widget for ButtonWidget {
         super::container::paint_borders(canvas, bounds, style);
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, rect: AbsoluteRect) -> EventResult {
         match *event {
             UiEvent::MouseMoved { .. } => {
                 if !self.hovered {
@@ -169,6 +122,9 @@ impl Widget for ButtonWidget {
             } => {
                 self.pressed = true;
                 self.pressed_shift = shift;
+                if let Some(on_press_change) = &mut self.on_press_change {
+                    on_press_change(true);
+                }
                 EventResult::Handled
             }
             UiEvent::MouseUp {
@@ -177,6 +133,9 @@ impl Widget for ButtonWidget {
             } => {
                 let was_pressed = self.pressed;
                 self.pressed = false;
+                if let Some(on_press_change) = &mut self.on_press_change {
+                    on_press_change(false);
+                }
                 if was_pressed {
                     if let Some(on_click) = &mut self.on_click {
                         on_click();
@@ -217,6 +176,11 @@ impl Widget for ButtonWidget {
     }
 
     fn clear_press(&mut self) {
+        if self.pressed {
+            if let Some(on_press_change) = &mut self.on_press_change {
+                on_press_change(false);
+            }
+        }
         self.pressed = false;
     }
 
@@ -236,20 +200,16 @@ impl Widget for ButtonWidget {
                 || self.on_click_at.is_some())
     }
 
-    fn on_focus_change(
-        &mut self,
-        focused: bool,
-    ) {
-        if focused && !self.hovered
-            && let Some(on_hover_change) = &mut self.on_hover_change {
+    fn on_focus_change(&mut self, focused: bool) {
+        if focused && !self.hovered {
+            if let Some(on_hover_change) = &mut self.on_hover_change {
                 on_hover_change(true);
             }
+        }
     }
 
     fn cursor_icon(&self) -> Option<CursorIcon> {
-        (self.on_click.is_some()
-            || self.on_click_shift.is_some()
-            || self.on_click_at.is_some())
-        .then_some(CursorIcon::Pointer)
+        (self.on_click.is_some() || self.on_click_shift.is_some() || self.on_click_at.is_some())
+            .then_some(CursorIcon::Pointer)
     }
 }

@@ -1,16 +1,10 @@
 use serde::Deserialize;
 
+use crate::models::channel::ThreadMember;
+use crate::models::id::marker::{ChannelMarker, MessageMarker};
+use crate::models::{Channel, Id, Message};
+
 use super::super::HttpClient;
-use crate::models::{
-    Channel,
-    Id,
-    Message,
-    channel::ThreadMember,
-    id::marker::{
-        ChannelMarker,
-        MessageMarker,
-    },
-};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct ThreadSearch {
@@ -44,10 +38,7 @@ pub async fn create_from_message(
         )
         .await
         .map_err(|e| super::error_message(&e))?;
-    response
-        .json()
-        .await
-        .map_err(|e| e.to_string())
+    response.json().await.map_err(|e| e.to_string())
 }
 
 pub async fn create(
@@ -72,10 +63,7 @@ pub async fn create(
         )
         .await
         .map_err(|e| super::error_message(&e))?;
-    response
-        .json()
-        .await
-        .map_err(|e| e.to_string())
+    response.json().await.map_err(|e| e.to_string())
 }
 
 /// What the thread browser asks `/threads/search` for.
@@ -96,10 +84,7 @@ pub async fn search(
     let query = match query {
         ThreadSearchQuery::Name(name) => format!(
             "name={}&tag_setting=match_some",
-            percent_encoding::utf8_percent_encode(
-                name,
-                percent_encoding::NON_ALPHANUMERIC
-            )
+            percent_encoding::utf8_percent_encode(name, percent_encoding::NON_ALPHANUMERIC)
         ),
         ThreadSearchQuery::Archived { offset } => format!(
             "archived=true&sort_by=last_message_time&sort_order=desc&limit={ARCHIVED_PAGE_SIZE}&tag_setting=match_some&offset={offset}"
@@ -113,16 +98,10 @@ pub async fn search(
         )
         .await
         .map_err(|e| super::error_message(&e))?;
-    response
-        .json()
-        .await
-        .map_err(|e| e.to_string())
+    response.json().await.map_err(|e| e.to_string())
 }
 
-pub async fn join(
-    http: &HttpClient,
-    thread_id: Id<ChannelMarker>,
-) -> Result<(), String> {
+pub async fn join(http: &HttpClient, thread_id: Id<ChannelMarker>) -> Result<(), String> {
     http.request(
         "PUT /channels/:id/thread-members/@me",
         wreq::Method::PUT,
@@ -133,10 +112,7 @@ pub async fn join(
     Ok(())
 }
 
-pub async fn leave(
-    http: &HttpClient,
-    thread_id: Id<ChannelMarker>,
-) -> Result<(), String> {
+pub async fn leave(http: &HttpClient, thread_id: Id<ChannelMarker>) -> Result<(), String> {
     http.request(
         "DELETE /channels/:id/thread-members/@me",
         wreq::Method::DELETE,
@@ -161,8 +137,5 @@ pub async fn update(
         )
         .await
         .map_err(|e| super::error_message(&e))?;
-    response
-        .json()
-        .await
-        .map_err(|e| e.to_string())
+    response.json().await.map_err(|e| e.to_string())
 }

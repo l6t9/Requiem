@@ -1,51 +1,20 @@
-use std::rc::Rc;
-
-use requiem_ui::{
-    components::{
-        BadgeProps,
-        BadgeVariant,
-        ButtonProps,
-        ButtonSize,
-        ButtonVariant,
-        CheckboxLabelType,
-        CheckboxProps,
-        FormItemProps,
-        InlineNoticeProps,
-        ProgressBarProps,
-        RadioGroupProps,
-        RadioOption,
-        SelectOption,
-        SelectProps,
-        SwitchProps,
-        TabBarProps,
-        TabItem,
-        TextInputProps,
-        TextLinkProps,
-        TextLinkVariant,
-        badge,
-        div,
-        input_accessory,
-        search_bar,
-        text_area,
-        text_input,
-        toast,
-    },
-    icons::{
-        PLUS_SMALL,
-        STAR,
-    },
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-    widget::anim::{
-        ToggleMemo,
-        ToggleState,
-    },
-};
-
 use crate::ui::context_menu;
+use requiem_ui::components::ButtonVariant;
+use requiem_ui::components::{
+    BadgeProps, ButtonProps, CheckboxProps, FormItemProps, RadioGroupProps, RadioOption,
+    SelectOption, SelectProps, SwitchProps, TextInputProps, TextLinkProps, badge, div,
+    input_accessory, search_bar, text_area, text_input,
+};
+use requiem_ui::components::{
+    BadgeVariant, ButtonSize, CheckboxLabelType, InlineNoticeProps, ProgressBarProps, TabBarProps,
+    TabItem, TextLinkVariant, toast,
+};
+use requiem_ui::icons::{PLUS_SMALL, STAR};
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Signal, signal};
+use requiem_ui::widget::anim::ToggleMemo;
+use requiem_ui::widget::anim::ToggleState;
+use std::rc::Rc;
 
 pub struct StoryView {
     pub canvas: Node,
@@ -69,10 +38,7 @@ pub fn find(name: &str) -> Option<&'static Story> {
         .find(|s| s.name == name)
 }
 
-const fn story(
-    name: &'static str,
-    build: fn() -> StoryView,
-) -> Story {
+const fn story(name: &'static str, build: fn() -> StoryView) -> Story {
     Story {
         name,
         build: Some(build),
@@ -230,10 +196,7 @@ pub const SECTIONS: &[Section] = &[
     },
 ];
 
-fn text_control(
-    title: &str,
-    value: &Signal<String>,
-) -> Node {
+fn text_control(title: &str, value: &Signal<String>) -> Node {
     let target = value.clone();
     let input = TextInputProps::new()
         .text(value.peek())
@@ -241,20 +204,15 @@ fn text_control(
     FormItemProps::new(title, text_input(input)).build()
 }
 
-fn bool_control(
-    label: &'static str,
-    value: &Signal<bool>,
-) -> Node {
+fn bool_control(label: &'static str, value: &Signal<bool>) -> Node {
     let value = value.clone();
 
     let toggle = ToggleMemo::new(value.peek());
     Node::reactive(move || {
         let target = value.clone();
-        CheckboxProps::new(toggle.track(value.get()), move |on: bool| {
-            target.set(on);
-        })
-        .label(label.to_string())
-        .build()
+        CheckboxProps::new(toggle.track(value.get()), move |on: bool| target.set(on))
+            .label(label.to_string())
+            .build()
     })
 }
 
@@ -287,10 +245,7 @@ fn select_control(
     })
 }
 
-fn input_props(
-    text: &str,
-    placeholder: &str,
-) -> TextInputProps {
+fn input_props(text: &str, placeholder: &str) -> TextInputProps {
     TextInputProps::new()
         .text(text.to_string())
         .placeholder(placeholder.to_string())
@@ -329,11 +284,7 @@ fn button_story() -> StoryView {
     let controls = vec![
         text_control("Text", &text),
         select_control("Variant", BUTTON_VARIANTS, &variant),
-        select_control(
-            "Size",
-            &[("small", "Small"), ("medium", "Medium")],
-            &size,
-        ),
+        select_control("Size", &[("small", "Small"), ("medium", "Medium")], &size),
         bool_control("Disabled", &disabled),
         bool_control("Loading", &loading),
         bool_control("Full Width", &full_width),
@@ -394,9 +345,7 @@ fn badge_story() -> StoryView {
 }
 
 fn inline_notice_story() -> StoryView {
-    let text = signal(
-        "You need the Manage Roles permission to see this page.".to_string(),
-    );
+    let text = signal("You need the Manage Roles permission to see this page.".to_string());
     let controls = vec![text_control("Text", &text)];
     let canvas = canvas(move || {
         InlineNoticeProps::new(text.get())
@@ -437,25 +386,17 @@ fn toast_story() -> StoryView {
         div()
             .style("display: flex; flex-direction: row; gap: 8px")
             .children([
-                ButtonProps::new(
-                    ButtonVariant::Primary,
-                    "Show success",
-                    move || {
-                        context_menu::actions()
-                            .toasts
-                            .show(&ok.peek(), toast::ToastKind::Success);
-                    },
-                )
+                ButtonProps::new(ButtonVariant::Primary, "Show success", move || {
+                    context_menu::actions()
+                        .toasts
+                        .show(&ok.peek(), toast::ToastKind::Success)
+                })
                 .build(),
-                ButtonProps::new(
-                    ButtonVariant::CriticalPrimary,
-                    "Show failure",
-                    move || {
-                        context_menu::actions()
-                            .toasts
-                            .show(&bad.peek(), toast::ToastKind::Failure);
-                    },
-                )
+                ButtonProps::new(ButtonVariant::CriticalPrimary, "Show failure", move || {
+                    context_menu::actions()
+                        .toasts
+                        .show(&bad.peek(), toast::ToastKind::Failure)
+                })
                 .build(),
             ])
     });
@@ -466,15 +407,10 @@ fn progress_bar_story() -> StoryView {
     let percent = signal("60".to_string());
     let controls = vec![text_control("Percent", &percent)];
     let canvas = canvas(move || {
-        let fraction = percent
-            .get()
-            .trim()
-            .parse::<f32>()
-            .unwrap_or(0.0)
-            / 100.0;
+        let fraction = percent.get().trim().parse::<f32>().unwrap_or(0.0) / 100.0;
         div()
             .style("width: 320px")
-            .child(ProgressBarProps::new(0x706C_6179, fraction).build())
+            .child(ProgressBarProps::new(0x706c_6179, fraction).build())
     });
     StoryView { canvas, controls }
 }
@@ -534,16 +470,14 @@ fn checkbox_story() -> StoryView {
     let canvas = canvas(move || {
         let target = checked.clone();
         let mut props =
-            CheckboxProps::new(toggle.track(checked.get()), move |on: bool| {
-                target.set(on);
-            })
-            .label(label.get())
-            .label_type(if label_type.get() == "secondary" {
-                CheckboxLabelType::Secondary
-            } else {
-                CheckboxLabelType::Primary
-            })
-            .disabled(disabled.get());
+            CheckboxProps::new(toggle.track(checked.get()), move |on: bool| target.set(on))
+                .label(label.get())
+                .label_type(if label_type.get() == "secondary" {
+                    CheckboxLabelType::Secondary
+                } else {
+                    CheckboxLabelType::Primary
+                })
+                .disabled(disabled.get());
         if let Some(description) = non_empty(description.get()) {
             props = props.description(description);
         }
@@ -565,7 +499,12 @@ fn radio_group_story() -> StoryView {
 
     let toggles: Vec<(&'static str, ToggleMemo)> = ["1", "2", "3"]
         .into_iter()
-        .map(|v| (v, ToggleMemo::new(selected.peek() == v)))
+        .map(|v| {
+            (
+                v,
+                ToggleMemo::new(selected.peek() == v),
+            )
+        })
         .collect();
     let canvas = canvas(move || {
         let chosen = selected.get();
@@ -574,20 +513,16 @@ fn radio_group_story() -> StoryView {
             RadioOption::new(
                 value,
                 text,
-                toggles
-                    .iter()
-                    .find(|(v, _)| *v == value)
-                    .map_or_else(
-                        || ToggleState::new(chosen == value),
-                        |(_, memo)| memo.track(chosen == value),
-                    ),
+                toggles.iter().find(|(v, _)| *v == value).map_or_else(
+                    || ToggleState::new(chosen == value),
+                    |(_, memo)| memo.track(chosen == value),
+                ),
             )
         };
         RadioGroupProps::new(move |value: String| target.set(value))
             .label(label.get())
             .options(vec![
-                option("1", "Option 1")
-                    .with_description("Helpful description text"),
+                option("1", "Option 1").with_description("Helpful description text"),
                 option("2", "Option 2"),
                 option("3", "Option 3 (disabled)").disabled(true),
             ])
@@ -618,13 +553,11 @@ fn switch_story() -> StoryView {
     let canvas = canvas(move || {
         let target = checked.clone();
         let mut props =
-            SwitchProps::new(toggle.track(checked.get()), move |on: bool| {
-                target.set(on);
-            })
-            .label(label.get())
-            .icon(icon.get())
-            .required(required.get())
-            .disabled(disabled.get());
+            SwitchProps::new(toggle.track(checked.get()), move |on: bool| target.set(on))
+                .label(label.get())
+                .icon(icon.get())
+                .required(required.get())
+                .disabled(disabled.get());
         if let Some(description) = non_empty(description.get()) {
             props = props.description(description);
         }
@@ -705,12 +638,7 @@ fn text_area_story() -> StoryView {
     ];
     let canvas = canvas(move || {
         let props = input_props("", &placeholder.get())
-            .rows(
-                rows.get()
-                    .trim()
-                    .parse::<u32>()
-                    .unwrap_or(3),
-            )
+            .rows(rows.get().trim().parse::<u32>().unwrap_or(3))
             .read_only(read_only.get())
             .disabled(disabled.get());
         text_area(props)
@@ -791,9 +719,7 @@ fn select_story() -> StoryView {
             props = props.on_clear(move || clear.set(Vec::new()));
         }
 
-        div()
-            .style("width: 300px")
-            .child(props.build())
+        div().style("width: 300px").child(props.build())
     });
     StoryView { canvas, controls }
 }
@@ -805,8 +731,7 @@ fn field_story() -> StoryView {
         signal(String::new()),
         signal(String::new()),
     );
-    let (required, disabled, horizontal) =
-        (signal(false), signal(false), signal(false));
+    let (required, disabled, horizontal) = (signal(false), signal(false), signal(false));
     let controls = vec![
         text_control("Title", &title),
         text_control("Description", &description),
@@ -821,8 +746,7 @@ fn field_story() -> StoryView {
             SwitchProps::new(ToggleState::new(false), |_: bool| {}).build()
         } else {
             text_input(
-                input_props("", "Enter some text...")
-                    .trailing(input_accessory(PLUS_SMALL, || {})),
+                input_props("", "Enter some text...").trailing(input_accessory(PLUS_SMALL, || {})),
             )
         };
         let mut props = FormItemProps::default()
@@ -840,9 +764,7 @@ fn field_story() -> StoryView {
         if let Some(error) = non_empty(error.get()) {
             props = props.error(error);
         }
-        div()
-            .style("width: 100%")
-            .child(props.build())
+        div().style("width: 100%").child(props.build())
     });
     StoryView { canvas, controls }
 }

@@ -16,6 +16,8 @@ macro_rules! variants {
     ($($name:ident = ($size:expr, $line_height:expr, $weight:expr, $uppercase:expr, $letter_spacing:expr)),+ $(,)?) => {
         impl TextVariant {
             $(pub const $name: TextVariant = TextVariant { size: $size, line_height: $line_height, weight: $weight, uppercase: $uppercase, letter_spacing: $letter_spacing };)+
+
+            const ALL: &'static [(&'static str, TextVariant)] = &[$((stringify!($name), TextVariant::$name)),+];
         }
     };
 }
@@ -74,7 +76,26 @@ variants! {
 }
 
 impl TextVariant {
-    #[must_use]
+    pub fn named() -> Vec<(String, TextVariant)> {
+        Self::ALL
+            .iter()
+            .map(|(ident, variant)| {
+                let parts: Vec<&str> = ident.split('_').collect();
+                let name = match parts.as_slice() {
+                    [kind, size, weight] => format!("{kind}-{size}/{weight}"),
+                    other => other.join("-"),
+                };
+                (name.to_lowercase(), *variant)
+            })
+            .collect()
+    }
+
+    pub fn from_name(name: &str) -> Option<TextVariant> {
+        Self::named()
+            .into_iter()
+            .find_map(|(known, variant)| (known == name).then_some(variant))
+    }
+
     pub fn line_height_for(size: f32) -> Option<f32> {
         if (size - size.round()).abs() > 0.01 {
             return None;
@@ -114,6 +135,22 @@ mod tests {
         assert_eq!(TextVariant::TEXT_MD_SEMIBOLD.weight, Weight::SEMI_BOLD);
         assert!(TextVariant::EYEBROW.uppercase);
         assert_eq!(TextVariant::EYEBROW.letter_spacing, 0.02);
+    }
+
+    #[test]
+    fn variants_are_named_kind_size_slash_weight() {
+        assert_eq!(
+            TextVariant::from_name("heading-md/semibold"),
+            Some(TextVariant::HEADING_MD_SEMIBOLD)
+        );
+        assert_eq!(
+            TextVariant::from_name("text-xxs/normal"),
+            Some(TextVariant::TEXT_XXS_NORMAL)
+        );
+        assert_eq!(TextVariant::from_name("display-lg"), Some(TextVariant::DISPLAY_LG));
+        assert_eq!(TextVariant::from_name("eyebrow"), Some(TextVariant::EYEBROW));
+        assert_eq!(TextVariant::from_name("text-md-semibold"), None);
+        assert_eq!(TextVariant::from_name("TEXT_MD_NORMAL"), None);
     }
 
     #[test]

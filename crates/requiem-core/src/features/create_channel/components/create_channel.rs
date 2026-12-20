@@ -1,103 +1,45 @@
-use std::{
-    cell::{
-        Cell,
-        OnceCell,
-        RefCell,
-    },
-    rc::Rc,
-};
+use crate::models::PermissionOverwrite;
+use crate::models::Permissions;
+use crate::gateway::member_requests;
+use crate::models::permissions::OverwriteKind;
+use crate::models;
+use crate::rest::endpoints::channels;
+use crate::ui::classes::create_channel;
+use crate::ui::classes::create_channel as cls;
+use crate::ui::emoji_picker;
+use crate::ui;
+use requiem_ui::colors;
+use requiem_ui::components::Align;
+use requiem_ui::components;
+use requiem_ui::event::NamedKey;
+use requiem_ui::icon_handle;
+use requiem_ui::widget::primitives::PopoverPanelWidget;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::rc::Rc;
 
-use requiem_ui::{
-    colors,
-    components,
-    components::{
-        Align,
-        ButtonProps,
-        ButtonVariant,
-        FormItemProps,
-        HeadingLevel,
-        HeadingProps,
-        ModalProps,
-        ModalSize,
-        RadioGroupProps,
-        RadioOption,
-        SlideShow,
-        StackProps,
-        SwitchProps,
-        TextInputProps,
-        TextProps,
-        TextVariant,
-        anchored_popover_backdrop,
-        checkbox_indicator,
-        div,
-        field_error,
-        input_leading_icon,
-    },
-    control::section,
-    event::NamedKey,
-    icon_handle,
-    icons::{
-        FORUM,
-        FORUM_LOCK,
-        LOCK,
-        SHIELD_USER,
-        TEXT,
-        TEXT_LOCK,
-        VOICE_LOCK,
-        VOICE_NORMAL,
-        X_LARGE,
-        X_SMALL,
-    },
-    node::Node,
-    signal::{
-        Effect,
-        Signal,
-        signal,
-    },
-    widget::{
-        WidgetId,
-        WidgetTree,
-        anim::{
-            ToggleMemo,
-            ToggleState,
-        },
-        primitives::PopoverPanelWidget,
-    },
+use requiem_ui::components::{
+    ButtonProps, ButtonVariant, FormItemProps, HeadingLevel, HeadingProps, ModalProps, ModalSize,
+    RadioGroupProps, RadioOption, SlideShow, StackProps, SwitchProps, TextInputProps, TextProps,
+    TextVariant, anchored_popover_backdrop, checkbox_indicator, div, field_error,
+    input_leading_icon,
 };
+use requiem_ui::control::section;
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Effect, Signal, signal};
+use requiem_ui::widget::anim::{ToggleMemo, ToggleState};
+use requiem_ui::widget::{WidgetId, WidgetTree};
 
-use crate::{
-    gateway::member_requests,
-    models,
-    models::{
-        Id,
-        PermissionOverwrite,
-        Permissions,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-            RoleMarker,
-            UserMarker,
-        },
-        permissions::OverwriteKind,
-    },
-    rest::{
-        RestError,
-        endpoints::channels,
-    },
-    state::NavEvent,
-    ui,
-    ui::{
-        TEXT_DEFAULT,
-        TEXT_MUTED,
-        classes::{
-            create_channel,
-            create_channel as cls,
-        },
-        dialog::Dialog,
-        emoji_button_icon::EmojiButtonIconWidget,
-        emoji_picker,
-        home::HomeEnv,
-    },
+use crate::models::Id;
+use crate::models::id::marker::{ChannelMarker, GuildMarker, RoleMarker, UserMarker};
+use crate::rest::RestError;
+use crate::state::NavEvent;
+use crate::ui::dialog::Dialog;
+use crate::ui::emoji_button_icon::EmojiButtonIconWidget;
+use crate::ui::home::HomeEnv;
+use crate::ui::{TEXT_DEFAULT, TEXT_MUTED};
+use requiem_ui::icons::{
+    FORUM, FORUM_LOCK, LOCK, SHIELD_USER, TEXT, TEXT_LOCK, VOICE_LOCK, VOICE_NORMAL, X_LARGE,
+    X_SMALL,
 };
 
 const KIND_TEXT: u8 = 0;
@@ -153,20 +95,14 @@ enum Pick {
 }
 
 fn slides() -> Rc<SlideShow> {
-    SLIDES.with(|cell| {
-        cell.get_or_init(|| SlideShow::new(STEP_WIDTH))
-            .clone()
-    })
+    SLIDES.with(|cell| cell.get_or_init(|| SlideShow::new(STEP_WIDTH)).clone())
 }
 
 pub fn is_open() -> bool {
     DIALOG.with(Dialog::is_open)
 }
 
-pub fn open(
-    guild_id: Id<GuildMarker>,
-    parent: Option<Id<ChannelMarker>>,
-) {
+pub fn open(guild_id: Id<GuildMarker>, parent: Option<Id<ChannelMarker>>) {
     reset_state();
     GUILD.with(|g| g.set(Some(guild_id)));
     PARENT.with(|p| p.set(parent));
@@ -215,10 +151,7 @@ pub fn finish(error: Option<String>) {
     }
 }
 
-fn kind_icon(
-    kind: u8,
-    private: bool,
-) -> icon_handle::IconSpec {
+fn kind_icon(kind: u8, private: bool) -> icon_handle::IconSpec {
     match (kind, private) {
         (KIND_VOICE, true) => VOICE_LOCK.into(),
         (KIND_VOICE, false) => VOICE_NORMAL.into(),
@@ -244,7 +177,7 @@ fn name_text() -> String {
 fn set_name(text: &str) {
     let ready = !text.trim().is_empty();
     NAME.with(|n| *n.borrow_mut() = text.to_string());
-    if NAME_READY.with(Signal::peek) != ready {
+    if NAME_READY.with(|n| n.peek()) != ready {
         NAME_READY.with(|n| n.set(ready));
     }
 }
@@ -290,8 +223,7 @@ fn info_slide(env: &HomeEnv) -> Node {
     };
 
     let create_env = env.clone();
-    let emoji =
-        Node::new("span", EmojiButtonIconWidget::new()).class(cls::FIELD_EMOJI);
+    let emoji = Node::new("span", EmojiButtonIconWidget::new()).class(cls::FIELD_EMOJI);
     let emoji_btn = ButtonProps::default()
         .variant(ButtonVariant::Bare)
         .extra_classes(vec![cls::EMOJI_BTN.to_string()])
@@ -299,8 +231,7 @@ fn info_slide(env: &HomeEnv) -> Node {
         .build()
         .child(emoji);
 
-    let emoji_picker =
-        Node::reactive(emoji_picker_panel).class(cls::EMOJI_PICKER_SLOT);
+    let emoji_picker = Node::reactive(emoji_picker_panel).class(cls::EMOJI_PICKER_SLOT);
     let emoji_trailing = div()
         .class(cls::EMOJI_ANCHOR)
         .children([emoji_btn, emoji_picker]);
@@ -314,8 +245,7 @@ fn info_slide(env: &HomeEnv) -> Node {
         .on_submit(move |text| submit_name(&create_env, text));
 
     if !category {
-        name_input =
-            name_input.leading(input_leading_icon(kind_icon(kind, private)));
+        name_input = name_input.leading(input_leading_icon(kind_icon(kind, private)));
     }
     let name_input = name_input.build().dom_id(NAME_DOM_ID);
     let name_error = Node::reactive(move || match ERROR.with(Signal::get) {
@@ -355,8 +285,8 @@ fn info_slide(env: &HomeEnv) -> Node {
         )
     };
     let private_field = FormItemProps::default()
-        .title(private_title)
-        .description(private_description)
+        .title(private_title.to_string())
+        .description(private_description.to_string())
         .icon(LOCK)
         .horizontal(true)
         .children(private_switch)
@@ -365,25 +295,23 @@ fn info_slide(env: &HomeEnv) -> Node {
     let mut fields = Vec::new();
     if !category {
         let channel_type = RadioGroupProps::new(move |value: String| {
-            KIND.with(|k| k.set(value.parse::<u8>().unwrap_or(KIND_TEXT)));
+            KIND.with(|k| k.set(value.parse::<u8>().unwrap_or(KIND_TEXT)))
         })
         .options(vec![
             option(
                 KIND_TEXT,
-                requiem_i18n::t!("create-channel-text"),
-                requiem_i18n::t!("create-channel-text-description"),
+                requiem_i18n::t!("create-channel-text").to_string(),
+                requiem_i18n::t!("create-channel-text-description").to_string(),
             ),
             option(
                 KIND_VOICE,
-                requiem_i18n::t!("create-channel-voice"),
-                requiem_i18n::t!("create-channel-voice-description")
-                    ,
+                requiem_i18n::t!("create-channel-voice").to_string(),
+                requiem_i18n::t!("create-channel-voice-description").to_string(),
             ),
             option(
                 KIND_FORUM,
-                requiem_i18n::t!("create-channel-forum"),
-                requiem_i18n::t!("create-channel-forum-description")
-                    ,
+                requiem_i18n::t!("create-channel-forum").to_string(),
+                requiem_i18n::t!("create-channel-forum-description").to_string(),
             ),
         ])
         .build();
@@ -416,25 +344,21 @@ fn info_slide(env: &HomeEnv) -> Node {
     } else {
         create_label(kind)
     };
-    let create_button =
-        ButtonProps::new(ButtonVariant::Primary, submit_label, move || {
-            submit_name(&submit_env, name_text());
-        })
-        .disabled(!ready || BUSY.with(Signal::peek))
-        .build();
-    let mut header = title_block(create_label(kind));
+    let create_button = ButtonProps::new(ButtonVariant::Primary, submit_label, move || {
+        submit_name(&submit_env, name_text())
+    })
+    .disabled(!ready || BUSY.with(|b| b.peek()))
+    .build();
+    let mut header = title_block(create_label(kind).to_string());
     if let Some(category) = PARENT
-        .with(Cell::get)
+        .with(|p| p.get())
         .filter(|_| !category)
         .and_then(|parent| ui::find_channel(&env.state, parent))
         .and_then(|(_, channel)| channel.name)
     {
         header = header.child(
             TextProps::styled(
-                requiem_i18n::t!(
-                    "create-channel-in-category",
-                    category = category
-                ),
+                requiem_i18n::t!("create-channel-in-category", category = category),
                 TextVariant::TEXT_MD_NORMAL,
             )
             .color(TEXT_MUTED)
@@ -453,15 +377,15 @@ fn create_label(kind: u8) -> String {
 }
 
 fn toggle_emoji_picker() {
-    let open = !NAME_EMOJI_OPEN.with(Signal::peek);
+    let open = !NAME_EMOJI_OPEN.with(|o| o.peek());
     if open {
-        EMOJI_SIGNALS.with(emoji_picker::EmojiPickerSignals::reset_for_open);
+        EMOJI_SIGNALS.with(|s| s.reset_for_open());
     }
     NAME_EMOJI_OPEN.with(|o| o.set(open));
 }
 
 fn close_emoji_picker() {
-    if NAME_EMOJI_OPEN.with(Signal::peek) {
+    if NAME_EMOJI_OPEN.with(|o| o.peek()) {
         NAME_EMOJI_OPEN.with(|o| o.set(false));
     }
 }
@@ -484,7 +408,11 @@ fn emoji_picker_panel() -> Node {
         .style("right: 0px; bottom: 0px");
     div().children([
         anchored_popover_backdrop(close_emoji_picker),
-        Node::new("div", PopoverPanelWidget::new()).child(panel),
+        Node::new(
+            "div",
+            PopoverPanelWidget::new(),
+        )
+        .child(panel),
     ])
 }
 
@@ -509,38 +437,30 @@ fn members_slide(env: &HomeEnv) -> Node {
             .build(),
     );
     let header =
-        title_block(requiem_i18n::t!("create-channel-add-members"))
-            .child(subtitle);
+        title_block(requiem_i18n::t!("create-channel-add-members").to_string()).child(subtitle);
 
-    if let Some(guild) = GUILD.with(Cell::get) {
+    if let Some(guild) = GUILD.with(|g| g.get()) {
         member_requests::request_query(
             guild.get(),
-            &member_query(&QUERY.with(Signal::peek)),
+            &member_query(&QUERY.with(|q| q.peek())),
         );
     }
     let search_env = env.clone();
     let search = Node::reactive(move || search_box(&search_env));
     let hint = div().class(cls::SEARCH_HINT).child(
         TextProps::styled(
-            requiem_i18n::t!("create-channel-add-members-help"),
+            requiem_i18n::t!("create-channel-add-members-help").to_string(),
             TextVariant::TEXT_XS_NORMAL,
         )
         .color(TEXT_DEFAULT)
         .build(),
     );
-    let controls = div()
-        .class(cls::MEMBER_CONTROLS)
-        .children([search, hint]);
+    let controls = div().class(cls::MEMBER_CONTROLS).children([search, hint]);
     let list_env = env.clone();
     let list = components::scroll_view()
         .class(cls::MEMBER_LIST)
-        .child(
-            Node::reactive(move || picker_results(&list_env))
-                .class(cls::MEMBER_ROWS_SLOT),
-        );
-    let body = div()
-        .class(cls::MEMBER_BODY)
-        .children([controls, list]);
+        .child(Node::reactive(move || picker_results(&list_env)).class(cls::MEMBER_ROWS_SLOT));
+    let body = div().class(cls::MEMBER_BODY).children([controls, list]);
 
     let back = ButtonProps::new(
         ButtonVariant::Secondary,
@@ -566,11 +486,7 @@ fn members_slide(env: &HomeEnv) -> Node {
     step(header, body, vec![back, submit])
 }
 
-fn step(
-    header: Node,
-    body: Node,
-    footer: Vec<Node>,
-) -> Node {
+fn step(header: Node, body: Node, footer: Vec<Node>) -> Node {
     let close_button = ButtonProps::default()
         .variant(ButtonVariant::IconOnly)
         .icon(X_LARGE)
@@ -581,25 +497,13 @@ fn step(
         .align(Align::Start)
         .full_width(true)
         .build()
-        .child(
-            div()
-                .class(cls::STEP_TITLE)
-                .child(header),
-        )
+        .child(div().class(cls::STEP_TITLE).child(header))
         .child(close_button);
     div()
         .class(cls::STEP)
-        .child(
-            div()
-                .class(cls::STEP_HEADER)
-                .child(header_row),
-        )
+        .child(div().class(cls::STEP_HEADER).child(header_row))
         .child(div().class(cls::STEP_BODY).child(body))
-        .child(
-            div()
-                .class(cls::STEP_FOOTER)
-                .children(footer),
-        )
+        .child(div().class(cls::STEP_FOOTER).children(footer))
 }
 
 fn title_block(text: String) -> Node {
@@ -616,15 +520,12 @@ fn title_block(text: String) -> Node {
 
 fn member_query(raw: &str) -> String {
     let trimmed = raw.trim();
-    trimmed
-        .strip_prefix('@')
-        .unwrap_or(trimmed)
-        .to_string()
+    trimmed.strip_prefix('@').unwrap_or(trimmed).to_string()
 }
 
 fn set_query(text: &str) {
     QUERY.with(|q| q.set(text.to_string()));
-    if let Some(guild) = GUILD.with(Cell::get) {
+    if let Some(guild) = GUILD.with(|g| g.get()) {
         member_requests::request_query(guild.get(), &member_query(text));
     }
 }
@@ -632,13 +533,13 @@ fn set_query(text: &str) {
 fn search_box(env: &HomeEnv) -> Node {
     let picked = PICKED.with(Signal::get);
     let placeholder = if picked.is_empty() {
-        requiem_i18n::t!("create-channel-add-members-placeholder")
+        requiem_i18n::t!("create-channel-add-members-placeholder").to_string()
     } else {
         String::new()
     };
     let input = TextInputProps::new()
         .bare(true)
-        .text(QUERY.with(Signal::peek))
+        .text(QUERY.with(|q| q.peek()))
         .placeholder(placeholder)
         .insets((8.0_f32, 8.0_f32))
         .autofocus(true)
@@ -646,21 +547,13 @@ fn search_box(env: &HomeEnv) -> Node {
         .key_hook(|key, _shift, text: &str| picker_key(key, text))
         .build()
         .class(cls::SEARCH_INPUT);
-    let mut tags: Vec<Node> = picked
-        .iter()
-        .filter_map(|pick| tag(env, *pick))
-        .collect();
+    let mut tags: Vec<Node> = picked.iter().filter_map(|pick| tag(env, *pick)).collect();
     tags.push(input);
-    div()
-        .class(cls::SEARCH_BOX)
-        .children(tags)
+    div().class(cls::SEARCH_BOX).children(tags)
 }
 
-fn tag(
-    env: &HomeEnv,
-    pick: Pick,
-) -> Option<Node> {
-    let guild_id = GUILD.with(Cell::get)?;
+fn tag(env: &HomeEnv, pick: Pick) -> Option<Node> {
+    let guild_id = GUILD.with(|g| g.get())?;
     let (lead, label) = match pick {
         Pick::Role(id) => {
             let role = env
@@ -682,11 +575,7 @@ fn tag(
                 .state
                 .members
                 .by_guild
-                .with_untracked(|all| {
-                    all.get(&guild_id)
-                        .and_then(|m| m.get(&id))
-                        .cloned()
-                })?;
+                .with_untracked(|all| all.get(&guild_id).and_then(|m| m.get(&id)).cloned())?;
             (
                 member_avatar(env, &member.user).class(cls::TAG_AVATAR),
                 display_name(&member),
@@ -701,9 +590,7 @@ fn tag(
         ButtonProps::default()
             .variant(ButtonVariant::Bare)
             .extra_classes(vec![cls::TAG.to_string()])
-            .on_click(move || {
-                PICKED.with(|p| p.update(|list| list.retain(|x| *x != pick)));
-            })
+            .on_click(move || PICKED.with(|p| p.update(|list| list.retain(|x| *x != pick))))
             .build()
             .children([
                 lead,
@@ -713,10 +600,7 @@ fn tag(
     )
 }
 
-fn picker_key(
-    key: NamedKey,
-    text: &str,
-) -> bool {
+fn picker_key(key: NamedKey, text: &str) -> bool {
     let count = ROWS.with(|rows| rows.borrow().len());
     match key {
         NamedKey::ArrowDown | NamedKey::ArrowUp => {
@@ -732,25 +616,19 @@ fn picker_key(
             true
         }
         NamedKey::Enter => {
-            let pick = SELECTED.with(Cell::get).and_then(|i| {
-                ROWS.with(|rows| {
-                    rows.borrow()
-                        .get(i)
-                        .and_then(|(pick, _)| *pick)
-                })
-            });
+            let pick = SELECTED
+                .with(Cell::get)
+                .and_then(|i| ROWS.with(|rows| rows.borrow().get(i).and_then(|(pick, _)| *pick)));
             if let Some(pick) = pick {
                 choose(pick);
             }
             true
         }
-        NamedKey::Backspace
-            if text.is_empty() && !PICKED.with(Signal::peek).is_empty() =>
-        {
+        NamedKey::Backspace if text.is_empty() && !PICKED.with(|p| p.peek()).is_empty() => {
             PICKED.with(|p| {
                 p.update(|list| {
                     list.pop();
-                });
+                })
             });
             true
         }
@@ -795,18 +673,18 @@ fn choose(pick: Pick) {
             } else {
                 list.push(pick);
             }
-        });
+        })
     });
 }
 
-const fn role_color(color: i64) -> skia_safe::Color {
+fn role_color(color: i64) -> skia_safe::Color {
     if color == 0 {
         colors::DEFAULT_ROLE
     } else {
         skia_safe::Color::from_rgb(
-            ((color >> 16) & 0xFF) as u8,
-            ((color >> 8) & 0xFF) as u8,
-            (color & 0xFF) as u8,
+            ((color >> 16) & 0xff) as u8,
+            ((color >> 8) & 0xff) as u8,
+            (color & 0xff) as u8,
         )
     }
 }
@@ -816,9 +694,7 @@ fn rgb(color: skia_safe::Color) -> [u8; 3] {
 }
 
 fn display_name(member: &models::GuildMember) -> String {
-    member
-        .user
-        .display_name(member.nick.as_deref())
+    member.user.display_name(member.nick.as_deref())
 }
 
 fn user_tag(user: &models::User) -> String {
@@ -828,18 +704,13 @@ fn user_tag(user: &models::User) -> String {
     }
 }
 
-fn member_avatar(
-    env: &HomeEnv,
-    user: &models::User,
-) -> Node {
-    let mut props =
-        ui::user_avatar_props(user.id, &user.discriminator, &env.fonts);
+fn member_avatar(env: &HomeEnv, user: &models::User) -> Node {
+    let mut props = ui::user_avatar_props(user.id, &user.discriminator, &env.fonts);
     if let Some(hash) = user.avatar.as_deref() {
         let url = env.backend.avatar_url(user.id, hash);
         let images = env.images.clone();
         let tick = env.tick.clone();
-        props =
-            props.bind_image(tick, move || images.get_or_decode_image(&url));
+        props = props.bind_image(tick, move || images.get_or_decode_image(&url));
     }
     props.build()
 }
@@ -860,24 +731,16 @@ fn picker_row(
     if let Some(subtext) = subtext {
         body = body.child(subtext.class(cls::ROW_SUBTEXT));
     }
-    let mut check =
-        checkbox_indicator(ToggleState::new(on)).class(cls::ROW_CHECK);
+    let mut check = checkbox_indicator(ToggleState::new(on)).class(cls::ROW_CHECK);
     if disabled {
         check = check.class(cls::ROW_CHECK_DISABLED);
     }
-    let mut group = div()
-        .class(cls::ROW_GROUP)
-        .child(check)
-        .child(body);
+    let mut group = div().class(cls::ROW_GROUP).child(check).child(body);
     if disabled {
         group = group.class(cls::ROW_GROUP_DISABLED);
     }
     let flag = signal(SELECTED.with(Cell::get) == Some(index));
-    let pick = ROWS.with(|rows| {
-        rows.borrow()
-            .get(index)
-            .and_then(|(pick, _)| *pick)
-    });
+    let pick = ROWS.with(|rows| rows.borrow().get(index).and_then(|(pick, _)| *pick));
     ROWS.with(|rows| {
         if let Some(row) = rows.borrow_mut().get_mut(index) {
             row.1 = flag.clone();
@@ -922,15 +785,12 @@ fn section_title(text: String) -> Node {
         )
 }
 
-fn matches_query(
-    text: &str,
-    query: &str,
-) -> bool {
+fn matches_query(text: &str, query: &str) -> bool {
     query.is_empty() || text.to_lowercase().contains(query)
 }
 
 fn picker_results(env: &HomeEnv) -> Node {
-    let Some(guild_id) = GUILD.with(Cell::get) else {
+    let Some(guild_id) = GUILD.with(|g| g.get()) else {
         return div();
     };
     let raw = QUERY.with(Signal::get);
@@ -938,10 +798,7 @@ fn picker_results(env: &HomeEnv) -> Node {
     let members_only = raw.trim().starts_with('@');
     let picked = PICKED.with(Signal::get);
 
-    let all_roles = env
-        .state
-        .permissions
-        .guild_roles(guild_id);
+    let all_roles = env.state.permissions.guild_roles(guild_id);
     let roles: Vec<_> = if members_only {
         Vec::new()
     } else {
@@ -958,10 +815,8 @@ fn picker_results(env: &HomeEnv) -> Node {
             .cloned()
             .collect()
     };
-    let placeholder = !members_only
-        && roles.is_empty()
-        && raw.trim().is_empty()
-        && all_roles.len() <= 1;
+    let placeholder =
+        !members_only && roles.is_empty() && raw.trim().is_empty() && all_roles.len() <= 1;
 
     let guild = env.state.guilds.find(guild_id);
     let me = env
@@ -971,7 +826,8 @@ fn picker_results(env: &HomeEnv) -> Node {
         .with_untracked(|u| u.as_ref().map(|u| u.id));
     let mut members: Vec<_> = env.state.members.by_guild.with(|all| {
         all.get(&guild_id)
-            .map_or_default(|m| m.values().cloned().collect::<Vec<_>>())
+            .map(|m| m.values().cloned().collect::<Vec<_>>())
+            .unwrap_or_default()
     });
     members.retain(|member| {
         let user = &member.user;
@@ -987,26 +843,16 @@ fn picker_results(env: &HomeEnv) -> Node {
     if placeholder {
         order.push(None);
     }
-    order.extend(
-        roles
-            .iter()
-            .map(|role| Some(Pick::Role(role.id))),
-    );
+    order.extend(roles.iter().map(|role| Some(Pick::Role(role.id))));
     order.extend(
         members
             .iter()
             .map(|member| Some(Pick::Member(member.user.id))),
     );
     ROWS.with(|rows| {
-        *rows.borrow_mut() = order
-            .iter()
-            .map(|pick| (*pick, signal(false)))
-            .collect();
+        *rows.borrow_mut() = order.iter().map(|pick| (*pick, signal(false))).collect()
     });
-    if SELECTED
-        .with(Cell::get)
-        .is_some_and(|i| i >= order.len())
-    {
+    if SELECTED.with(Cell::get).is_some_and(|i| i >= order.len()) {
         SELECTED.with(|s| s.set(None));
     }
 
@@ -1014,14 +860,14 @@ fn picker_results(env: &HomeEnv) -> Node {
     let mut index = 0;
     if placeholder || !roles.is_empty() {
         list = list.child(section_title(
-            requiem_i18n::t!("create-channel-roles"),
+            requiem_i18n::t!("create-channel-roles").to_string(),
         ));
     }
     if placeholder {
         let shield = components::icon(SHIELD_USER, colors::DEFAULT_ROLE)
             .class(cls::ROLE_ICON);
         let label = TextProps::styled(
-            requiem_i18n::t!("create-channel-no-roles"),
+            requiem_i18n::t!("create-channel-no-roles").to_string(),
             TextVariant::TEXT_SM_MEDIUM,
         )
         .color(TEXT_MUTED)
@@ -1029,9 +875,7 @@ fn picker_results(env: &HomeEnv) -> Node {
         .build();
         list = list.child(picker_row(
             index,
-            div()
-                .class(cls::ROLE_ICON_BOX)
-                .child(shield),
+            div().class(cls::ROLE_ICON_BOX).child(shield),
             label,
             None,
             None,
@@ -1042,21 +886,18 @@ fn picker_results(env: &HomeEnv) -> Node {
     }
     for role in &roles {
         let on = picked.contains(&Pick::Role(role.id));
-        let shield = components::icon(SHIELD_USER, role_color(role.color))
-            .class(cls::ROLE_ICON);
-        let label =
-            TextProps::styled(role.name.clone(), TextVariant::TEXT_SM_MEDIUM)
-                .color(TEXT_DEFAULT)
-                .line_clamp(1_u32)
-                .build();
+        let shield =
+            components::icon(SHIELD_USER, role_color(role.color)).class(cls::ROLE_ICON);
+        let label = TextProps::styled(role.name.clone(), TextVariant::TEXT_SM_MEDIUM)
+            .color(TEXT_DEFAULT)
+            .line_clamp(1_u32)
+            .build();
         list = list.child(picker_row(
             index,
-            div()
-                .class(cls::ROLE_ICON_BOX)
-                .child(shield),
+            div().class(cls::ROLE_ICON_BOX).child(shield),
             label,
             None,
-            Some(requiem_i18n::t!("create-channel-row-role")),
+            Some(requiem_i18n::t!("create-channel-row-role").to_string()),
             on,
             false,
         ));
@@ -1064,26 +905,20 @@ fn picker_results(env: &HomeEnv) -> Node {
     }
     if !members.is_empty() {
         list = list.child(section_title(
-            requiem_i18n::t!("message-list-members"),
+            requiem_i18n::t!("message-list-members").to_string(),
         ));
     }
     for member in &members {
         let on = picked.contains(&Pick::Member(member.user.id));
         let avatar = member_avatar(env, &member.user).class(cls::ROW_AVATAR);
-        let label = TextProps::styled(
-            display_name(member),
-            TextVariant::TEXT_SM_NORMAL,
-        )
-        .color(TEXT_DEFAULT)
-        .line_clamp(1_u32)
-        .build();
-        let subtext = TextProps::styled(
-            user_tag(&member.user),
-            TextVariant::TEXT_SM_NORMAL,
-        )
-        .color(TEXT_MUTED)
-        .line_clamp(1_u32)
-        .build();
+        let label = TextProps::styled(display_name(member), TextVariant::TEXT_SM_NORMAL)
+            .color(TEXT_DEFAULT)
+            .line_clamp(1_u32)
+            .build();
+        let subtext = TextProps::styled(user_tag(&member.user), TextVariant::TEXT_SM_NORMAL)
+            .color(TEXT_MUTED)
+            .line_clamp(1_u32)
+            .build();
         list = list.child(picker_row(
             index,
             avatar,
@@ -1098,11 +933,8 @@ fn picker_results(env: &HomeEnv) -> Node {
     list
 }
 
-fn submit_name(
-    env: &HomeEnv,
-    text: String,
-) {
-    if BUSY.with(Signal::peek) || text.trim().is_empty() {
+fn submit_name(env: &HomeEnv, text: String) {
+    if BUSY.with(|b| b.peek()) || text.trim().is_empty() {
         return;
     }
     set_name(&text);
@@ -1114,14 +946,14 @@ fn submit_name(
 }
 
 fn create(env: &HomeEnv) {
-    if BUSY.with(Signal::peek) {
+    if BUSY.with(|b| b.peek()) {
         return;
     }
     let name = name_text().trim().to_string();
     if name.is_empty() {
         return;
     }
-    let Some(guild) = GUILD.with(Cell::get) else {
+    let Some(guild) = GUILD.with(|g| g.get()) else {
         return;
     };
     let kind = KIND.with(Signal::get);
@@ -1129,10 +961,10 @@ fn create(env: &HomeEnv) {
     let parent = if kind == KIND_CATEGORY {
         None
     } else {
-        PARENT.with(Cell::get)
+        PARENT.with(|p| p.get())
     };
     let overwrites = if PRIVATE.with(Signal::get) {
-        private_overwrites(env, guild, kind, &PICKED.with(Signal::peek))
+        private_overwrites(env, guild, kind, &PICKED.with(|p| p.peek()))
     } else {
         Vec::new()
     };
@@ -1140,31 +972,27 @@ fn create(env: &HomeEnv) {
     BUSY.with(|b| b.set(true));
 
     let (http, inbox) = (env.http.clone(), env.state.nav.inbox());
-    env.queries
-        .mutate(Vec::new(), move || async move {
-            let result = channels::create_guild_channel(
-                &http,
-                guild,
-                &name,
-                kind,
-                parent,
-                &overwrites,
-            )
-            .await;
+    env.queries.mutate(Vec::new(), move || async move {
+        let result = channels::create_guild_channel(
+            &http,
+            guild,
+            &name,
+            kind,
+            parent,
+            &overwrites,
+        )
+        .await;
 
-            let (channel_id, error) = match result {
-                Ok(channel) => (
-                    (channel.kind != KIND_CATEGORY).then_some(channel.id),
-                    None,
-                ),
-                Err(message) => (None, Some(message)),
-            };
-            inbox
-                .lock()
-                .expect("nav inbox poisoned")
-                .push(NavEvent::ChannelCreated { channel_id, error });
-            Ok::<(), RestError>(())
-        });
+        let (channel_id, error) = match result {
+            Ok(channel) => ((channel.kind != KIND_CATEGORY).then_some(channel.id), None),
+            Err(message) => (None, Some(message)),
+        };
+        inbox
+            .lock()
+            .expect("nav inbox poisoned")
+            .push(NavEvent::ChannelCreated { channel_id, error });
+        Ok::<(), RestError>(())
+    });
 }
 
 fn private_overwrites(
@@ -1174,9 +1002,7 @@ fn private_overwrites(
     picks: &[Pick],
 ) -> Vec<PermissionOverwrite> {
     let bits = match kind {
-        KIND_VOICE | KIND_CATEGORY => {
-            Permissions::VIEW_CHANNEL | Permissions::CONNECT
-        }
+        KIND_VOICE | KIND_CATEGORY => Permissions::VIEW_CHANNEL | Permissions::CONNECT,
         _ => Permissions::VIEW_CHANNEL,
     };
     let grant = |id: u64, kind: OverwriteKind| PermissionOverwrite {
@@ -1201,11 +1027,7 @@ fn private_overwrites(
         .current
         .with_untracked(|u| u.as_ref().map(|u| u.id));
     let guild_info = env.state.guilds.find(guild);
-    let owner = me.is_some()
-        && guild_info
-            .as_ref()
-            .and_then(|g| g.owner_id)
-            == me;
+    let owner = me.is_some() && guild_info.as_ref().and_then(|g| g.owner_id) == me;
     let admin = guild_info.as_ref().is_some_and(|g| {
         env.state
             .permissions

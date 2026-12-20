@@ -1,14 +1,10 @@
+use serde::Deserialize;
 use std::collections;
 
-use serde::Deserialize;
-
-use super::id::{
-    Id,
-    marker::{
-        GuildMarker,
-        RoleMarker,
-        UserMarker,
-    },
+use super::id::Id;
+use super::id::marker::{GuildMarker, RoleMarker, UserMarker};
+use super::user::{
+    AvatarDecorationData, CollectibleRef, Collectibles, DisplayNameStyles, ProfileEffectRef,
 };
 
 #[derive(Clone, Debug, Deserialize)]
@@ -29,6 +25,9 @@ pub struct UserProfile {
 
     #[serde(default)]
     pub guild_member: Option<ProfileGuildMember>,
+
+    #[serde(default)]
+    pub guild_member_profile: Option<ProfileMeta>,
 
     #[serde(default)]
     pub connected_accounts: Vec<ConnectedAccount>,
@@ -68,6 +67,12 @@ pub struct ProfileUser {
     pub bot: bool,
     #[serde(default)]
     pub primary_guild: Option<super::user::PrimaryGuild>,
+    #[serde(default, rename = "avatar_decoration_data")]
+    pub avatar_decoration_data: Option<AvatarDecorationData>,
+    #[serde(default)]
+    pub collectibles: Option<Collectibles>,
+    #[serde(default, rename = "display_name_styles")]
+    pub display_name_styles: Option<DisplayNameStyles>,
 
     #[serde(default)]
     pub banner: Option<String>,
@@ -85,7 +90,22 @@ pub struct ProfileMeta {
     pub pronouns: String,
 
     #[serde(default)]
+    pub bio: String,
+
+    #[serde(default)]
+    pub accent_color: Option<i64>,
+
+    #[serde(default)]
     pub theme_colors: Option<Vec<i64>>,
+
+    #[serde(default, rename = "display_name_styles")]
+    pub display_name_styles: Option<DisplayNameStyles>,
+    #[serde(default, rename = "profile_effect")]
+    pub profile_effect: Option<ProfileEffectRef>,
+    #[serde(default, rename = "profile_frame")]
+    pub profile_frame: Option<ProfileEffectRef>,
+    #[serde(default)]
+    pub collectibles: Option<Vec<CollectibleRef>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -126,6 +146,62 @@ pub struct ProfileGuildMember {
     pub joined_at: Option<String>,
     #[serde(default)]
     pub nick: Option<String>,
+    #[serde(default, rename = "avatar_decoration_data")]
+    pub avatar_decoration_data: Option<AvatarDecorationData>,
+    #[serde(default)]
+    pub collectibles: Option<Collectibles>,
+    #[serde(default, rename = "display_name_styles")]
+    pub display_name_styles: Option<DisplayNameStyles>,
+}
+
+impl ProfileUser {
+    pub fn nameplate_asset(&self) -> Option<&str> {
+        let asset = self.collectibles.as_ref()?.nameplate.as_ref()?.asset.as_str();
+        (!asset.is_empty()).then_some(asset)
+    }
+
+    pub fn avatar_decoration_asset(&self) -> Option<&str> {
+        self.avatar_decoration_data
+            .as_ref()
+            .map(|data| data.asset.as_str())
+            .filter(|asset| !asset.is_empty())
+            .or_else(|| {
+                let asset = self
+                    .collectibles
+                    .as_ref()?
+                    .avatar_decoration
+                    .as_ref()?
+                    .asset
+                    .as_str();
+                (!asset.is_empty()).then_some(asset)
+            })
+    }
+
+    pub fn avatar_decoration_sku(&self) -> Option<&str> {
+        self.avatar_decoration_data
+            .as_ref()
+            .and_then(|data| data.sku_id.as_deref())
+            .filter(|sku| !sku.is_empty())
+            .or_else(|| {
+                self.collectibles
+                    .as_ref()?
+                    .avatar_decoration
+                    .as_ref()?
+                    .sku_id
+                    .as_deref()
+            })
+            .filter(|sku| !sku.is_empty())
+    }
+
+    pub fn nameplate_sku(&self) -> Option<&str> {
+        self.collectibles
+            .as_ref()?
+            .nameplate
+            .as_ref()?
+            .sku_id
+            .as_deref()
+            .filter(|sku| !sku.is_empty())
+    }
 }
 
 fn default_discriminator() -> String {
@@ -145,11 +221,7 @@ mod tests {
         });
         let profile: UserProfile = serde_json::from_value(json).unwrap();
         assert_eq!(
-            profile
-                .guild_member
-                .unwrap()
-                .joined_at
-                .as_deref(),
+            profile.guild_member.unwrap().joined_at.as_deref(),
             Some("2026-07-17T10:00:00+00:00")
         );
         assert_eq!(profile.connected_accounts[0].kind, "steam");

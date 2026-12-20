@@ -9,16 +9,11 @@ pub struct Backoff {
 }
 
 impl Backoff {
-    #[must_use]
     pub fn new() -> Self {
         Self::with_range(500, None)
     }
 
-    #[must_use]
-    pub fn with_range(
-        min_ms: u64,
-        max_ms: Option<u64>,
-    ) -> Self {
+    pub fn with_range(min_ms: u64, max_ms: Option<u64>) -> Self {
         Self {
             min: min_ms,
             max: max_ms.unwrap_or(min_ms * 10),
@@ -27,28 +22,20 @@ impl Backoff {
         }
     }
 
-    #[must_use]
-    pub const fn fails(&self) -> u32 {
+    pub fn fails(&self) -> u32 {
         self.fails
     }
 
-    pub const fn succeed(&mut self) {
+    pub fn succeed(&mut self) {
         self.fails = 0;
         self.current = self.min;
     }
 
-    pub fn fail(
-        &mut self,
-        minimum: Option<Duration>,
-    ) -> Duration {
+    pub fn fail(&mut self, minimum: Option<Duration>) -> Duration {
         self.fail_with(minimum, random_unit())
     }
 
-    fn fail_with(
-        &mut self,
-        minimum: Option<Duration>,
-        random: f64,
-    ) -> Duration {
+    fn fail_with(&mut self, minimum: Option<Duration>, random: f64) -> Duration {
         self.fails += 1;
         let growth = 2.0 * self.current as f64 * random;
         self.current = ((self.current as f64 + growth) as u64).min(self.max);
@@ -75,8 +62,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_grows_by_twice_the_current_value_times_the_random_factor_up_to_the_cap()
-     {
+    fn it_grows_by_twice_the_current_value_times_the_random_factor_up_to_the_cap() {
         let mut b = Backoff::new();
         assert_eq!(
             b.fail_with(None, 1.0).as_millis(),

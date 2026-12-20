@@ -1,29 +1,16 @@
-use std::{
-    cell::RefCell,
-    time::Duration,
-};
+use crate::ui::emoji_names;
+use crate::ui::emoji_skin;
+use crate::ui::reactions;
+use crate::utils::time;
+use std::cell::RefCell;
+use std::time::Duration;
 
-use crate::{
-    frecency::Frecency,
-    models::{
-        Id,
-        id::marker::GuildMarker,
-    },
-    rest::{
-        RestError,
-        endpoints::{
-            emoji_frecency,
-            top_emojis,
-        },
-    },
-    ui::{
-        context_menus::MenuEnv,
-        emoji_names,
-        emoji_skin,
-        reactions,
-    },
-    utils::time,
-};
+use crate::frecency::Frecency;
+use crate::models::Id;
+use crate::models::id::marker::GuildMarker;
+use crate::rest::RestError;
+use crate::rest::endpoints::{emoji_frecency, top_emojis};
+use crate::ui::context_menus::MenuEnv;
 
 const USED_KEY: &str = "emoji-frecency";
 const TOP_TTL: Duration = Duration::from_secs(300);
@@ -42,12 +29,9 @@ fn used(env: &MenuEnv) -> Frecency {
     if let Some(http) = env.http.clone() {
         let loaded = env
             .queries
-            .query_default::<Frecency, _, RestError>(
-                USED_KEY,
-                move || async move {
-                    emoji_frecency::get_used_frecency(&http).await
-                },
-            );
+            .query_default::<Frecency, _, RestError>(USED_KEY, move || async move {
+                emoji_frecency::get_used_frecency(&http).await
+            });
         if let Some(loaded) = loaded.data {
             let list = if loaded.is_empty() {
                 Frecency::default_used(time::now_ms())
@@ -61,11 +45,7 @@ fn used(env: &MenuEnv) -> Frecency {
     Frecency::default_used(time::now_ms())
 }
 
-#[must_use]
-pub fn frequent_keys(
-    env: &MenuEnv,
-    limit: usize,
-) -> Vec<String> {
+pub fn frequent_keys(env: &MenuEnv, limit: usize) -> Vec<String> {
     used(env).frequently(time::now_ms(), limit)
 }
 
@@ -78,45 +58,29 @@ fn key_of(picked: &str) -> Option<String> {
     }
 }
 
-pub fn track(
-    env: &MenuEnv,
-    picked: &str,
-) {
+pub fn track(env: &MenuEnv, picked: &str) {
     let Some(key) = key_of(picked) else { return };
     let mut list = used(env);
     list.track(&key, time::now_ms());
     WORKING.with(|w| *w.borrow_mut() = Some(list.clone()));
-    env.queries
-        .set_data(USED_KEY, list.clone());
+    env.queries.set_data(USED_KEY, list.clone());
     if let Some(http) = env.http.clone() {
-        env.queries
-            .mutate(Vec::new(), move || async move {
-                emoji_frecency::set_used_frecency(&http, &list, time::now_ms())
-                    .await
-            });
+        env.queries.mutate(Vec::new(), move || async move {
+            emoji_frecency::set_used_frecency(&http, &list, time::now_ms()).await
+        });
     }
 }
 
-#[must_use]
-pub fn top_emoji_ids(
-    env: &MenuEnv,
-    guild_id: Id<GuildMarker>,
-) -> Vec<u64> {
+pub fn top_emoji_ids(env: &MenuEnv, guild_id: Id<GuildMarker>) -> Vec<u64> {
     let Some(http) = env.http.clone() else {
         return Vec::new();
     };
-    let loaded =
-        env.queries
-            .query::<Vec<u64>, _, RestError>(
-                &format!("top-emojis:{guild_id}"),
-                TOP_TTL,
-                move || async move {
-                    top_emojis::get_top_emojis(&http, guild_id).await
-                },
-            );
-    loaded
-        .data
-        .map_or_default(|ids| (*ids).clone())
+    let loaded = env.queries.query::<Vec<u64>, _, RestError>(
+        &format!("top-emojis:{guild_id}"),
+        TOP_TTL,
+        move || async move { top_emojis::get_top_emojis(&http, guild_id).await },
+    );
+    loaded.data.map(|ids| (*ids).clone()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -133,7 +97,9 @@ mod tests {
 
     #[test]
     fn a_new_snowflake_cutoff_is_in_the_past() {
-        assert!(time::snowflake_days_ago(60) < time::snowflake_days_ago(1));
+        assert!(
+            time::snowflake_days_ago(60) < time::snowflake_days_ago(1)
+        );
         assert!(time::snowflake_days_ago(60) > 0);
     }
 }

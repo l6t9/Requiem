@@ -1,77 +1,35 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::{
-        HashMap,
-        hash_map::DefaultHasher,
-    },
-    hash::{
-        Hash,
-        Hasher,
-    },
-    ops,
-    rc::Rc,
-};
-
-use cosmic_text::{
-    Align,
-    Attrs,
-    Buffer,
-    BufferLine,
-    Color as CosmicColor,
-    Family,
-    FontSystem,
-    Metrics,
-    Shaping,
-    Wrap,
-    fontdb::Weight as FdWeight,
-};
-use skia_safe::{
-    Canvas,
-    Color,
-    Paint,
-    Rect,
-    font_style::Weight,
-    gradient::{
-        Colors,
-        Gradient,
-        Interpolation,
-        shaders::linear_gradient,
-    },
-    surfaces,
-};
-use taffy::{
-    AvailableSpace,
-    Size,
-};
+use crate::app;
+use crate::colors;
+use crate::event::CursorIcon;
+use crate::selection;
+use crate::style::TextLayoutStyle;
+use skia_safe::gradient::Colors;
+use skia_safe::gradient::Gradient;
+use skia_safe::gradient::Interpolation;
+use skia_safe::gradient::shaders::linear_gradient;
+use skia_safe::surfaces;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
+use std::ops;
+use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{
-    app,
-    colors,
-    event::CursorIcon,
-    font_system::gg_sans_family,
-    glyph_cache::{
-        GlyphCache,
-        SkiaDecorationRenderer,
-        paint_glyph,
-    },
-    selection,
-    style::{
-        ComputedStyle,
-        TextLayoutStyle,
-    },
-    text_cache::{
-        MeasureCache,
-        TextCacheKey,
-    },
-    widget::{
-        AbsoluteRect,
-        Widget,
-    },
+use cosmic_text::fontdb::Weight as FdWeight;
+use cosmic_text::{
+    Align, Attrs, Buffer, Color as CosmicColor, Family, FontSystem, Metrics, Shaping, Wrap,
 };
+use skia_safe::font_style::Weight;
+use skia_safe::{Canvas, Color, Paint, Rect};
+use taffy::{AvailableSpace, Size};
+
+use crate::font_system::gg_sans_family;
+use crate::glyph_cache::{GlyphCache, SkiaDecorationRenderer, paint_glyph};
+use crate::style::ComputedStyle;
+use crate::text_cache::{MeasureCache, TextCacheKey};
+use crate::widget::{AbsoluteRect, Widget};
 
 pub struct TextWidget {
     text: String,
@@ -158,36 +116,22 @@ impl TextWidget {
         }
     }
 
-    #[must_use]
-    pub const fn with_letter_spacing(
-        mut self,
-        em: f32,
-    ) -> Self {
+    pub fn with_letter_spacing(mut self, em: f32) -> Self {
         self.letter_spacing = em;
         self
     }
 
-    #[must_use]
-    pub const fn with_italic(mut self) -> Self {
+    pub fn with_italic(mut self) -> Self {
         self.italic = true;
         self
     }
 
-    #[must_use]
-    pub fn with_gradient(
-        mut self,
-        colors: Vec<Color>,
-        tile: f32,
-    ) -> Self {
+    pub fn with_gradient(mut self, colors: Vec<Color>, tile: f32) -> Self {
         self.gradient = Some(TextGradient { colors, tile });
         self
     }
 
-    #[must_use]
-    pub const fn with_line_height(
-        mut self,
-        line_height: f32,
-    ) -> Self {
+    pub fn with_line_height(mut self, line_height: f32) -> Self {
         self.line_height = Some(line_height);
         self
     }
@@ -195,61 +139,45 @@ impl TextWidget {
     fn metrics(&self) -> Metrics {
         Metrics::new(
             self.font_size,
-            self.line_height
-                .unwrap_or(self.font_size * 1.2),
+            self.line_height.unwrap_or(self.font_size * 1.2),
         )
     }
 
-    #[must_use]
-    pub const fn with_center(mut self) -> Self {
+    pub fn with_center(mut self) -> Self {
         self.centered = true;
         self
     }
-    #[must_use]
-    pub fn with_strong_range(
-        mut self,
-        range: ops::Range<usize>,
-        weight: Weight,
-    ) -> Self {
+
+    pub fn with_strong_range(mut self, range: ops::Range<usize>, weight: Weight) -> Self {
         self.strong.push((range, weight));
         self
     }
 
-    #[must_use]
-    pub const fn with_hover_color(
-        mut self,
-        hover_color: Color,
-    ) -> Self {
+    pub fn with_hover_color(mut self, hover_color: Color) -> Self {
         self.hover_color = Some(hover_color);
         self
     }
 
-    #[must_use]
-    pub fn with_measure_cache(
-        mut self,
-        cache: Rc<MeasureCache>,
-        key: Option<u64>,
-    ) -> Self {
+    pub fn with_measure_cache(mut self, cache: Rc<MeasureCache>, key: Option<u64>) -> Self {
         self.cache_key = Some(
-            key.map_or_else(|| TextCacheKey::from_text(&self.text), TextCacheKey::Stable),
+            key.map(TextCacheKey::Stable)
+                .unwrap_or_else(|| TextCacheKey::from_text(&self.text)),
         );
         self.measure_cache = Some(cache);
         self
     }
 
-    pub fn set_text(
-        &mut self,
-        text: impl Into<String>,
-    ) {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn set_text(&mut self, text: impl Into<String>) {
         self.text = text.into();
         self.cache.borrow_mut().clear();
         self.layer.borrow_mut().take();
     }
 
-    fn active_color(
-        &self,
-        style: &ComputedStyle,
-    ) -> Color {
+    fn active_color(&self, style: &ComputedStyle) -> Color {
         if let Some(color) = style.text_color {
             return color;
         }
@@ -265,18 +193,11 @@ impl TextWidget {
         FdWeight(*self.weight as u16)
     }
 
-    fn attrs(
-        &self,
-        underline: bool,
-    ) -> Attrs<'static> {
+    fn attrs(&self, underline: bool) -> Attrs<'static> {
         self.attrs_weighted(underline, self.fontdb_weight())
     }
 
-    fn attrs_weighted(
-        &self,
-        underline: bool,
-        weight: FdWeight,
-    ) -> Attrs<'static> {
+    fn attrs_weighted(&self, underline: bool, weight: FdWeight) -> Attrs<'static> {
         let style = if underline {
             cosmic_text::UnderlineStyle::Single
         } else {
@@ -299,62 +220,38 @@ impl TextWidget {
         }
     }
 
-    fn build_buffer(
-        &self,
-        width: f32,
-        underline: bool,
-    ) -> Buffer {
+    fn build_buffer(&self, width: f32, underline: bool) -> Buffer {
         let mut font_system = self.font_system.borrow_mut();
         let layout = self.text_layout;
-        let buffer =
-            self.shape_text(&mut font_system, &self.text, width, underline);
+        let buffer = self.shape_text(&mut font_system, &self.text, width, underline);
 
-        let fits: Option<Box<dyn Fn(&Buffer) -> bool>> =
-            if layout.nowrap && layout.ellipsis {
-                Some(Box::new(move |b: &Buffer| {
-                    b.layout_runs()
-                        .fold(0.0f32, |w, run| w.max(run.line_w))
-                        <= width + 0.5
-                }))
-            } else if let Some(lines) = layout
-                .line_clamp
-                .filter(|_| !layout.nowrap)
-            {
-                Some(Box::new(move |b: &Buffer| {
-                    b.layout_runs().count() <= lines as usize
-                }))
-            } else {
-                None
-            };
+        let fits: Option<Box<dyn Fn(&Buffer) -> bool>> = if layout.nowrap && layout.ellipsis {
+            Some(Box::new(move |b: &Buffer| {
+                b.layout_runs().fold(0.0f32, |w, run| w.max(run.line_w)) <= width + 0.5
+            }))
+        } else if let Some(lines) = layout.line_clamp.filter(|_| !layout.nowrap) {
+            Some(Box::new(move |b: &Buffer| {
+                b.layout_runs().count() <= lines as usize
+            }))
+        } else {
+            None
+        };
         let Some(fits) = fits else { return buffer };
         if fits(&buffer) {
             return buffer;
         }
 
-        let boundaries: Vec<usize> = self
-            .text
-            .char_indices()
-            .map(|(i, _)| i)
-            .collect();
+        let boundaries: Vec<usize> = self.text.char_indices().map(|(i, _)| i).collect();
         let truncated = |k: usize| {
             format!(
                 "{}\u{2026}",
-                self.text[..boundaries
-                    .get(k)
-                    .copied()
-                    .unwrap_or(self.text.len())]
-                    .trim_end()
+                self.text[..boundaries.get(k).copied().unwrap_or(self.text.len())].trim_end()
             )
         };
         let (mut lo, mut hi) = (0usize, boundaries.len());
         while lo < hi {
             let mid = (lo + hi).div_ceil(2);
-            if fits(&self.shape_text(
-                &mut font_system,
-                &truncated(mid),
-                width,
-                underline,
-            )) {
+            if fits(&self.shape_text(&mut font_system, &truncated(mid), width, underline)) {
                 lo = mid;
             } else {
                 hi = mid - 1;
@@ -395,20 +292,11 @@ impl TextWidget {
             + 1.0
     }
 
-    fn set_buffer_text(
-        &self,
-        buffer: &mut Buffer,
-        underline: bool,
-    ) {
+    fn set_buffer_text(&self, buffer: &mut Buffer, underline: bool) {
         self.set_buffer_text_of(buffer, &self.text, underline);
     }
 
-    fn set_buffer_text_of(
-        &self,
-        buffer: &mut Buffer,
-        text: &str,
-        underline: bool,
-    ) {
+    fn set_buffer_text_of(&self, buffer: &mut Buffer, text: &str, underline: bool) {
         let base = self.attrs(underline);
         if self.strong.is_empty() {
             buffer.set_text(text, &base, Shaping::Advanced, None);
@@ -459,11 +347,7 @@ impl TextWidget {
             + 1.0
     }
 
-    fn paint_width(
-        &self,
-        box_width: f32,
-        box_height: f32,
-    ) -> f32 {
+    fn paint_width(&self, box_width: f32, box_height: f32) -> f32 {
         if self.text_layout.nowrap {
             return box_width;
         }
@@ -482,9 +366,8 @@ impl TextWidget {
             box_width - 2.0,
         ]);
         for width in candidates {
-            if self.with_buffer(width, false, |buffer| {
-                buffer.layout_runs().count()
-            }) == reserved_lines
+            if self.with_buffer(width, false, |buffer| buffer.layout_runs().count())
+                == reserved_lines
             {
                 return width;
             }
@@ -492,12 +375,7 @@ impl TextWidget {
         box_width
     }
 
-    fn with_buffer<R>(
-        &self,
-        width: f32,
-        underline: bool,
-        f: impl FnOnce(&Buffer) -> R,
-    ) -> R {
+    fn with_buffer<R>(&self, width: f32, underline: bool, f: impl FnOnce(&Buffer) -> R) -> R {
         let width = quantize_width(width);
         let theme = crate::theme_generation();
         let mut cache = self.cache.borrow_mut();
@@ -535,22 +413,18 @@ thread_local! {
 }
 
 #[cfg(any(test, feature = "test-hooks"))]
-#[must_use]
 pub fn painted_lines_of(text_prefix: &str) -> Option<(usize, f32)> {
     PAINTED_LINES.with(|m| {
         m.borrow()
             .iter()
-            .find(|(key, _)| {
-                key.starts_with(text_prefix)
-                    || text_prefix.starts_with(key.as_str())
-            })
+            .find(|(key, _)| key.starts_with(text_prefix) || text_prefix.starts_with(key.as_str()))
             .map(|(_, lines)| *lines)
     })
 }
 
 pub(super) const BUFFER_CACHE_SLOTS: usize = 4;
 
-pub(super) const fn quantize_width(width: f32) -> f32 {
+pub(super) fn quantize_width(width: f32) -> f32 {
     width.round()
 }
 
@@ -559,11 +433,9 @@ fn to_cosmic_color(color: Color) -> CosmicColor {
 }
 
 fn buffer_extent(buffer: &Buffer) -> (f32, f32) {
-    buffer
-        .layout_runs()
-        .fold((0.0f32, 0.0f32), |(w, h), run| {
-            (w.max(run.line_w), h.max(run.line_top + run.line_height))
-        })
+    buffer.layout_runs().fold((0.0f32, 0.0f32), |(w, h), run| {
+        (w.max(run.line_w), h.max(run.line_top + run.line_height))
+    })
 }
 
 impl Widget for TextWidget {
@@ -593,8 +465,7 @@ impl Widget for TextWidget {
             || (!self.text_layout.nowrap
                 && matches!(available_space.width, AvailableSpace::Definite(_)))
         {
-            self.last_measured_width
-                .set(Some(width));
+            self.last_measured_width.set(Some(width));
         }
 
         let compute = || {
@@ -620,13 +491,9 @@ impl Widget for TextWidget {
         };
 
         let (w, h) = match (&self.measure_cache, self.cache_key) {
-            (Some(cache), Some(key)) => cache.get_or_insert_with(
-                key,
-                self.font_size,
-                self.weight,
-                Some(width),
-                compute,
-            ),
+            (Some(cache), Some(key)) => {
+                cache.get_or_insert_with(key, self.font_size, self.weight, Some(width), compute)
+            }
             _ => compute(),
         };
         Size {
@@ -635,22 +502,13 @@ impl Widget for TextWidget {
         }
     }
 
-    fn first_baseline(
-        &self,
-        content_width: f32,
-    ) -> Option<f32> {
+    fn first_baseline(&self, content_width: f32) -> Option<f32> {
         self.with_buffer(content_width, false, |buffer| {
-            buffer
-                .layout_runs()
-                .next()
-                .map(|run| run.line_y)
+            buffer.layout_runs().next().map(|run| run.line_y)
         })
     }
 
-    fn apply_text_style(
-        &mut self,
-        text: &TextLayoutStyle,
-    ) -> bool {
+    fn apply_text_style(&mut self, text: &TextLayoutStyle) -> bool {
         if self.text_layout == *text {
             return false;
         }
@@ -660,8 +518,7 @@ impl Widget for TextWidget {
         true
     }
     fn cursor_icon(&self) -> Option<CursorIcon> {
-        self.selection_key()
-            .map(|_| CursorIcon::Text)
+        self.selection_key().map(|_| CursorIcon::Text)
     }
 
     fn selection_key(&self) -> Option<u64> {
@@ -671,94 +528,49 @@ impl Widget for TextWidget {
         }
     }
 
-    fn selection_offset_at(
-        &self,
-        rect: AbsoluteRect,
-        x: f32,
-        y: f32,
-    ) -> u64 {
-        self.with_buffer(
-            self.paint_width(rect.width, rect.height),
-            false,
-            |buffer| offset_at(buffer, x - rect.x, y - rect.y),
-        )
+    fn selection_offset_at(&self, rect: AbsoluteRect, x: f32, y: f32) -> u64 {
+        self.with_buffer(self.paint_width(rect.width, rect.height), false, |buffer| {
+            offset_at(buffer, x - rect.x, y - rect.y)
+        })
     }
 
-    fn selection_end(
-        &self,
-        rect: AbsoluteRect,
-    ) -> u64 {
-        self.with_buffer(
-            self.paint_width(rect.width, rect.height),
-            false,
-            |buffer| {
-                buffer
-                    .layout_runs()
-                    .last()
-                    .map_or(0, |run| {
-                        super::message_text::encode_cursor(
-                            run.line_i,
-                            run.glyphs.last().map_or(0, |g| g.end),
-                        )
-                    })
-            },
-        )
+    fn selection_end(&self, rect: AbsoluteRect) -> u64 {
+        self.with_buffer(self.paint_width(rect.width, rect.height), false, |buffer| {
+            buffer.layout_runs().last().map_or(0, |run| {
+                super::message_text::encode_cursor(
+                    run.line_i,
+                    run.glyphs.last().map_or(0, |g| g.end),
+                )
+            })
+        })
     }
 
-    fn selection_word(
-        &self,
-        rect: AbsoluteRect,
-        offset: u64,
-    ) -> (u64, u64) {
-        self.with_buffer(
-            self.paint_width(rect.width, rect.height),
-            false,
-            |buffer| word_range(buffer, offset),
-        )
+    fn selection_word(&self, rect: AbsoluteRect, offset: u64) -> (u64, u64) {
+        self.with_buffer(self.paint_width(rect.width, rect.height), false, |buffer| {
+            word_range(buffer, offset)
+        })
     }
 
-    fn selection_paragraph(
-        &self,
-        rect: AbsoluteRect,
-        offset: u64,
-    ) -> (u64, u64) {
-        self.with_buffer(
-            self.paint_width(rect.width, rect.height),
-            false,
-            |buffer| {
-                let (line, _) = super::message_text::decode_cursor(offset);
-                match buffer.lines.get(line) {
-                    Some(l) => (
-                        super::message_text::encode_cursor(line, 0),
-                        super::message_text::encode_cursor(
-                            line,
-                            l.text().len(),
-                        ),
-                    ),
-                    None => (offset, offset),
-                }
-            },
-        )
+    fn selection_paragraph(&self, rect: AbsoluteRect, offset: u64) -> (u64, u64) {
+        self.with_buffer(self.paint_width(rect.width, rect.height), false, |buffer| {
+            let (line, _) = super::message_text::decode_cursor(offset);
+            match buffer.lines.get(line) {
+                Some(l) => (
+                    super::message_text::encode_cursor(line, 0),
+                    super::message_text::encode_cursor(line, l.text().len()),
+                ),
+                None => (offset, offset),
+            }
+        })
     }
 
-    fn selection_text(
-        &self,
-        rect: AbsoluteRect,
-        range: (u64, u64),
-    ) -> String {
-        self.with_buffer(
-            self.paint_width(rect.width, rect.height),
-            false,
-            |buffer| selected_text(buffer, range),
-        )
+    fn selection_text(&self, rect: AbsoluteRect, range: (u64, u64)) -> String {
+        self.with_buffer(self.paint_width(rect.width, rect.height), false, |buffer| {
+            selected_text(buffer, range)
+        })
     }
 
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         let active = self.active_color(style);
 
         if active.a() == 0 && self.gradient.is_none() {
@@ -789,10 +601,7 @@ impl Widget for TextWidget {
                 scale: scale_factor.to_bits(),
                 w: px_w,
                 h: px_h,
-                gradient: self
-                    .gradient
-                    .as_ref()
-                    .map_or(0, TextGradient::key),
+                gradient: self.gradient.as_ref().map_or(0, TextGradient::key),
             };
             let cached = self
                 .layer
@@ -803,13 +612,7 @@ impl Widget for TextWidget {
             let layer = match cached {
                 Some(image) => Some(image),
                 None if px_w <= MAX_LAYER_EDGE && px_h <= MAX_LAYER_EDGE => {
-                    let image = self.cached_layer(
-                        buffer,
-                        color,
-                        scale_factor,
-                        (px_w, px_h),
-                        key,
-                    );
+                    let image = self.cached_layer(buffer, color, scale_factor, (px_w, px_h), key);
                     if let Some(image) = &image {
                         *self.layer.borrow_mut() = Some(TextLayer {
                             key,
@@ -822,13 +625,7 @@ impl Widget for TextWidget {
             };
             canvas.save();
             canvas.scale((1.0 / scale_factor, 1.0 / scale_factor));
-            paint_selection(
-                canvas,
-                buffer,
-                self.cache_key,
-                origin,
-                scale_factor,
-            );
+            paint_selection(canvas, buffer, self.cache_key, origin, scale_factor);
             match layer {
                 Some(image) => {
                     canvas.draw_image(
@@ -870,9 +667,7 @@ impl TextWidget {
         let key = LayerCacheKey {
             content: content_hash(&self.text, &self.strong),
             font_size: self.font_size.to_bits(),
-            line_height: self
-                .line_height
-                .map_or(u32::MAX, f32::to_bits),
+            line_height: self.line_height.map_or(u32::MAX, f32::to_bits),
             weight: *self.weight as u16,
             italic: self.italic,
             letter_spacing: self.letter_spacing.to_bits(),
@@ -900,9 +695,7 @@ impl TextWidget {
             let image = self.render_layer(buffer, color, scale_factor, size);
             if let Some(image) = &image {
                 cache.insert(key, image.clone());
-                TEXT_LAYER_BYTES.with(|b| {
-                    b.set(b.get() + size.0 as usize * size.1 as usize * 4);
-                });
+                TEXT_LAYER_BYTES.with(|b| b.set(b.get() + size.0 as usize * size.1 as usize * 4));
             }
             image
         })
@@ -916,9 +709,7 @@ impl TextWidget {
         size: (i32, i32),
     ) -> Option<skia_safe::Image> {
         let mut surface = surfaces::raster_n32_premul(size)?;
-        surface
-            .canvas()
-            .clear(Color::TRANSPARENT);
+        surface.canvas().clear(Color::TRANSPARENT);
         let mut font_system = self.font_system.borrow_mut();
         draw_buffer(
             surface.canvas(),
@@ -936,11 +727,7 @@ impl TextWidget {
     }
 }
 
-fn offset_at(
-    buffer: &Buffer,
-    local_x: f32,
-    local_y: f32,
-) -> u64 {
+fn offset_at(buffer: &Buffer, local_x: f32, local_y: f32) -> u64 {
     let runs: Vec<_> = buffer.layout_runs().collect();
     let Some(first) = runs.first() else { return 0 };
     let run = runs
@@ -951,10 +738,7 @@ fn offset_at(
         } else {
             runs.last().unwrap_or(first)
         });
-    let mut index = run
-        .glyphs
-        .first()
-        .map_or(0, |g| g.start);
+    let mut index = run.glyphs.first().map_or(0, |g| g.start);
     for glyph in run.glyphs {
         if local_x < glyph.x + glyph.w / 2.0 {
             return super::message_text::encode_cursor(run.line_i, glyph.start);
@@ -964,12 +748,9 @@ fn offset_at(
     super::message_text::encode_cursor(run.line_i, index)
 }
 
-fn word_range(
-    buffer: &Buffer,
-    offset: u64,
-) -> (u64, u64) {
+fn word_range(buffer: &Buffer, offset: u64) -> (u64, u64) {
     let (line, index) = super::message_text::decode_cursor(offset);
-    let Some(text) = buffer.lines.get(line).map(BufferLine::text) else {
+    let Some(text) = buffer.lines.get(line).map(|l| l.text()) else {
         return (offset, offset);
     };
     for (start, word) in text.split_word_bound_indices() {
@@ -983,21 +764,13 @@ fn word_range(
     (offset, offset)
 }
 
-fn selected_text(
-    buffer: &Buffer,
-    range: (u64, u64),
-) -> String {
+fn selected_text(buffer: &Buffer, range: (u64, u64)) -> String {
     let ((start_line, start_index), (end_line, end_index)) = (
         super::message_text::decode_cursor(range.0),
         super::message_text::decode_cursor(range.1),
     );
     let mut out = String::new();
-    for (line, text) in buffer
-        .lines
-        .iter()
-        .map(BufferLine::text)
-        .enumerate()
-    {
+    for (line, text) in buffer.lines.iter().map(|l| l.text()).enumerate() {
         if line < start_line || line > end_line {
             continue;
         }
@@ -1033,16 +806,15 @@ fn paint_selection(
         return;
     };
     for run in buffer.layout_runs() {
-        let Some((x, w)) = super::message_text::selection_span(&run, range)
-        else {
+        let Some((x, w)) = super::message_text::selection_span(&run, range) else {
             continue;
         };
         let mut paint = Paint::default();
         paint.set_color(super::message_text::SELECTION_BACKGROUND);
         canvas.draw_rect(
             Rect::from_xywh(
-                f32::mul_add(x, scale, origin.0),
-                f32::mul_add(run.line_top, scale, origin.1),
+                origin.0 + x * scale,
+                origin.1 + run.line_top * scale,
                 w * scale,
                 run.line_height * scale,
             ),
@@ -1086,12 +858,7 @@ impl TextGradient {
         hasher.finish() | 1
     }
 
-    fn fill_glyphs(
-        &self,
-        canvas: &Canvas,
-        scale_factor: f32,
-        size: (i32, i32),
-    ) {
+    fn fill_glyphs(&self, canvas: &Canvas, scale_factor: f32, size: (i32, i32)) {
         if self.colors.len() < 2 {
             return;
         }
@@ -1106,7 +873,7 @@ impl TextGradient {
         );
         let x0 = LAYER_PAD as f32;
         let Some(shader) = linear_gradient(
-            ((x0, 0.0), (self.tile.mul_add(scale_factor, x0), 0.0)),
+            ((x0, 0.0), (x0 + self.tile * scale_factor, 0.0)),
             &gradient,
             None,
         ) else {
@@ -1145,10 +912,7 @@ struct LayerCacheKey {
     gradient: u64,
 }
 
-fn content_hash(
-    text: &str,
-    strong: &[(ops::Range<usize>, Weight)],
-) -> u64 {
+fn content_hash(text: &str, strong: &[(ops::Range<usize>, Weight)]) -> u64 {
     let mut hasher = DefaultHasher::new();
     text.hash(&mut hasher);
     for (range, weight) in strong {
@@ -1178,8 +942,7 @@ fn draw_buffer(
 ) {
     for run in buffer.layout_runs() {
         for glyph in run.glyphs {
-            let physical_glyph =
-                glyph.physical((0., run.line_y * scale_factor), scale_factor);
+            let physical_glyph = glyph.physical((0., run.line_y * scale_factor), scale_factor);
             let glyph_color = glyph.color_opt.map_or(color, |c| c);
             paint_glyph(
                 canvas,
@@ -1201,21 +964,16 @@ fn draw_buffer(
 
 #[cfg(test)]
 mod text_layout_tests {
+    use crate::font_system;
     use super::*;
-    use crate::{
-        font_system,
-        style::TextLayoutStyle,
-    };
+    use crate::style::TextLayoutStyle;
 
-    const LONG: &str =
-        "a very long role name that will never fit in a narrow chip";
+    const LONG: &str = "a very long role name that will never fit in a narrow chip";
 
     fn widget(layout: TextLayoutStyle) -> TextWidget {
-        let font_system =
-            Rc::new(RefCell::new(font_system::make_font_system()));
+        let font_system = Rc::new(RefCell::new(font_system::make_font_system()));
         let glyph_cache = Rc::new(GlyphCache::new(1024 * 1024));
-        let mut widget =
-            TextWidget::new(LONG, 12.0, Color::WHITE, font_system, glyph_cache);
+        let mut widget = TextWidget::new(LONG, 12.0, Color::WHITE, font_system, glyph_cache);
         widget.apply_text_style(&layout);
         widget
     }
@@ -1223,8 +981,7 @@ mod text_layout_tests {
     #[test]
     fn letter_spacing_widens_the_line() {
         let plain = widget(TextLayoutStyle::default());
-        let spaced =
-            widget(TextLayoutStyle::default()).with_letter_spacing(0.2);
+        let spaced = widget(TextLayoutStyle::default()).with_letter_spacing(0.2);
         let extra = spaced.natural_width() - plain.natural_width();
         let expected = 0.2 * 12.0 * LONG.chars().count() as f32;
         assert!(
@@ -1243,8 +1000,7 @@ mod text_layout_tests {
         let (lines, width) = widget.with_buffer(100.0, false, |b| {
             (
                 b.layout_runs().count(),
-                b.layout_runs()
-                    .fold(0.0f32, |w, r| w.max(r.line_w)),
+                b.layout_runs().fold(0.0f32, |w, r| w.max(r.line_w)),
             )
         });
         assert_eq!(lines, 1);
@@ -1255,10 +1011,7 @@ mod text_layout_tests {
         );
     }
 
-    fn measured_lines(
-        widget: &TextWidget,
-        width: f32,
-    ) -> usize {
+    fn measured_lines(widget: &TextWidget, width: f32) -> usize {
         let size = widget.measure(
             Size {
                 width: None,
@@ -1276,13 +1029,8 @@ mod text_layout_tests {
     fn wrapping_depends_only_on_the_width_not_on_measure_history() {
         let widget = widget(TextLayoutStyle::default());
         let natural = widget.natural_width();
-        let widths: Vec<f32> = (-30..=30)
-            .map(|i| (i as f32).mul_add(0.1, natural - 1.0))
-            .collect();
-        let ascending: Vec<usize> = widths
-            .iter()
-            .map(|w| measured_lines(&widget, *w))
-            .collect();
+        let widths: Vec<f32> = (-30..=30).map(|i| natural - 1.0 + i as f32 * 0.1).collect();
+        let ascending: Vec<usize> = widths.iter().map(|w| measured_lines(&widget, *w)).collect();
         let descending: Vec<usize> = widths
             .iter()
             .rev()
@@ -1293,9 +1041,7 @@ mod text_layout_tests {
 
         let fresh: Vec<usize> = widths
             .iter()
-            .map(|w| {
-                measured_lines(&self::widget(TextLayoutStyle::default()), *w)
-            })
+            .map(|w| measured_lines(&self::widget(TextLayoutStyle::default()), *w))
             .collect();
         assert_eq!(ascending, fresh);
     }
@@ -1305,7 +1051,7 @@ mod text_layout_tests {
         let widget = widget(TextLayoutStyle::default());
         let natural = widget.natural_width();
         for i in -30..=30 {
-            let width = (i as f32).mul_add(0.1, natural - 1.0);
+            let width = natural - 1.0 + i as f32 * 0.1;
             let lines = measured_lines(&widget, width);
 
             let reported = widget
@@ -1321,8 +1067,7 @@ mod text_layout_tests {
                 )
                 .width;
             let box_width = reported.round();
-            let painted = widget
-                .with_buffer(box_width, false, |b| b.layout_runs().count());
+            let painted = widget.with_buffer(box_width, false, |b| b.layout_runs().count());
             assert_eq!(
                 lines, painted,
                 "available {width} -> measured {reported} -> box {box_width}"
@@ -1331,8 +1076,7 @@ mod text_layout_tests {
     }
 
     #[test]
-    fn text_that_fits_measures_the_same_at_every_wide_enough_width_without_a_buffer_per_width()
-     {
+    fn text_that_fits_measures_the_same_at_every_wide_enough_width_without_a_buffer_per_width() {
         let widget = widget(TextLayoutStyle::default());
         let natural = widget.natural_width();
         let at = |w: f32| {
@@ -1394,8 +1138,7 @@ mod text_layout_tests {
             ellipsis: false,
             line_clamp: Some(2),
         });
-        let lines =
-            widget.with_buffer(80.0, false, |b| b.layout_runs().count());
+        let lines = widget.with_buffer(80.0, false, |b| b.layout_runs().count());
         assert_eq!(lines, 2);
     }
 }

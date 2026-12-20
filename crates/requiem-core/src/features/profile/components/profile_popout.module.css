@@ -46,6 +46,7 @@
   min-height: 140px;
   flex-shrink: 0;
   position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
 }
@@ -141,17 +142,33 @@
 }
 
 .badges-row {
+  height: 24px;
   display: flex;
   flex-direction: row;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 2px;
-  margin-top: 1px;
-  margin-bottom: 1px;
+  padding: 2px 5px;
+  border-radius: 8px;
+  background-color: var(--background-mod-subtle);
+  flex-shrink: 0;
 }
 
 .badge-icon {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.badge-overflow {
+  height: 18px;
+  min-width: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0px 3px;
+  border-radius: 4px;
+  background-color: var(--background-mod-strong);
   flex-shrink: 0;
 }
 
@@ -323,14 +340,25 @@
   padding: 8px;
 }
 
+.body-content {
+  position: relative;
+  z-index: 2;
+}
+
 .footer {
   width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  flex-shrink: 0;
   padding: 0px 16px 12px 16px;
   position: relative;
+  z-index: 2;
 }
 
 .message-input-row {
   width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   height: 46px;
   flex-shrink: 0;
   display: flex;
@@ -449,11 +477,13 @@
 .friend-menu-pos {
   top: 8px;
   right: 92px;
+  z-index: 4;
 }
 
 .more-menu-pos {
   top: 44px;
   right: 12px;
+  z-index: 4;
 }
 
 .mutual-link:hover .mutual-text {
@@ -500,8 +530,112 @@
   background-color: var(--opacity-black-60);
 }
 
+.themed-panel {
+  /* Keep the base panel's anchored `position: absolute`; `position: relative`
+     would drop the popout out of anchor positioning and let it grow downward. */
+  position: absolute;
+  gap: 0px;
+  padding-top: 2px;
+  padding-right: 2px;
+  padding-bottom: 2px;
+  padding-left: 2px;
+  /* Frames hang past the card; clipping here would turn them into a theme
+     colour that appears to continue below the footer. Frame layers themselves
+     are bounded by `.profile-frame-area`, not by clipping this outer panel. */
+  overflow: visible;
+  background-color: transparent;
+}
+
+.card-surface {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+
+.themed-panel-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+
+.card-overlays {
+  position: absolute;
+  inset: 0px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.themed-panel-gradient {
+  position: absolute;
+  inset: 0px;
+  border-radius: var(--radius-sm);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.themed-panel-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex-shrink: 0;
+  gap: 8px;
+  padding-bottom: 0px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  /* Keep Nitro colors readable with the same translucency as profile settings. */
+  background-color: var(--opacity-black-60);
+}
+
 .body-roomy {
   gap: 8px;
   padding-top: 12px;
   padding-bottom: 16px;
+}
+
+.profile-effect {
+  position: absolute;
+  inset: 0px;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+.profile-frame-area {
+  position: absolute;
+  /* The area already includes the intended top/side overhang. Clipping to it
+     stops a tall rail from painting below the card and over the footer. */
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.profile-frame-back {
+  z-index: 0;
+}
+
+.profile-frame-front {
+  z-index: 2;
+}
+
+.profile-frame-layer {
+  position: absolute;
+  inset: 0px;
+  pointer-events: none;
+}
+
+.nameplate-backdrop {
+  position: absolute;
+  inset: 0px;
+  z-index: 0;
+  border-radius: var(--radius-sm);
+  opacity: 0.4;
+  pointer-events: none;
 }

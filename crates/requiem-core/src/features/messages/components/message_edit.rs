@@ -1,43 +1,19 @@
-use std::{
-    cell::RefCell,
-    rc::Rc,
-};
+use crate::ui::classes::message_edit as cls;
+use crate::ui::emoji_picker;
+use requiem_ui::components::ButtonVariant;
+use requiem_ui::components::TextVariant;
+use requiem_ui::paint;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-use requiem_ui::{
-    colors::TEXT_ANCHOR,
-    components::{
-        ButtonProps,
-        ButtonVariant,
-        TextInputProps,
-        TextProps,
-        TextVariant,
-        div,
-    },
-    node::Node,
-    paint,
-    signal::{
-        Signal,
-        signal,
-    },
-};
+use requiem_ui::colors::TEXT_ANCHOR;
+use requiem_ui::components::{ButtonProps, TextInputProps, TextProps, div};
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Signal, signal};
 
-use crate::{
-    models::{
-        Id,
-        id::marker::{
-            ChannelMarker,
-            MessageMarker,
-        },
-    },
-    ui::{
-        classes::message_edit as cls,
-        emoji_picker,
-        message_list::{
-            ChatColors,
-            chat_input_with,
-        },
-    },
-};
+use crate::models::Id;
+use crate::models::id::marker::{ChannelMarker, MessageMarker};
+use crate::ui::message_list::{ChatColors, chat_input_with};
 
 const INPUT_DOM_ID: &str = "message-edit-input";
 
@@ -46,11 +22,7 @@ thread_local! {
     static DRAFT: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-pub fn start(
-    channel: Id<ChannelMarker>,
-    message: Id<MessageMarker>,
-    content: &str,
-) {
+pub fn start(channel: Id<ChannelMarker>, message: Id<MessageMarker>, content: &str) {
     DRAFT.with(|d| *d.borrow_mut() = content.to_string());
     EDITING.with(|e| e.set(Some((channel, message))));
     paint::claim_focus(INPUT_DOM_ID);
@@ -64,9 +36,8 @@ pub fn cancel() {
     }
 }
 
-#[must_use]
 pub fn is_active() -> bool {
-    EDITING.with(Signal::peek).is_some()
+    EDITING.with(|e| e.peek()).is_some()
 }
 
 pub fn target() -> Option<(Id<ChannelMarker>, Id<MessageMarker>)> {
@@ -79,9 +50,7 @@ pub fn editor(
     on_save: Rc<dyn Fn(String)>,
 ) -> Node {
     let save_from_input = on_save.clone();
-    let tick = custom
-        .as_ref()
-        .map(|c| c.image_tick.clone());
+    let tick = custom.as_ref().map(|c| c.image_tick.clone());
     let input = chat_input_with(TextInputProps::default(), custom.as_ref())
         .text(DRAFT.with(|d| d.borrow().clone()))
         .font_size(16.0_f32)
@@ -93,9 +62,7 @@ pub fn editor(
         .focused(true)
         .autofocus(true)
         .wrap(true)
-        .on_change(|text: &str| {
-            DRAFT.with(|d| *d.borrow_mut() = text.to_string());
-        })
+        .on_change(|text: &str| DRAFT.with(|d| *d.borrow_mut() = text.to_string()))
         .on_submit(move |content: String| save_from_input(content))
         .build()
         .dom_id(INPUT_DOM_ID)

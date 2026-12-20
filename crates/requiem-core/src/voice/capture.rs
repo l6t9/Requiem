@@ -1,43 +1,26 @@
-use std::{
-    ffi::{
-        CStr,
-        CString,
-    },
-    ptr,
-    slice,
-    sync::{
-        Arc,
-        Condvar,
-        Mutex,
-        atomic::{
-            AtomicBool,
-            Ordering,
-        },
-    },
-    thread::Builder,
-    time::Duration,
-};
-
-use ffmpeg_next::{
-    Dictionary,
-    codec::context::Context as CodecContext,
-    decoder,
-    ffi,
-    ffi::AVMediaType,
-    format::{
-        Pixel,
-        context::Input,
-    },
-    frame::Video as VideoFrame,
-    media::Type,
-    software::scaling::{
-        Context as ScaleCtx,
-        flag::Flags,
-    },
-};
+use std::time::Duration;
+use crate::utils::voice_settings;
+use ffmpeg_next::decoder;
+use ffmpeg_next::ffi::AVMediaType;
+use ffmpeg_next::ffi;
+use ffmpeg_next::format::context::Input;
+use ffmpeg_next::media::Type;
+use std::ffi::CStr;
+use std::slice;
+use std::thread::Builder;
 use xcap::Monitor;
 
-use crate::utils::voice_settings;
+use std::ffi::CString;
+use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+
+use ffmpeg_next::Dictionary;
+use ffmpeg_next::codec::context::Context as CodecContext;
+use ffmpeg_next::format::Pixel;
+use ffmpeg_next::frame::Video as VideoFrame;
+use ffmpeg_next::software::scaling::Context as ScaleCtx;
+use ffmpeg_next::software::scaling::flag::Flags;
 
 pub struct CameraFrame {
     pub width: u32,
@@ -50,7 +33,6 @@ pub trait FrameSource {
     fn next_frame(&mut self) -> Result<CameraFrame, String>;
 }
 
-#[must_use]
 pub fn camera_names() -> Vec<String> {
     if ffmpeg_next::init().is_err() {
         return Vec::new();
@@ -119,8 +101,7 @@ fn open_input_device(
         let url_c = CString::new(url).map_err(|e| e.to_string())?;
         let mut ps = ptr::null_mut();
         let mut opts = options.disown();
-        let res =
-            ffi::avformat_open_input(&mut ps, url_c.as_ptr(), fmt, &mut opts);
+        let res = ffi::avformat_open_input(&mut ps, url_c.as_ptr(), fmt, &mut opts);
         Dictionary::own(opts);
         if res < 0 {
             return Err(ffmpeg_next::Error::from(res).to_string());
@@ -150,9 +131,7 @@ pub struct CameraSource {
 
 impl Drop for CameraSource {
     fn drop(&mut self) {
-        self.latest
-            .stop
-            .store(true, Ordering::Release);
+        self.latest.stop.store(true, Ordering::Release);
     }
 }
 
@@ -208,15 +187,10 @@ impl CameraSource {
                     if stream.index() != stream_index {
                         continue;
                     }
-                    *reader
-                        .slot
-                        .lock()
-                        .expect("camera packet poisoned") = Some(packet);
+                    *reader.slot.lock().expect("camera packet poisoned") = Some(packet);
                     reader.ready.notify_one();
                 }
-                reader
-                    .ended
-                    .store(true, Ordering::Release);
+                reader.ended.store(true, Ordering::Release);
                 reader.ready.notify_all();
             })
             .map_err(|e| e.to_string())?;
@@ -230,20 +204,12 @@ impl CameraSource {
     }
 
     fn next_packet(&self) -> Option<ffmpeg_next::Packet> {
-        let mut slot = self
-            .latest
-            .slot
-            .lock()
-            .expect("camera packet poisoned");
+        let mut slot = self.latest.slot.lock().expect("camera packet poisoned");
         loop {
             if let Some(packet) = slot.take() {
                 return Some(packet);
             }
-            if self
-                .latest
-                .ended
-                .load(Ordering::Acquire)
-            {
+            if self.latest.ended.load(Ordering::Acquire) {
                 return None;
             }
             slot = self
@@ -262,19 +228,11 @@ impl FrameSource for CameraSource {
             let Some(packet) = self.next_packet() else {
                 return Err("camera stream ended".into());
             };
-            if self
-                .decoder
-                .send_packet(&packet)
-                .is_err()
-            {
+            if self.decoder.send_packet(&packet).is_err() {
                 continue;
             }
             let mut decoded = VideoFrame::empty();
-            if self
-                .decoder
-                .receive_frame(&mut decoded)
-                .is_err()
-            {
+            if self.decoder.receive_frame(&mut decoded).is_err() {
                 continue;
             }
             let mut rgb = VideoFrame::empty();
@@ -287,9 +245,7 @@ impl FrameSource for CameraSource {
             let mut out = Vec::with_capacity((width * height * 3) as usize);
             for row in 0..height as usize {
                 let start = row * stride;
-                out.extend_from_slice(
-                    &data[start..start + (width * 3) as usize],
-                );
+                out.extend_from_slice(&data[start..start + (width * 3) as usize]);
             }
             return Ok(CameraFrame {
                 width,
@@ -307,10 +263,7 @@ pub struct ScreenSource {
 impl ScreenSource {
     pub fn open() -> Result<Self, String> {
         let monitors = Monitor::all().map_err(|e| e.to_string())?;
-        let monitor = monitors
-            .into_iter()
-            .next()
-            .ok_or("no display found")?;
+        let monitor = monitors.into_iter().next().ok_or("no display found")?;
         log::info!(
             "voice: screen opened ({}x{})",
             monitor.width().unwrap_or(0),
@@ -322,10 +275,7 @@ impl ScreenSource {
 
 impl FrameSource for ScreenSource {
     fn next_frame(&mut self) -> Result<CameraFrame, String> {
-        let img = self
-            .monitor
-            .capture_image()
-            .map_err(|e| e.to_string())?;
+        let img = self.monitor.capture_image().map_err(|e| e.to_string())?;
         let (width, height) = (img.width(), img.height());
 
         let rgba = img.into_raw();
@@ -340,28 +290,13 @@ impl FrameSource for ScreenSource {
 }
 
 pub mod preview {
-    use std::{
-        sync::{
-            Arc,
-            Mutex,
-            atomic::{
-                AtomicBool,
-                AtomicU64,
-                Ordering,
-            },
-        },
-        thread::Builder,
-        time::{
-            Duration,
-            Instant,
-        },
-    };
-
-    use super::{
-        CameraSource,
-        FrameSource,
-    };
     use crate::utils::voice_settings;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::thread::Builder;
+    use std::time::{Duration, Instant};
+
+    use super::{CameraSource, FrameSource};
 
     pub struct PreviewFrame {
         pub width: u32,
@@ -375,9 +310,7 @@ pub mod preview {
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
     pub fn keepalive() {
-        *KEEPALIVE
-            .lock()
-            .expect("preview keepalive poisoned") = Some(Instant::now());
+        *KEEPALIVE.lock().expect("preview keepalive poisoned") = Some(Instant::now());
         if RUNNING.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -385,9 +318,7 @@ pub mod preview {
             .name("camera-preview".into())
             .spawn(|| {
                 run();
-                *LATEST
-                    .lock()
-                    .expect("preview frame poisoned") = None;
+                *LATEST.lock().expect("preview frame poisoned") = None;
                 RUNNING.store(false, Ordering::Release);
             });
         if spawned.is_err() {
@@ -396,10 +327,7 @@ pub mod preview {
     }
 
     pub fn latest() -> Option<(u64, Arc<PreviewFrame>)> {
-        LATEST
-            .lock()
-            .expect("preview frame poisoned")
-            .clone()
+        LATEST.lock().expect("preview frame poisoned").clone()
     }
 
     fn alive() -> bool {
@@ -437,9 +365,7 @@ pub mod preview {
                         rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
                     }
                     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-                    *LATEST
-                        .lock()
-                        .expect("preview frame poisoned") = Some((
+                    *LATEST.lock().expect("preview frame poisoned") = Some((
                         id,
                         Arc::new(PreviewFrame {
                             width: frame.width,

@@ -1,24 +1,19 @@
-use std::{
-    collections::hash_map::RandomState,
-    hash::{
-        BuildHasher,
-        Hasher,
-    },
-    io::Read,
-};
+use std::hash::BuildHasher;
+use std::hash::Hasher;
+use std::io::Read;
 
+use serde_json::Value;
+
+use crate::Error;
 use brotli::Decompressor;
 use reqwest::Client;
-use serde_json::Value;
+use std::collections::hash_map::RandomState;
 use tar::Archive;
 use tokio::task;
 
-use crate::Error;
+const MANIFEST: &str = "https://updates.discord.com/distributions/app/manifests/latest";
 
-const MANIFEST: &str =
-    "https://updates.discord.com/distributions/app/manifests/latest";
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DesktopInfo {
     pub host_version: String,
 
@@ -29,13 +24,8 @@ pub struct DesktopInfo {
 }
 
 impl DesktopInfo {
-    #[must_use]
     pub fn chrome_major(&self) -> Option<u32> {
-        self.chrome_version
-            .split('.')
-            .next()?
-            .parse()
-            .ok()
+        self.chrome_version.split('.').next()?.parse().ok()
     }
 }
 
@@ -78,9 +68,7 @@ pub async fn manifest(
                 .join(".")
         })
         .filter(|v| v.split('.').count() == 3)
-        .ok_or_else(|| {
-            Error::Other("manifest has no full.host_version".into())
-        })?;
+        .ok_or_else(|| Error::Other("manifest has no full.host_version".into()))?;
     let package_url = manifest["full"]["url"]
         .as_str()
         .ok_or_else(|| Error::Other("manifest has no full.url".into()))?
@@ -92,10 +80,7 @@ pub async fn manifest(
     })
 }
 
-pub async fn scan(
-    client: &Client,
-    manifest: &Manifest,
-) -> Result<DesktopInfo, Error> {
+pub async fn scan(client: &Client, manifest: &Manifest) -> Result<DesktopInfo, Error> {
     let package = client
         .get(&manifest.package_url)
         .send()
@@ -115,10 +100,7 @@ pub async fn scan(
     })
 }
 
-pub async fn probe(
-    client: &Client,
-    channel: &str,
-) -> Result<DesktopInfo, Error> {
+pub async fn probe(client: &Client, channel: &str) -> Result<DesktopInfo, Error> {
     scan(client, &manifest(client, channel, "win", "x64").await?).await
 }
 
@@ -131,21 +113,16 @@ pub fn versions_in_package(distro: &[u8]) -> Result<(String, String), Error> {
         }
         let mut exe = Vec::with_capacity(entry.size() as usize);
         entry.read_to_end(&mut exe)?;
-        let electron = version_after(&exe, b"Electron/").ok_or_else(|| {
-            Error::Other("no Electron/ version in Discord.exe".into())
-        })?;
-        let chrome = version_after(&exe, b"Chrome/").ok_or_else(|| {
-            Error::Other("no Chrome/ version in Discord.exe".into())
-        })?;
+        let electron = version_after(&exe, b"Electron/")
+            .ok_or_else(|| Error::Other("no Electron/ version in Discord.exe".into()))?;
+        let chrome = version_after(&exe, b"Chrome/")
+            .ok_or_else(|| Error::Other("no Chrome/ version in Discord.exe".into()))?;
         return Ok((electron, chrome));
     }
     Err(Error::Other("package has no files/Discord.exe".into()))
 }
 
-fn version_after(
-    haystack: &[u8],
-    marker: &[u8],
-) -> Option<String> {
+fn version_after(haystack: &[u8], marker: &[u8]) -> Option<String> {
     let mut from = 0;
     while let Some(pos) = haystack[from..]
         .windows(marker.len())
@@ -193,9 +170,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "downloads the desktop host package"]
     async fn probes_the_live_host_package() {
-        let info = probe(&Client::new(), "stable")
-            .await
-            .unwrap();
+        let info = probe(&Client::new(), "stable").await.unwrap();
         println!("{info:?}");
         assert!(info.chrome_major().is_some());
     }

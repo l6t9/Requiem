@@ -1,37 +1,17 @@
-use requiem_ui::{
-    components::{
-        ButtonProps,
-        ButtonVariant,
-        ModalProps,
-        ModalSize,
-        TextProps,
-        TextVariant,
-        div,
-        scroll_view,
-    },
-    control::section,
-    node::Node,
-    signal::Effect,
-    widget::{
-        WidgetId,
-        WidgetTree,
-    },
+use crate::keybinds;
+use crate::ui::classes::shortcuts_dialog as cls;
+use requiem_ui::components::ButtonVariant;
+use requiem_ui::components::{
+    ButtonProps, ModalProps, ModalSize, TextProps, TextVariant, div, scroll_view,
 };
+use requiem_ui::control::section;
+use requiem_ui::node::Node;
+use requiem_ui::signal::Effect;
+use requiem_ui::widget::{WidgetId, WidgetTree};
 
-use crate::{
-    keybinds,
-    keybinds::{
-        ENTRIES,
-        Group,
-        display_groups,
-    },
-    ui::{
-        TEXT_STRONG,
-        TEXT_SUBTLE,
-        classes::shortcuts_dialog as cls,
-        dialog::Dialog,
-    },
-};
+use crate::keybinds::{ENTRIES, Group, display_groups};
+use crate::ui::dialog::Dialog;
+use crate::ui::{TEXT_STRONG, TEXT_SUBTLE};
 
 thread_local! {
     static DIALOG: Dialog = Dialog::new();
@@ -84,21 +64,17 @@ fn entry(entry: &keybinds::Entry) -> Node {
             .class(cls::DESCRIPTION),
         )
         .child(
-            div().class(cls::BINDS).children(
-                display_groups(entry.binds)
-                    .into_iter()
-                    .map(bind),
-            ),
+            div()
+                .class(cls::BINDS)
+                .children(display_groups(entry.binds).into_iter().map(bind)),
         )
 }
 
 fn body() -> Node {
     let mut list = scroll_view().class(cls::LIST);
     for group in Group::ALL {
-        let entries: Vec<&keybinds::Entry> = ENTRIES
-            .iter()
-            .filter(|e| e.group == group)
-            .collect();
+        let entries: Vec<&keybinds::Entry> =
+            ENTRIES.iter().filter(|e| e.group == group).collect();
         if entries.is_empty() {
             continue;
         }
@@ -128,7 +104,7 @@ fn dialog() -> Node {
     let toggle_state = DIALOG.with(Dialog::toggle);
     let done = ButtonProps::default()
         .variant(ButtonVariant::Primary)
-        .label(requiem_i18n::t!("keybinds-dialog-done"))
+        .label(requiem_i18n::t!("keybinds-dialog-done").to_string())
         .on_click(close)
         .build();
     ModalProps::default()
@@ -143,10 +119,7 @@ fn dialog() -> Node {
         .build()
 }
 
-pub fn mount(
-    tree: &mut WidgetTree,
-    parent: WidgetId,
-) -> Effect {
+pub fn mount(tree: &mut WidgetTree, parent: WidgetId) -> Effect {
     section(tree, parent, move || {
         if DIALOG.with(Dialog::is_mounted) {
             dialog()

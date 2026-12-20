@@ -1,25 +1,17 @@
+use crate::rest;
 use std::sync::Mutex;
+use tokio::sync::Mutex as SyncMutex;
+use tokio::sync;
 
-use tokio::{
-    sync,
-    sync::Mutex as SyncMutex,
-};
-
-use crate::{
-    config::BackendConfig,
-    properties::SuperProperties,
-    rest,
-    rest::RequestExtras,
-};
+use crate::config::BackendConfig;
+use crate::properties::SuperProperties;
+use crate::rest::RequestExtras;
 
 static FINGERPRINT: Mutex<Option<String>> = Mutex::new(None);
 static SETUP: sync::Mutex<bool> = SyncMutex::const_new(false);
 
 pub fn current() -> Option<String> {
-    FINGERPRINT
-        .lock()
-        .ok()
-        .and_then(|slot| slot.clone())
+    FINGERPRINT.lock().ok().and_then(|slot| slot.clone())
 }
 
 pub fn forget() {
@@ -37,9 +29,7 @@ pub async fn ensure(
     if *done && current().is_some() {
         return;
     }
-    let base = config
-        .rest_base_url
-        .trim_end_matches('/');
+    let base = config.rest_base_url.trim_end_matches('/');
     let experiments = RequestExtras {
         context: Some(serde_json::json!({ "location": "LOGIN" })),
         ..RequestExtras::default()
@@ -60,25 +50,22 @@ pub async fn ensure(
         .await
     {
         Ok(response) if response.status().is_success() => {
-            match response
-                .json::<serde_json::Value>()
-                .await
-            {
+            match response.json::<serde_json::Value>().await {
                 Ok(body) => {
                     if let Some(fingerprint) = body
                         .get("fingerprint")
                         .and_then(|f| f.as_str())
                         .filter(|f| !f.is_empty())
-                        && let Ok(mut slot) = FINGERPRINT.lock() {
+                    {
+                        if let Ok(mut slot) = FINGERPRINT.lock() {
                             *slot = Some(fingerprint.to_string());
                         }
+                    }
                 }
                 Err(err) => log::warn!("experiments answer unreadable: {err}"),
             }
         }
-        Ok(response) => {
-            log::warn!("GET /experiments answered {}", response.status());
-        }
+        Ok(response) => log::warn!("GET /experiments answered {}", response.status()),
         Err(err) => log::warn!("GET /experiments failed: {err}"),
     }
     let (headers, order) = rest::anonymous_request_headers(

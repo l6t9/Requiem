@@ -1,29 +1,15 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::HashMap,
-    rc::Rc,
-};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
 
-use crate::{
-    colors::TEXT_CRITICAL,
-    components::{
-        TextFieldProps,
-        TextInputProps,
-        TextProps,
-    },
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-};
+use crate::colors::TEXT_CRITICAL;
+use crate::components::{TextFieldProps, TextInputProps, TextProps};
+use crate::node::Node;
+use crate::signal::{Signal, signal};
 
 pub const REQUIRED_MESSAGE: &str = "This field is required";
 
-#[derive(Clone, Default, PartialEq, Eq, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct FormErrors {
     pub fields: HashMap<String, String>,
     pub general: Option<String>,
@@ -37,20 +23,14 @@ impl FormErrors {
         }
     }
 
-    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.fields.is_empty() && self.general.is_none()
     }
 
-    #[must_use]
-    pub fn field(
-        &self,
-        name: &str,
-    ) -> Option<String> {
+    pub fn field(&self, name: &str) -> Option<String> {
         self.fields.get(name).cloned()
     }
 
-    #[must_use]
     pub fn general_message(&self) -> Option<Node> {
         self.general.as_ref().map(|message| {
             TextProps::new(message.clone(), 14.0)
@@ -69,7 +49,6 @@ pub struct Form {
 }
 
 impl Form {
-    #[must_use]
     pub fn new(focus: Option<&'static str>) -> Self {
         Self {
             text: Rc::default(),
@@ -78,58 +57,33 @@ impl Form {
         }
     }
 
-    #[must_use]
-    pub fn value(
-        &self,
-        key: &str,
-    ) -> String {
-        self.text
-            .borrow()
-            .get(key)
-            .cloned()
-            .unwrap_or_default()
+    pub fn value(&self, key: &str) -> String {
+        self.text.borrow().get(key).cloned().unwrap_or_default()
     }
 
-    #[must_use]
-    pub fn trimmed(
-        &self,
-        key: &str,
-    ) -> String {
+    pub fn trimmed(&self, key: &str) -> String {
         self.value(key).trim().to_string()
     }
 
-    pub fn remove(
-        &self,
-        key: &str,
-    ) {
+    pub fn remove(&self, key: &str) {
         self.text.borrow_mut().remove(key);
     }
 
-    pub fn focus_on(
-        &self,
-        key: &'static str,
-    ) {
+    pub fn focus_on(&self, key: &'static str) {
         self.focus.set(Some(key));
     }
 
-    pub fn reset(
-        &self,
-        focus: Option<&'static str>,
-    ) {
+    pub fn reset(&self, focus: Option<&'static str>) {
         self.text.borrow_mut().clear();
         self.focus.set(focus);
         self.errors.set(FormErrors::default());
     }
 
-    #[must_use]
     pub fn errors(&self) -> FormErrors {
         self.errors.get()
     }
 
-    pub fn set_errors(
-        &self,
-        errors: FormErrors,
-    ) {
+    pub fn set_errors(&self, errors: FormErrors) {
         self.errors.set(errors);
     }
 
@@ -139,31 +93,18 @@ impl Form {
         }
     }
 
-    pub fn set_error(
-        &self,
-        field: &str,
-        message: impl Into<String>,
-    ) {
+    pub fn set_error(&self, field: &str, message: impl Into<String>) {
         let message = message.into();
         self.errors.update(|e| {
-            e.fields
-                .insert(field.to_string(), message);
+            e.fields.insert(field.to_string(), message);
         });
     }
 
-    pub fn set_general_error(
-        &self,
-        message: impl Into<String>,
-    ) {
-        self.errors
-            .set(FormErrors::with_general(message));
+    pub fn set_general_error(&self, message: impl Into<String>) {
+        self.errors.set(FormErrors::with_general(message));
     }
 
-    #[must_use]
-    pub fn require(
-        &self,
-        keys: &[&'static str],
-    ) -> bool {
+    pub fn require(&self, keys: &[&'static str]) -> bool {
         let missing: HashMap<String, String> = keys
             .iter()
             .filter(|k| self.trimmed(k).is_empty())
@@ -179,16 +120,11 @@ impl Form {
         false
     }
 
-    #[must_use]
     pub fn general_message(&self) -> Option<Node> {
         self.errors.get().general_message()
     }
 
-    #[must_use]
-    pub fn input(
-        &self,
-        key: &'static str,
-    ) -> TextInputProps {
+    pub fn input(&self, key: &'static str) -> TextInputProps {
         let focused = self.focus.get() == Some(key);
         let (text, focus) = (self.text.clone(), self.focus.clone());
         TextInputProps::new()
@@ -196,8 +132,7 @@ impl Form {
             .focused(focused)
             .autofocus(focused)
             .on_change(move |value: &str| {
-                text.borrow_mut()
-                    .insert(key, value.to_string());
+                text.borrow_mut().insert(key, value.to_string());
             })
             .on_focus_change(move |is_focused: bool| {
                 if is_focused {
@@ -215,8 +150,7 @@ impl Form {
         let mut on_submit = on_submit;
         TextFieldProps::new(
             title,
-            self.input(key)
-                .on_submit(move |_: String| on_submit()),
+            self.input(key).on_submit(move |_: String| on_submit()),
         )
         .error(self.errors.get().field(key))
     }
@@ -229,12 +163,8 @@ mod tests {
     #[test]
     fn require_marks_only_empty_fields() {
         let form = Form::new(None);
-        form.text
-            .borrow_mut()
-            .insert("a", "  ".into());
-        form.text
-            .borrow_mut()
-            .insert("b", "x".into());
+        form.text.borrow_mut().insert("a", "  ".into());
+        form.text.borrow_mut().insert("b", "x".into());
         assert!(!form.require(&["a", "b", "c"]));
         let errors = form.errors();
         assert_eq!(errors.field("a").as_deref(), Some(REQUIRED_MESSAGE));
@@ -246,9 +176,7 @@ mod tests {
     #[test]
     fn reset_clears_everything() {
         let form = Form::new(Some("a"));
-        form.text
-            .borrow_mut()
-            .insert("a", "x".into());
+        form.text.borrow_mut().insert("a", "x".into());
         form.set_general_error("nope");
         form.reset(Some("b"));
         assert_eq!(form.value("a"), "");

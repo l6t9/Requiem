@@ -1,7 +1,9 @@
 pub mod backoff;
 pub mod color;
+pub mod dynamic_color;
 pub mod format;
 pub mod guild;
+pub mod iconpack;
 pub mod link;
 pub mod notification_settings;
 pub mod prefs;

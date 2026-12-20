@@ -25,7 +25,6 @@ pub const EVENT_KINDS: &[(&str, Option<&str>)] = &[
     ("composer-change", Some("composer")),
 ];
 
-#[must_use]
 pub fn permission_for(kind: &str) -> Option<Option<&'static str>> {
     EVENT_KINDS
         .iter()

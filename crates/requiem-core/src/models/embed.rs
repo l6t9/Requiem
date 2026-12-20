@@ -1,12 +1,6 @@
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
-use super::id::{
-    Id,
-    marker::AttachmentMarker,
-};
+use super::id::{Id, marker::AttachmentMarker};
 fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -44,12 +38,10 @@ pub struct Attachment {
 }
 
 impl Attachment {
-    #[must_use]
     pub fn is_spoiler(&self) -> bool {
         self.flags & 8 != 0 || self.filename.starts_with("SPOILER_")
     }
 
-    #[must_use]
     pub fn is_image(&self) -> bool {
         if let Some(ct) = &self.content_type {
             return ct.starts_with("image/");
@@ -60,7 +52,6 @@ impl Attachment {
             .any(|ext| lower.ends_with(ext))
     }
 
-    #[must_use]
     pub fn is_video(&self) -> bool {
         if let Some(ct) = &self.content_type {
             return ct.starts_with("video/");
@@ -161,8 +152,7 @@ mod spacebar_tests {
     #[test]
     fn an_attachment_with_null_flags_and_placeholders_decodes() {
         let json = r#"{"id":"1","filename":"a.png","size":5,"height":8,"width":9,"content_type":"image/png","message_id":"2","channel_id":"3","description":null,"flags":null,"content_scan_version":null,"placeholder_version":null,"placeholder":null,"duration_secs":null,"waveform":null,"title":null,"clip_created_at":null,"url":"https://x/a.png","proxy_url":"https://x/a.png"}"#;
-        let attachment: Attachment =
-            serde_json::from_str(json).expect("null flags decode");
+        let attachment: Attachment = serde_json::from_str(json).expect("null flags decode");
         assert_eq!(attachment.flags, 0);
     }
 }

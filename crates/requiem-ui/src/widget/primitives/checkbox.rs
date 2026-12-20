@@ -1,33 +1,13 @@
+use crate::colors::{BACKGROUND_MOD_SUBTLE, BRAND};
+use crate::icon_handle::IconPath;
+use crate::icons;
+use crate::svg_icon;
+use skia_safe::{Canvas, Color, Paint, PaintStyle, RRect, Rect};
 use std::rc;
 
-use skia_safe::{
-    Canvas,
-    Color,
-    Paint,
-    PaintStyle,
-    RRect,
-    Rect,
-};
-
-use crate::{
-    colors::{
-        BACKGROUND_MOD_SUBTLE,
-        BRAND,
-    },
-    icon_handle::IconPath,
-    icons,
-    style::ComputedStyle,
-    svg_icon,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        anim::{
-            ToggleState,
-            keyframe_eased,
-            lerp_color,
-        },
-    },
-};
+use crate::style::ComputedStyle;
+use crate::widget::anim::{ToggleState, keyframe_eased, lerp_color};
+use crate::widget::{AbsoluteRect, Widget};
 
 pub struct CheckboxWidget {
     state: ToggleState,
@@ -35,7 +15,7 @@ pub struct CheckboxWidget {
 }
 
 const UNCHECKED_BG: Color = Color::from_argb(0x14, 0x00, 0x00, 0x00);
-const UNCHECKED_BORDER: Color = Color::from_argb(0xA3, 0x97, 0x97, 0x9F);
+const UNCHECKED_BORDER: Color = Color::from_argb(0xa3, 0x97, 0x97, 0x9f);
 const CHECK_COLOR: Color = Color::WHITE;
 const RADIUS: f32 = 4.0;
 
@@ -53,7 +33,6 @@ const CHECK_OUT_SCALE_BREAKS: [f32; 4] = [0.0, 0.25, 0.26, 1.0];
 const CHECK_OUT_SCALE: [f32; 4] = [1.0, 0.7, 0.7, 0.7];
 
 impl CheckboxWidget {
-    #[must_use]
     pub fn new(state: ToggleState) -> Self {
         Self {
             state,
@@ -63,17 +42,8 @@ impl CheckboxWidget {
 }
 
 impl Widget for CheckboxWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
-        let elapsed = self
-            .state
-            .changed_at
-            .elapsed()
-            .as_secs_f32();
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
+        let elapsed = self.state.changed_at.elapsed().as_secs_f32();
         let duration = if self.state.on {
             CHECK_DURATION_SECS
         } else {
@@ -108,62 +78,26 @@ impl Widget for CheckboxWidget {
         border_paint.set_style(PaintStyle::Stroke);
         border_paint.set_stroke_width(1.0);
         canvas.draw_rrect(
-            RRect::new_rect_xy(
-                bounds.with_inset((0.5, 0.5)),
-                RADIUS - 0.5,
-                RADIUS - 0.5,
-            ),
+            RRect::new_rect_xy(bounds.with_inset((0.5, 0.5)), RADIUS - 0.5, RADIUS - 0.5),
             &border_paint,
         );
 
         let (opacity, scale) = if self.state.on {
             (
-                keyframe_eased(
-                    t,
-                    &CHECK_OPACITY_BREAKS,
-                    &CHECK_IN_OPACITY,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
-                keyframe_eased(
-                    t,
-                    &CHECK_IN_SCALE_BREAKS,
-                    &CHECK_IN_SCALE,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
+                keyframe_eased(t, &CHECK_OPACITY_BREAKS, &CHECK_IN_OPACITY, x1, y1, x2, y2),
+                keyframe_eased(t, &CHECK_IN_SCALE_BREAKS, &CHECK_IN_SCALE, x1, y1, x2, y2),
             )
         } else {
             (
-                keyframe_eased(
-                    t,
-                    &CHECK_OPACITY_BREAKS,
-                    &CHECK_OUT_OPACITY,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
-                keyframe_eased(
-                    t,
-                    &CHECK_OUT_SCALE_BREAKS,
-                    &CHECK_OUT_SCALE,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
+                keyframe_eased(t, &CHECK_OPACITY_BREAKS, &CHECK_OUT_OPACITY, x1, y1, x2, y2),
+                keyframe_eased(t, &CHECK_OUT_SCALE_BREAKS, &CHECK_OUT_SCALE, x1, y1, x2, y2),
             )
         };
 
         if opacity > 0.0 {
             let inset = rect.width * 0.15;
             let Some(check) = &self.check else { return };
-            let base_scale = inset.mul_add(-2.0, rect.width) / check.width;
+            let base_scale = (rect.width - inset * 2.0) / check.width;
             let cx = rect.x + rect.width / 2.0;
             let cy = rect.y + rect.height / 2.0;
             canvas.save();

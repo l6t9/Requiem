@@ -1,32 +1,20 @@
-use std::{
-    cell::RefCell,
-    collections::HashSet,
-};
+use std::cell::RefCell;
+use std::collections::HashSet;
 
 thread_local! {
     static REQUESTED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
 pub fn request(key: &str) {
-    REQUESTED.with(|requested| {
-        requested
-            .borrow_mut()
-            .insert(key.to_string())
-    });
+    REQUESTED.with(|requested| requested.borrow_mut().insert(key.to_string()));
 }
 
 pub(crate) fn take(key: &str) -> bool {
     REQUESTED.with(|requested| requested.borrow_mut().remove(key))
 }
 
-pub(crate) fn nearest_offset(
-    offset: f32,
-    top: f32,
-    height: f32,
-    view: f32,
-    padding: f32,
-) -> f32 {
-    if height > padding.mul_add(-2.0, view) || top < padding {
+pub(crate) fn nearest_offset(offset: f32, top: f32, height: f32, view: f32, padding: f32) -> f32 {
+    if height > view - padding * 2.0 || top < padding {
         offset + top - padding
     } else if top + height > view - padding {
         offset + top + height - (view - padding)

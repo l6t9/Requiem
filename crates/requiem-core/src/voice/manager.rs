@@ -1,67 +1,27 @@
-use std::{
-    collections::{
-        BTreeMap,
-        HashSet,
-        btree_map::Entry,
-    },
-    mem,
-    sync::{
-        Arc,
-        atomic::{
-            AtomicBool,
-            Ordering,
-        },
-    },
-    time::{
-        Duration,
-        Instant,
-    },
-};
-
-use tokio::{
-    sync::{
-        mpsc,
-        mpsc::UnboundedReceiver,
-    },
-    time,
-    time::MissedTickBehavior,
-};
-
-use super::{
-    audio::{
-        AudioInput,
-        AudioOutput,
-    },
-    dave::{
-        Dave,
-        DaveAction,
-    },
-    engine::CapturePipeline,
-    gateway::{
-        VoiceEvent,
-        VoiceGateway,
-        VoiceGatewayConfig,
-    },
-    opcodes,
-    opus::{
-        FRAME_SAMPLES,
-        MAX_PACKET,
-        OpusDecoder,
-        OpusEncoder,
-        STEREO_FRAME_SAMPLES,
-    },
-    status::{
-        self,
-        RtcState,
-    },
-    udp::{
-        self,
-        OPUS_PAYLOAD_TYPE,
-        UdpTransport,
-    },
-    video,
-};
 use crate::utils::voice_settings;
+use std::collections::BTreeMap;
+use std::collections::HashSet;
+use std::collections::btree_map::Entry;
+use std::mem;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use std::time::Instant;
+use tokio::sync::mpsc;
+use tokio::time::MissedTickBehavior;
+use tokio::time;
+
+use tokio::sync::mpsc::UnboundedReceiver;
+
+use super::audio::{AudioInput, AudioOutput};
+use super::dave::{Dave, DaveAction};
+use super::engine::CapturePipeline;
+use super::gateway::{VoiceEvent, VoiceGateway, VoiceGatewayConfig};
+use super::opcodes;
+use super::opus::{FRAME_SAMPLES, MAX_PACKET, OpusDecoder, OpusEncoder, STEREO_FRAME_SAMPLES};
+use super::status::{self, RtcState};
+use super::udp::{self, OPUS_PAYLOAD_TYPE, UdpTransport};
+use super::video;
 
 const BROWSER_OPUS_PAYLOAD_TYPE: u8 = 111;
 
@@ -107,7 +67,7 @@ struct JitterBuffer {
 }
 
 impl JitterBuffer {
-    const fn new() -> Self {
+    fn new() -> Self {
         Self {
             next: None,
             pending: BTreeMap::new(),
@@ -115,11 +75,7 @@ impl JitterBuffer {
         }
     }
 
-    fn push(
-        &mut self,
-        seq: u16,
-        frame: Vec<u8>,
-    ) -> (Vec<Vec<u8>>, usize) {
+    fn push(&mut self, seq: u16, frame: Vec<u8>) -> (Vec<Vec<u8>>, usize) {
         let ext = self.extend(seq);
         self.pending.insert(ext, frame);
         if self.pending.len() > 100 {
@@ -143,19 +99,18 @@ impl JitterBuffer {
         self.next = Some(next);
 
         let mut lost = 0;
-        if !self.pending.contains_key(&next)
-            && let Some(&first) = self.pending.keys().next()
-                && first > next && self.pending.len() >= self.pre_roll {
+        if !self.pending.contains_key(&next) {
+            if let Some(&first) = self.pending.keys().next() {
+                if first > next && self.pending.len() >= self.pre_roll {
                     lost = (first - next) as usize;
                     self.next = Some(first);
                 }
+            }
+        }
         (ready, lost)
     }
 
-    fn extend(
-        &mut self,
-        seq: u16,
-    ) -> u32 {
+    fn extend(&mut self, seq: u16) -> u32 {
         match self.next {
             Some(last_ext) => {
                 let last_low = (last_ext & 0xFFFF) as u16;
@@ -219,17 +174,11 @@ async fn run_inner(
     let is_call = config.video != VideoMode::Screen;
     let report = |state: RtcState| {
         if is_call {
-            status::rtc_state(
-                state,
-                config.scope_guild,
-                Some(config.channel_id),
-            );
+            status::rtc_state(state, config.scope_guild, Some(config.channel_id));
         }
     };
     report(RtcState::Authenticating);
-    let rtc_connection_id = uuid::Uuid::new_v4()
-        .simple()
-        .to_string();
+    let rtc_connection_id = uuid::Uuid::new_v4().simple().to_string();
     let (gw, mut events) = VoiceGateway::connect(
         &config.client,
         VoiceGatewayConfig {
@@ -298,8 +247,7 @@ async fn run_inner(
     let mut others_spoke = Instant::now() - Duration::from_secs(10);
 
     let mut recording = super::diag::AudioRecording::new();
-    let encoder =
-        OpusEncoder::new().map_err(|e| format!("opus encoder: {e}"))?;
+    let encoder = OpusEncoder::new().map_err(|e| format!("opus encoder: {e}"))?;
     let mut decoders: BTreeMap<u32, OpusDecoder> = BTreeMap::new();
     let mut jitter: BTreeMap<u32, JitterBuffer> = BTreeMap::new();
     let mut ssrc_to_user: BTreeMap<u32, u64> = BTreeMap::new();
@@ -424,11 +372,12 @@ async fn run_inner(
                     recording.push(&frame);
                 }
 
-                if loopback
-                    && let Some(out) = &audio_out {
+                if loopback {
+                    if let Some(out) = &audio_out {
                         let stereo: Vec<f32> = frame.iter().flat_map(|s| if processed.speaking { [*s, *s] } else { [0.0, 0.0] }).collect();
                         out.push(&stereo);
                     }
+                }
                 super::attenuation::set_talking(loud, others_spoke.elapsed() < Duration::from_millis(300));
                 if loud != speaking {
                     speaking = loud;
@@ -498,7 +447,7 @@ async fn run_inner(
                     others_spoke = Instant::now();
                     let muted_locally = user_id.is_some_and(super::local_mute::is_muted);
                     if !muted_locally {
-                        play_frame(&mut decoders, &mut jitter, audio_out.as_ref(), &mut pipeline, packet.ssrc, packet.sequence, frame, user_id.map_or(1.0, super::local_mute::volume));
+                        play_frame(&mut decoders, &mut jitter, audio_out.as_ref(), &mut pipeline, packet.ssrc, packet.sequence, frame, user_id.map(super::local_mute::volume).unwrap_or(1.0));
                     }
                 }
             }
@@ -549,12 +498,7 @@ async fn run_inner(
     Ok(())
 }
 
-fn announce_video(
-    gw: &VoiceGateway,
-    audio_ssrc: u32,
-    video_ssrc: Option<u32>,
-    active: bool,
-) {
+fn announce_video(gw: &VoiceGateway, audio_ssrc: u32, video_ssrc: Option<u32>, active: bool) {
     let Some(video_ssrc) = video_ssrc else { return };
     let stream = serde_json::json!({
         "type": "video",
@@ -598,14 +542,10 @@ async fn handshake(
             }
             Some(VoiceEvent::Closed { code }) => {
                 log::warn!("voice: gateway closed during handshake ({code:?})");
-                return Err(format!(
-                    "voice gateway closed during handshake ({code:?})"
-                ));
+                return Err(format!("voice gateway closed during handshake ({code:?})"));
             }
             None => {
-                log::warn!(
-                    "voice: gateway closed during handshake before READY"
-                );
+                log::warn!("voice: gateway closed during handshake before READY");
                 return Err("voice gateway closed during handshake".into());
             }
             Some(other) => {
@@ -638,10 +578,7 @@ async fn handshake(
                     config.user_id,
                     config.channel_id,
                 ) {
-                    gw.dave_binary(
-                        opcodes::op::DAVE_MLS_KEY_PACKAGE,
-                        key_package,
-                    );
+                    gw.dave_binary(opcodes::op::DAVE_MLS_KEY_PACKAGE, key_package);
                 }
                 return Ok(Session {
                     transport: Arc::new(transport),
@@ -652,29 +589,19 @@ async fn handshake(
                 });
             }
             Some(VoiceEvent::SessionDescription { mode: None, .. }) => {
-                log::warn!(
-                    "voice: SESSION_DESCRIPTION arrived without an encryption mode"
-                );
+                log::warn!("voice: SESSION_DESCRIPTION arrived without an encryption mode");
                 return Err("SESSION_DESCRIPTION without a mode".into());
             }
             Some(VoiceEvent::Closed { code }) => {
-                log::warn!(
-                    "voice: gateway closed during handshake after READY ({code:?})"
-                );
-                return Err(format!(
-                    "voice gateway closed during handshake ({code:?})"
-                ));
+                log::warn!("voice: gateway closed during handshake after READY ({code:?})");
+                return Err(format!("voice gateway closed during handshake ({code:?})"));
             }
             None => {
-                log::warn!(
-                    "voice: gateway closed during handshake before SESSION_DESCRIPTION"
-                );
+                log::warn!("voice: gateway closed during handshake before SESSION_DESCRIPTION");
                 return Err("voice gateway closed during handshake".into());
             }
             Some(other) => {
-                log::debug!(
-                    "voice: handshake queued {other:?} before SESSION_DESCRIPTION"
-                );
+                log::debug!("voice: handshake queued {other:?} before SESSION_DESCRIPTION");
                 backlog.push(other);
             }
         }
@@ -682,8 +609,7 @@ async fn handshake(
 }
 
 fn rand_u16() -> u16 {
-    uuid::Uuid::new_v4().as_bytes()[0] as u16
-        | (uuid::Uuid::new_v4().as_bytes()[1] as u16) << 8
+    uuid::Uuid::new_v4().as_bytes()[0] as u16 | (uuid::Uuid::new_v4().as_bytes()[1] as u16) << 8
 }
 
 fn rand_u32() -> u32 {
@@ -700,13 +626,9 @@ fn handle_dave_binary(
     recognized: &[u64],
 ) {
     match opcode {
-        opcodes::recv::DAVE_MLS_EXTERNAL_SENDER => {
-            dave.set_external_sender(payload);
-        }
+        opcodes::recv::DAVE_MLS_EXTERNAL_SENDER => dave.set_external_sender(payload),
         opcodes::recv::DAVE_MLS_PROPOSALS => {
-            if let Some(DaveAction::CommitWelcome(bytes)) =
-                dave.on_proposals(payload, recognized)
-            {
+            if let Some(DaveAction::CommitWelcome(bytes)) = dave.on_proposals(payload, recognized) {
                 gw.dave_binary(opcodes::op::DAVE_MLS_COMMIT_WELCOME, bytes);
             }
         }
@@ -716,9 +638,7 @@ fn handle_dave_binary(
             }
             let transition_id = u16::from_be_bytes([payload[0], payload[1]]);
             match dave.on_commit(&payload[2..], transition_id) {
-                Ok(Some(DaveAction::TransitionReady(id))) => {
-                    gw.dave_transition_ready(id);
-                }
+                Ok(Some(DaveAction::TransitionReady(id))) => gw.dave_transition_ready(id),
                 Ok(_) => {}
                 Err(()) => recover_dave(gw, dave, config, transition_id),
             }
@@ -729,9 +649,7 @@ fn handle_dave_binary(
             }
             let transition_id = u16::from_be_bytes([payload[0], payload[1]]);
             match dave.on_welcome(&payload[2..], transition_id) {
-                Ok(Some(DaveAction::TransitionReady(id))) => {
-                    gw.dave_transition_ready(id);
-                }
+                Ok(Some(DaveAction::TransitionReady(id))) => gw.dave_transition_ready(id),
                 Ok(_) => {}
                 Err(()) => recover_dave(gw, dave, config, transition_id),
             }
@@ -740,21 +658,12 @@ fn handle_dave_binary(
     }
 }
 
-fn recover_dave(
-    gw: &VoiceGateway,
-    dave: &mut Dave,
-    config: &ConnectionConfig,
-    transition_id: u16,
-) {
+fn recover_dave(gw: &VoiceGateway, dave: &mut Dave, config: &ConnectionConfig, transition_id: u16) {
     gw.dave_invalid_commit_welcome(transition_id);
     let _ = dave.recover(config.user_id, config.channel_id);
 }
 
-fn decrypt_dave(
-    dave: &mut Dave,
-    user_id: Option<u64>,
-    frame: &[u8],
-) -> Option<Vec<u8>> {
+fn decrypt_dave(dave: &mut Dave, user_id: Option<u64>, frame: &[u8]) -> Option<Vec<u8>> {
     let user_id = user_id?;
     if dave.protocol_version() != 0 {
         return dave.decrypt(user_id, frame);
@@ -766,9 +675,7 @@ async fn recv_mic_frame(audio_in: Option<&mut AudioInput>) -> Option<Vec<f32>> {
     audio_in?.frames.recv().await
 }
 
-async fn recv_camera(
-    rx: Option<&mut UnboundedReceiver<(Vec<u8>, u32)>>
-) -> Option<(Vec<u8>, u32)> {
+async fn recv_camera(rx: Option<&mut UnboundedReceiver<(Vec<u8>, u32)>>) -> Option<(Vec<u8>, u32)> {
     rx?.recv().await
 }
 
@@ -782,19 +689,13 @@ fn play_frame(
     frame: Vec<u8>,
     volume: f32,
 ) {
-    let buffer = jitter
-        .entry(ssrc)
-        .or_insert_with(JitterBuffer::new);
+    let buffer = jitter.entry(ssrc).or_insert_with(JitterBuffer::new);
     let (ready, lost) = buffer.push(seq, frame);
 
     if lost > 0 && decoders.contains_key(&ssrc) {
         let mut pcm = vec![0.0f32; STEREO_FRAME_SAMPLES];
         for _ in 0..lost {
-            if let Ok(n) = decoders
-                .get_mut(&ssrc)
-                .unwrap()
-                .decode_lost(&mut pcm)
-            {
+            if let Ok(n) = decoders.get_mut(&ssrc).unwrap().decode_lost(&mut pcm) {
                 let len = n * 2;
                 if let Some(out) = audio_out {
                     out.mix(ssrc, &pcm[..len], volume);
@@ -816,11 +717,7 @@ fn play_frame(
             }
         }
         let mut pcm = vec![0.0f32; STEREO_FRAME_SAMPLES];
-        if let Ok(n) = decoders
-            .get_mut(&ssrc)
-            .unwrap()
-            .decode(&opus, &mut pcm)
-        {
+        if let Ok(n) = decoders.get_mut(&ssrc).unwrap().decode(&opus, &mut pcm) {
             let len = n * 2;
             if let Some(out) = audio_out {
                 out.mix(ssrc, &pcm[..len], volume);
@@ -849,7 +746,7 @@ impl CaptureGuard {
     fn new() -> Self {
         super::engine::set_connection_capturing(true);
         super::ptt::set_in_call(true);
-        Self
+        CaptureGuard
     }
 }
 

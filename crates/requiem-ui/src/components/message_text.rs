@@ -1,43 +1,23 @@
-use std::{
-    borrow::Cow,
-    cell::Cell,
-    collections::HashMap,
-    rc::Rc,
-};
+use crate::emoji_display;
+use crate::font_system;
+use crate::signal;
+use crate::widget::primitives;
+use crate::widget;
+use skia_safe::font_style::Weight;
+use std::borrow::Cow;
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
-use skia_safe::{
-    Color,
-    font_style::Weight,
-};
+use skia_safe::Color;
 
 use super::text::TextProps;
-use crate::{
-    colors::{
-        TEXT_DEFAULT,
-        TEXT_STRONG,
-        TEXT_SUBTLE,
-    },
-    emoji_display,
-    font_system,
-    font_system::TextFonts,
-    node::Node,
-    signal,
-    text_cache::MeasureCache,
-    widget,
-    widget::{
-        primitives,
-        primitives::{
-            BoxWidget,
-            EmojiProvider,
-            MessageTextWidget,
-            markdown_blocks::{
-                self,
-                Block,
-                List,
-            },
-        },
-    },
-};
+use crate::colors::{TEXT_DEFAULT, TEXT_STRONG, TEXT_SUBTLE, text_default, text_strong};
+use crate::font_system::TextFonts;
+use crate::node::Node;
+use crate::text_cache::MeasureCache;
+use crate::widget::primitives::markdown_blocks::{self, Block, List};
+use crate::widget::primitives::{BoxWidget, EmojiProvider, MessageTextWidget};
 
 #[derive(Default)]
 pub struct MessageTextProps {
@@ -106,7 +86,6 @@ pub struct MessageTextProps {
     pub image_tick: Option<signal::Signal<u64>>,
 }
 
-#[must_use]
 pub fn message_text(props: MessageTextProps) -> Node {
     let fonts = font_system::resolve(props.fonts.clone());
 
@@ -119,10 +98,11 @@ pub fn message_text(props: MessageTextProps) -> Node {
         props,
         counter: Cell::new(0),
     };
-    if let Some(features) = shared.props.markdown.as_ref()
-        && let Some(blocks) = markdown_blocks::blocks(&content, features) {
+    if let Some(features) = shared.props.markdown.as_ref() {
+        if let Some(blocks) = markdown_blocks::blocks(&content, features) {
             return shared.column(&blocks, 0);
         }
+    }
     let mut leaf = Leaf::plain(&shared.props);
     leaf.edited = true;
     shared.leaf(content, leaf, shared.props.cache_key)
@@ -137,7 +117,7 @@ struct Leaf {
 }
 
 impl Leaf {
-    const fn plain(props: &MessageTextProps) -> Self {
+    fn plain(props: &MessageTextProps) -> Self {
         Self {
             size: props.size,
             color: props.color,
@@ -178,12 +158,7 @@ fn boxed() -> Node {
 }
 
 impl Shared {
-    fn leaf(
-        &self,
-        content: String,
-        leaf: Leaf,
-        cache_key: Option<u64>,
-    ) -> Node {
+    fn leaf(&self, content: String, leaf: Leaf, cache_key: Option<u64>) -> Node {
         let props = &self.props;
         let mut widget = MessageTextWidget::new(
             content,
@@ -264,11 +239,7 @@ impl Shared {
         })
     }
 
-    fn column(
-        &self,
-        blocks: &[Block],
-        level: usize,
-    ) -> Node {
+    fn column(&self, blocks: &[Block], level: usize) -> Node {
         let mut column = boxed().style("display: flex; flex-direction: column");
         let mut previous_bottom = 0.0f32;
         for (index, block) in blocks.iter().enumerate() {
@@ -278,11 +249,7 @@ impl Shared {
             } else {
                 top.max(previous_bottom)
             };
-            let node = self.block(
-                block,
-                level,
-                level == 0 && index + 1 == blocks.len(),
-            );
+            let node = self.block(block, level, level == 0 && index + 1 == blocks.len());
             column = column.child(if gap > 0.0 {
                 node.style(format!("margin-top: {gap}px"))
             } else {
@@ -291,18 +258,12 @@ impl Shared {
             previous_bottom = bottom;
         }
         if previous_bottom > 0.0 {
-            column =
-                column.style(format!("padding-bottom: {previous_bottom}px"));
+            column = column.style(format!("padding-bottom: {previous_bottom}px"));
         }
         column
     }
 
-    fn block(
-        &self,
-        block: &Block,
-        level: usize,
-        last: bool,
-    ) -> Node {
+    fn block(&self, block: &Block, level: usize, last: bool) -> Node {
         let props = &self.props;
         match block {
             Block::Text(text) => {
@@ -350,20 +311,13 @@ impl Shared {
     }
 
     /// A bar flush with the text's left edge, the quoted text 16px in.
-    fn quote(
-        &self,
-        content: &str,
-    ) -> Node {
+    fn quote(&self, content: &str) -> Node {
         let bar = boxed().style(format!(
             "width: {QUOTE_BAR_WIDTH}px; flex: none; border-radius: {QUOTE_BAR_WIDTH}px; background-color: {}",
             hex(QUOTE_BAR_COLOR)
         ));
         let text = self
-            .leaf(
-                content.to_string(),
-                Leaf::plain(&self.props),
-                self.next_key(),
-            )
+            .leaf(content.to_string(), Leaf::plain(&self.props), self.next_key())
             .style("min-width: 0");
         boxed()
             .style("display: flex; flex-direction: row")
@@ -377,50 +331,46 @@ impl Shared {
             )
     }
 
-    fn list(
-        &self,
-        list: &List,
-        level: usize,
-    ) -> Node {
+    fn list(&self, list: &List, level: usize) -> Node {
         let props = &self.props;
-        let line_height = props
-            .line_height
-            .unwrap_or(props.size * 1.2);
+        let line_height = props.line_height.unwrap_or(props.size * 1.2);
+        // The static Discord constants are only paint fallbacks. Resolve the
+        // live token here so list markers follow dynamic color like the text.
+        let marker_color = if props.color == TEXT_DEFAULT {
+            text_default()
+        } else if props.color == TEXT_STRONG {
+            text_strong()
+        } else {
+            props.color
+        };
 
         let digits = (list.start + list.items.len().saturating_sub(1) as u64)
             .to_string()
             .len() as f32;
         let indent = if list.ordered {
-            (digits * 0.6).mul_add(props.size, 0.4 * props.size)
+            0.4 * props.size + digits * 0.6 * props.size
         } else {
             LIST_INDENT
         };
         let mut rows = boxed().style("display: flex; flex-direction: column");
         for (index, item) in list.items.iter().enumerate() {
             let marker = if list.ordered {
-                TextProps::new(
-                    format!("{}.", list.start + index as u64),
-                    props.size,
-                )
-                .color(props.color)
-                .line_height(line_height)
-                .build()
-                .style(format!(
-                    "white-space: nowrap; margin-right: {NUMBER_GAP}px"
-                ))
+                TextProps::new(format!("{}.", list.start + index as u64), props.size)
+                    .color(marker_color)
+                    .line_height(line_height)
+                    .build()
+                    .style(format!("white-space: nowrap; margin-right: {NUMBER_GAP}px"))
             } else {
                 let look = if level == 0 {
-                    format!("background-color: {}", hex(props.color))
+                    format!("background-color: {}", hex(marker_color))
                 } else {
-                    format!("border: 1px solid {}", hex(props.color))
+                    format!("border: 1px solid {}", hex(marker_color))
                 };
                 let top = (line_height - BULLET_SIZE) / 2.0 + 1.0;
                 boxed().style(format!("width: {BULLET_SIZE}px; height: {BULLET_SIZE}px; flex: none; border-radius: {}px; margin-top: {top}px; margin-right: {BULLET_GAP}px; {look}", BULLET_SIZE / 2.0))
             };
             let marker_box = boxed().style(format!("display: flex; flex-direction: row; justify-content: flex-end; flex: none; width: {indent}px")).child(marker);
-            let content = self
-                .column(item, level + 1)
-                .style("flex: 1; min-width: 0");
+            let content = self.column(item, level + 1).style("flex: 1; min-width: 0");
             rows = rows.child(
                 boxed()
                     .style("display: flex; flex-direction: row")
@@ -432,10 +382,7 @@ impl Shared {
     }
 }
 
-const fn margins(
-    block: &Block,
-    first: bool,
-) -> (f32, f32) {
+fn margins(block: &Block, first: bool) -> (f32, f32) {
     match block {
         Block::Text(_) | Block::Subtext(_) => (0.0, 0.0),
         Block::Heading { level, .. } => (

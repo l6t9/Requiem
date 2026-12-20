@@ -1,58 +1,30 @@
+use crate::shell::classes::profile_settings as c;
+use requiem_core::rest::endpoints::users;
+use requiem_core::ui;
+use requiem_ui::components::{Align, StackProps};
+use requiem_ui::components::{ButtonVariant, ModalSize};
+use requiem_ui::components::{HeadingLevel, TextVariant};
 use std::rc::Rc;
 
-use requiem_core::{
-    models::Id,
-    query::QueryClient,
-    rest::{
-        HttpClient,
-        RestError,
-        endpoints::{
-            users,
-            users::CatalogItem,
-        },
-    },
-    state::AppState,
-    ui,
-    ui::{
-        CatalogKind,
-        Fonts,
-        ImageTarget,
-        PendingImage,
-        PendingUpload,
-        ProfileDialog,
-        ProfileDialogState,
-        SettingsUiState,
-        TEXT_DEFAULT,
-        TEXT_SECONDARY,
-        TEXT_STRONG,
-    },
+use requiem_ui::components::{
+    AvatarStatusSize, ButtonProps, HeadingProps, ModalProps, TextProps, avatar_with_status, div,
+    image,
 };
-use requiem_ui::{
-    components::{
-        Align,
-        AvatarStatusSize,
-        ButtonProps,
-        ButtonVariant,
-        HeadingLevel,
-        HeadingProps,
-        ModalProps,
-        ModalSize,
-        StackProps,
-        TextProps,
-        TextVariant,
-        avatar_with_status,
-        div,
-        image,
-    },
-    node::Node,
-    signal::Signal,
-};
+use requiem_ui::node::Node;
+use requiem_ui::signal::Signal;
 
-use crate::shell::classes::profile_settings as c;
+use requiem_core::models::Id;
+use requiem_core::query::QueryClient;
+use requiem_core::rest::endpoints::users::CatalogItem;
+use requiem_core::rest::{HttpClient, RestError};
+use requiem_core::state::AppState;
+use requiem_core::ui::{
+    CatalogKind, Fonts, ImageTarget, PendingImage, PendingUpload, ProfileDialog,
+    ProfileDialogState, SettingsUiState, TEXT_DEFAULT, TEXT_SECONDARY, TEXT_STRONG,
+};
 
 const CATALOG_QUERY_KEY: &str = "collectibles-categories";
 
-#[must_use]
 pub fn build(
     dialog_state: &ProfileDialogState,
     dialog_signal: &Signal<ProfileDialogState>,
@@ -82,21 +54,15 @@ pub fn build(
         ProfileDialog::Image { target, upload } => {
             let body = image_preview(target, &upload, state, fonts);
             let apply = {
-                let (close, draft) = (close.clone(), draft);
+                let (close, draft) = (close.clone(), draft.clone());
                 ButtonProps::default()
                     .variant(ButtonVariant::Primary)
-                    .label(
-                        requiem_i18n::t!("profile-dialogs-apply"),
-                    )
+                    .label(requiem_i18n::t!("profile-dialogs-apply").to_string())
                     .on_click(move || {
                         let upload = upload.clone();
                         draft.update(|d| match target {
-                            ImageTarget::Avatar => {
-                                d.avatar = PendingImage::Set(upload);
-                            }
-                            ImageTarget::Banner => {
-                                d.banner = PendingImage::Set(upload);
-                            }
+                            ImageTarget::Avatar => d.avatar = PendingImage::Set(upload),
+                            ImageTarget::Banner => d.banner = PendingImage::Set(upload),
                         });
                         close();
                     })
@@ -109,10 +75,7 @@ pub fn build(
                     requiem_i18n::t!("profile-dialogs-edit-banner")
                 },
                 body,
-                vec![
-                    cancel(&requiem_i18n::t!("profile-dialogs-cancel")),
-                    apply,
-                ],
+                vec![cancel(&requiem_i18n::t!("profile-dialogs-cancel")), apply],
             )
         }
         ProfileDialog::Catalog(kind) => (
@@ -125,7 +88,7 @@ pub fn build(
     let heading = HeadingProps::default()
         .level(HeadingLevel::H1)
         .variant(TextVariant::HEADING_LG_SEMIBOLD)
-        .content(title)
+        .content(title.to_string())
         .color(TEXT_STRONG)
         .build();
     let dismiss = close.clone();
@@ -164,8 +127,7 @@ fn image_preview(
             avatar_with_status(props, AvatarStatusSize::Px120, None)
         }
         ImageTarget::Banner => {
-            image(Some(upload.preview.clone()), 360.0, 144.0)
-                .class(c::DIALOG_BANNER)
+            image(Some(upload.preview.clone()), 360.0, 144.0).class(c::DIALOG_BANNER)
         }
     };
     StackProps::vertical()
@@ -176,19 +138,16 @@ fn image_preview(
         .children([preview, note])
 }
 
-fn catalog_body(
-    kind: CatalogKind,
-    queries: &QueryClient,
-    http: Option<&HttpClient>,
-) -> Node {
-    let items: Option<Vec<CatalogItem>> = match (kind.collectible_type(), http)
-    {
+fn catalog_body(kind: CatalogKind, queries: &QueryClient, http: Option<&HttpClient>) -> Node {
+    let items: Option<Vec<CatalogItem>> = match (kind.collectible_type(), http) {
         (Some(wanted), Some(http)) => {
             let http = http.clone();
             queries
                 .query_default::<Vec<CatalogItem>, _, RestError>(
                     CATALOG_QUERY_KEY,
-                    move || async move { users::list_catalog(&http).await },
+                    move || async move {
+                        users::list_catalog(&http).await
+                    },
                 )
                 .data
                 .map(|all| {
@@ -222,17 +181,13 @@ fn catalog_body(
             .build()
             .children([
                 TextProps::styled(
-                    requiem_i18n::t!(
-                        "profile-dialogs-nothing-available-here-yet"
-                    ),
+                    requiem_i18n::t!("profile-dialogs-nothing-available-here-yet"),
                     TextVariant::TEXT_MD_NORMAL,
                 )
                 .color(TEXT_STRONG)
                 .build(),
                 TextProps::styled(
-                    requiem_i18n::t!(
-                        "profile-dialogs-this-server-doesn-t-offer-a"
-                    ),
+                    requiem_i18n::t!("profile-dialogs-this-server-doesn-t-offer-a"),
                     TextVariant::TEXT_SM_NORMAL,
                 )
                 .color(TEXT_SECONDARY)

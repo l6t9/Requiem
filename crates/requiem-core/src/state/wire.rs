@@ -1,41 +1,46 @@
-use std::{
-    any,
-    fmt as std_fmt,
-};
-
-use serde::{
-    Deserialize,
-    Deserializer,
-    de::DeserializeOwned,
-};
+use crate::models::channel as models_channel;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
+use std::any;
+use std::fmt as std_fmt;
+
+use crate::models::id::marker::{
+    ChannelMarker, EmojiMarker, GuildMarker, MessageMarker, RoleMarker, UserMarker,
+};
+use crate::models::{
+    Channel, GuildMember, Id, PermissionOverwrite, User,
+    user::{AvatarDecorationData, Collectibles, DisplayNameStyles},
+};
 
 use super::dm_store::DmChannel;
-use crate::models::{
-    Channel,
-    GuildMember,
-    Id,
-    PermissionOverwrite,
-    User,
-    channel as models_channel,
-    id::marker::{
-        ChannelMarker,
-        EmojiMarker,
-        GuildMarker,
-        MessageMarker,
-        RoleMarker,
-        UserMarker,
-    },
-};
 
 pub fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
-    deserializer: D
+    deserializer: D,
 ) -> Result<T, D::Error> {
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
+/// Discord sends snowflakes as numbers on the gateway and as strings in some
+/// REST payloads. An activity should never be dropped over the difference.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SnowflakeText {
+    Text(String),
+    Number(u64),
+}
+
+fn snowflake_text<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Ok(Option::<SnowflakeText>::deserialize(deserializer)?.map(|value| match value {
+        SnowflakeText::Text(text) => text,
+        SnowflakeText::Number(number) => number.to_string(),
+    }))
+}
+
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D
+    deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)
 }
@@ -43,9 +48,7 @@ fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 pub struct Lenient<T>(pub Option<T>);
 
 impl<'de, T: DeserializeOwned> Deserialize<'de> for Lenient<T> {
-    fn deserialize<D: Deserializer<'de>>(
-        deserializer: D
-    ) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let raw = Box::<RawValue>::deserialize(deserializer)?;
         Ok(Self(match serde_json::from_str(raw.get()) {
             Ok(value) => Some(value),
@@ -53,10 +56,7 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Lenient<T> {
                 let shown: String = raw.get().chars().take(300).collect();
                 log::warn!(
                     "gateway: skipped a {} that didn't parse: {err}; json: {shown}",
-                    any::type_name::<T>()
-                        .rsplit("::")
-                        .next()
-                        .unwrap_or("item"),
+                    any::type_name::<T>().rsplit("::").next().unwrap_or("item"),
                 );
                 None
             }
@@ -65,7 +65,7 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Lenient<T> {
 }
 
 pub fn lenient_vec<'de, D: Deserializer<'de>, T: DeserializeOwned>(
-    deserializer: D
+    deserializer: D,
 ) -> Result<Vec<T>, D::Error> {
     Ok(Option::<Vec<Lenient<T>>>::deserialize(deserializer)?
         .unwrap_or_default()
@@ -74,17 +74,59 @@ pub fn lenient_vec<'de, D: Deserializer<'de>, T: DeserializeOwned>(
         .collect())
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Activity {
     #[serde(rename = "type", default, deserialize_with = "nullable")]
     pub kind: u8,
     #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
     pub state: Option<String>,
     #[serde(default)]
+    pub details: Option<String>,
+    #[serde(default)]
     pub emoji: Option<ActivityEmoji>,
+    #[serde(default, deserialize_with = "snowflake_text")]
+    pub application_id: Option<String>,
+    #[serde(default)]
+    pub timestamps: Option<ActivityTimestamps>,
+    #[serde(default)]
+    pub assets: Option<ActivityAssets>,
+    #[serde(default)]
+    pub party: Option<ActivityParty>,
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct ActivityTimestamps {
+    #[serde(default, deserialize_with = "nullable")]
+    pub start: u64,
+    #[serde(default, deserialize_with = "nullable")]
+    pub end: u64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct ActivityAssets {
+    #[serde(default)]
+    pub large_image: Option<String>,
+    #[serde(default)]
+    pub large_text: Option<String>,
+    #[serde(default)]
+    pub small_image: Option<String>,
+    #[serde(default)]
+    pub small_text: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct ActivityParty {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub size: Option<Vec<u32>>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ActivityEmoji {
     #[serde(default)]
     pub name: Option<String>,
@@ -143,7 +185,6 @@ pub struct ReadySupplementalWire {
 }
 
 impl ReadySupplementalWire {
-    #[must_use]
     pub fn into_friends(self) -> Vec<FriendPresence> {
         let Some(merged) = self.merged_presences else {
             return Vec::new();
@@ -160,9 +201,7 @@ impl ReadySupplementalWire {
                     .and_then(|raw| serde_json::from_str(raw.get()).ok());
                 let id = friend.user_id.or_else(|| {
                     let raw = friend.user.as_ref()?;
-                    serde_json::from_str::<PresenceUser>(raw.get())
-                        .ok()
-                        .map(|u| u.id)
+                    serde_json::from_str::<PresenceUser>(raw.get()).ok().map(|u| u.id)
                 })?;
                 Some(FriendPresence {
                     presence: PresenceWire {
@@ -222,10 +261,7 @@ impl TryFrom<GroupIdWire> for GroupId {
 }
 
 impl std_fmt::Display for GroupId {
-    fn fmt(
-        &self,
-        f: &mut std_fmt::Formatter<'_>,
-    ) -> std_fmt::Result {
+    fn fmt(&self, f: &mut std_fmt::Formatter<'_>) -> std_fmt::Result {
         match self {
             Self::Online => f.write_str("online"),
             Self::Offline => f.write_str("offline"),
@@ -258,15 +294,23 @@ pub struct MemberItem {
     pub roles: Vec<Id<RoleMarker>>,
     #[serde(default)]
     pub presence: Option<MemberPresence>,
+    #[serde(default, rename = "avatar_decoration_data")]
+    pub avatar_decoration_data: Option<AvatarDecorationData>,
+    #[serde(default)]
+    pub collectibles: Option<Collectibles>,
+    #[serde(default, rename = "display_name_styles")]
+    pub display_name_styles: Option<DisplayNameStyles>,
 }
 
 impl MemberItem {
-    #[must_use]
     pub fn guild_member(&self) -> GuildMember {
         GuildMember {
             user: self.user.clone(),
             nick: self.nick.clone(),
             roles: self.roles.clone(),
+            avatar_decoration_data: self.avatar_decoration_data.clone(),
+            collectibles: self.collectibles.clone(),
+            display_name_styles: self.display_name_styles.clone(),
         }
     }
 }
@@ -295,7 +339,6 @@ pub struct ListOp {
 }
 
 impl ListOp {
-    #[must_use]
     pub fn range_start(&self) -> usize {
         self.range
             .as_ref()
@@ -338,17 +381,12 @@ pub struct MemberListUpdate {
 }
 
 impl MemberListUpdate {
-    #[must_use]
     pub fn is_sync(&self) -> bool {
-        self.ops
-            .iter()
-            .any(|op| op.op == ListOpKind::Sync)
+        self.ops.iter().any(|op| op.op == ListOpKind::Sync)
     }
 
     pub fn members(&self) -> impl Iterator<Item = &MemberItem> {
-        self.ops
-            .iter()
-            .flat_map(ListOp::members)
+        self.ops.iter().flat_map(ListOp::members)
     }
 }
 
@@ -395,7 +433,6 @@ pub struct ChannelWire {
 }
 
 impl ChannelWire {
-    #[must_use]
     pub fn channel(&self) -> Channel {
         Channel {
             id: self.id,
@@ -404,10 +441,7 @@ impl ChannelWire {
             name: self.name.clone(),
             position: self.position,
             parent_id: self.parent_id,
-            permission_overwrites: self
-                .permission_overwrites
-                .clone()
-                .unwrap_or_default(),
+            permission_overwrites: self.permission_overwrites.clone().unwrap_or_default(),
             flags: self.flags,
             nsfw: self.nsfw,
             last_message_id: self.last_message_id,
@@ -421,18 +455,13 @@ impl ChannelWire {
         }
     }
 
-    #[must_use]
     pub fn dm(&self) -> Option<DmChannel> {
         if !matches!(self.kind, 1 | 3) {
             return None;
         }
         let recipients = match &self.recipient_ids {
             Some(ids) => ids.clone(),
-            None => self
-                .recipients
-                .iter()
-                .map(|user| user.id)
-                .collect(),
+            None => self.recipients.iter().map(|user| user.id).collect(),
         };
         Some(DmChannel {
             id: self.id,
@@ -504,9 +533,7 @@ pub struct MuteConfigWire {
     pub selected_time_window: Option<i64>,
 }
 
-fn lenient_seconds<'de, D: Deserializer<'de>>(
-    deserializer: D
-) -> Result<Option<i64>, D::Error> {
+fn lenient_seconds<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<i64>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     Ok(value.and_then(|v| {
         v.as_i64()
@@ -640,4 +667,61 @@ pub struct ReadyExtras {
     pub notification_flags: Option<u64>,
 
     pub merged_members: Vec<Vec<MergedMember>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Activity;
+
+    #[test]
+    fn rich_presence_keeps_the_fields_an_activity_card_draws() {
+        let activity: Activity = serde_json::from_value(serde_json::json!({
+            "type": 2,
+            "name": "Spotify",
+            "details": "Song",
+            "state": "Artist",
+            "application_id": "1234567890",
+            "timestamps": { "start": 1_700_000_000_000u64, "end": null },
+            "assets": {
+                "large_image": "spotify:ab:cover",
+                "large_text": "Album",
+                "small_image": "small",
+                "small_text": "Small"
+            },
+            "party": { "id": "party", "size": [1, 4] },
+            "emoji": null
+        }))
+        .unwrap();
+
+        assert_eq!(activity.kind, 2);
+        assert_eq!(activity.name.as_deref(), Some("Spotify"));
+        assert_eq!(activity.details.as_deref(), Some("Song"));
+        assert_eq!(activity.state.as_deref(), Some("Artist"));
+        assert_eq!(activity.application_id.as_deref(), Some("1234567890"));
+        assert_eq!(activity.timestamps.unwrap().start, 1_700_000_000_000);
+        let assets = activity.assets.unwrap();
+        assert_eq!(assets.large_image.as_deref(), Some("spotify:ab:cover"));
+        assert_eq!(assets.small_image.as_deref(), Some("small"));
+        assert_eq!(activity.party.unwrap().size, Some(vec![1, 4]));
+    }
+
+    #[test]
+    fn a_numeric_activity_application_id_is_kept_as_a_snowflake() {
+        let activity: Activity = serde_json::from_value(serde_json::json!({
+            "type": 0,
+            "name": "Your Only Move Is HUSTLE",
+            "application_id": 1_080_735_574_593_380_382u64,
+            "assets": { "large_image": "1080814736456826932" }
+        }))
+        .unwrap();
+
+        assert_eq!(
+            activity.application_id.as_deref(),
+            Some("1080735574593380382")
+        );
+        assert_eq!(
+            activity.assets.unwrap().large_image.as_deref(),
+            Some("1080814736456826932")
+        );
+    }
 }

@@ -1,12 +1,7 @@
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use wreq::{
-    header,
-    header::HeaderValue,
-};
+use wreq::header::HeaderValue;
+use wreq::header;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -64,8 +59,7 @@ impl CaptchaChallenge {
         };
         Some(Self {
             service: CaptchaService::from_wire(
-                body.get("captcha_service")
-                    .and_then(Value::as_str),
+                body.get("captcha_service").and_then(Value::as_str),
             )?,
             sitekey: text("captcha_sitekey"),
             rqdata: text("captcha_rqdata"),
@@ -79,7 +73,6 @@ impl CaptchaChallenge {
         })
     }
 
-    #[must_use]
     pub fn is_rejection(&self) -> bool {
         self.reasons
             .iter()
@@ -95,11 +88,7 @@ pub struct CaptchaSolution {
 }
 
 impl CaptchaSolution {
-    #[must_use]
-    pub fn new(
-        challenge: &CaptchaChallenge,
-        key: String,
-    ) -> Self {
+    pub fn new(challenge: &CaptchaChallenge, key: String) -> Self {
         Self {
             key,
             rqtoken: challenge.rqtoken.clone(),
@@ -107,7 +96,6 @@ impl CaptchaSolution {
         }
     }
 
-    #[must_use]
     pub fn header_pairs(&self) -> Vec<(&'static str, String)> {
         let mut pairs = vec![("x-captcha-key", self.key.clone())];
         if let Some(rqtoken) = &self.rqtoken {
@@ -119,10 +107,7 @@ impl CaptchaSolution {
         pairs
     }
 
-    pub fn apply(
-        &self,
-        headers: &mut header::HeaderMap,
-    ) {
+    pub fn apply(&self, headers: &mut header::HeaderMap) {
         let mut put = |name: &'static str, value: &str| {
             if let Ok(value) = HeaderValue::from_str(value) {
                 headers.insert(name, value);
@@ -140,9 +125,8 @@ impl CaptchaSolution {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn parses_an_hcaptcha_enterprise_challenge() {
@@ -178,9 +162,7 @@ mod tests {
             )
             .is_none()
         );
-        assert!(
-            CaptchaChallenge::from_body(&json!({"message": "nope"})).is_none()
-        );
+        assert!(CaptchaChallenge::from_body(&json!({"message": "nope"})).is_none());
     }
 
     #[test]

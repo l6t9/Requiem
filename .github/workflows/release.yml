@@ -297,7 +297,7 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "$REQUIEM_SIGNING_KEY" ] || { echo "::error::secret REQUIEM_SIGNING_KEY is not set"; exit 1; }
-          cli=target/release/requiem-cli
+          cli=target/release/requiem
           zip=$(ls windows-x64/*.zip)
           name=$(basename "$zip")
           v="${VERSION#v}"
@@ -327,4 +327,4 @@ jobs:
       # feed's signature and that the zip it names is there with the promised hash before it goes live.
       - name: Publish to the update server
         if: steps.version.outputs.STABLE == 'true' && vars.UPDATE_BACKEND_BASE != ''
-        run: target/release/requiem-cli release publish backend --base "${{ vars.UPDATE_BACKEND_BASE }}"
+        run: target/release/requiem release publish backend --base "${{ vars.UPDATE_BACKEND_BASE }}"

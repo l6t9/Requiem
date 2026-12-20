@@ -1,50 +1,31 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    rc::Rc,
-};
-
+use crate::classes::text_input as classes_text_input;
+use crate::colors::{TEXT_SECONDARY, TEXT_STRONG};
+use crate::colors;
+use crate::event;
+use crate::font_system;
+use crate::icon_handle;
+use crate::paint as crate_paint;
+use crate::style;
+use crate::widget::primitives;
+use crate::widget;
 use skia_safe::Color;
+use std::cell::RefCell;
 
-use super::{
-    container::div,
-    text::{
-        TextProps,
-        text,
-    },
+use crate::font_system::TextFonts;
+use crate::node::Node;
+use crate::signal::Signal;
+use std::cell::Cell;
+use std::rc::Rc;
+
+use crate::widget::Widget;
+use crate::widget::primitives::{
+    AutocompleteTrigger, ButtonWidget, DynamicAutocomplete, EmojiProvider, MarkdownFeatures,
+    TextInputWidget, TextWidget,
 };
-use crate::{
-    classes::text_input as classes_text_input,
-    colors,
-    colors::{
-        TEXT_SECONDARY,
-        TEXT_STRONG,
-    },
-    event,
-    font_system,
-    font_system::TextFonts,
-    icon_handle,
-    node::Node,
-    paint as crate_paint,
-    signal::Signal,
-    style,
-    widget,
-    widget::{
-        Widget,
-        primitives,
-        primitives::{
-            AutocompleteTrigger,
-            ButtonWidget,
-            DynamicAutocomplete,
-            EmojiProvider,
-            MarkdownFeatures,
-            TextInputWidget,
-            TextWidget,
-        },
-    },
-};
+
+use super::text::{TextProps, text};
+
+use super::container::div;
 
 #[derive(Default)]
 /// Current text after each edit.
@@ -52,7 +33,7 @@ pub struct OnChange(pub Option<Box<dyn FnMut(&str)>>);
 
 impl<F: FnMut(&str) + 'static> From<F> for OnChange {
     fn from(f: F) -> Self {
-        Self(Some(Box::new(f)))
+        OnChange(Some(Box::new(f)))
     }
 }
 
@@ -62,7 +43,7 @@ pub struct OnSubmit(pub Option<Box<dyn FnMut(String)>>);
 
 impl<F: FnMut(String) + 'static> From<F> for OnSubmit {
     fn from(f: F) -> Self {
-        Self(Some(Box::new(f)))
+        OnSubmit(Some(Box::new(f)))
     }
 }
 
@@ -72,21 +53,17 @@ pub struct OnFocusChange(pub Option<Box<dyn FnMut(bool)>>);
 
 impl<F: FnMut(bool) + 'static> From<F> for OnFocusChange {
     fn from(f: F) -> Self {
-        Self(Some(Box::new(f)))
+        OnFocusChange(Some(Box::new(f)))
     }
 }
 
 #[derive(Default)]
 /// Key, Shift, current text. Return `true` to consume the key.
-pub struct KeyHook(
-    pub Option<Box<dyn FnMut(event::NamedKey, bool, &str) -> bool>>,
-);
+pub struct KeyHook(pub Option<Box<dyn FnMut(event::NamedKey, bool, &str) -> bool>>);
 
-impl<F: FnMut(event::NamedKey, bool, &str) -> bool + 'static> From<F>
-    for KeyHook
-{
+impl<F: FnMut(event::NamedKey, bool, &str) -> bool + 'static> From<F> for KeyHook {
     fn from(f: F) -> Self {
-        Self(Some(Box::new(f)))
+        KeyHook(Some(Box::new(f)))
     }
 }
 
@@ -190,7 +167,6 @@ pub struct TextInputProps {
 }
 
 impl TextInputProps {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             font_size: 16.0,
@@ -249,18 +225,15 @@ crate::builder_fields!(TextInputProps {
 });
 
 impl TextInputProps {
-    #[must_use]
     pub fn build(self) -> Node {
         text_input(self)
     }
 
-    #[must_use]
     pub fn build_area(self) -> Node {
         text_area(self)
     }
 }
 
-#[must_use]
 pub fn text_input(props: TextInputProps) -> Node {
     let TextInputProps {
         text: initial_text,
@@ -448,8 +421,7 @@ pub fn text_input(props: TextInputProps) -> Node {
             if trailing.is_some() { 0.0 } else { 12.0 },
         ));
         let widget = widget.with_insets(left, right);
-        let mut inner =
-            Node::new("div", widget).class(classes_text_input::INPUT_INNER);
+        let mut inner = Node::new("div", widget).class(classes_text_input::INPUT_INNER);
         if autofocus {
             inner = inner.wants_focus();
         }
@@ -483,8 +455,7 @@ pub fn text_input(props: TextInputProps) -> Node {
             node = node.wants_focus();
         }
         if multiline {
-            node = node
-                .style(format!("height: {}px", 26 + 21 * rows.unwrap_or(3)));
+            node = node.style(format!("height: {}px", 26 + 21 * rows.unwrap_or(3)));
         }
         node
     };
@@ -496,11 +467,7 @@ pub fn text_input(props: TextInputProps) -> Node {
             CharCountWidget::new(count, max_length.unwrap_or(0), &fonts),
         )
     });
-    if error.is_none()
-        && helper_text.is_none()
-        && counter.is_none()
-        && !has_error
-    {
+    if error.is_none() && helper_text.is_none() && counter.is_none() && !has_error {
         return input_box;
     }
 
@@ -517,7 +484,7 @@ pub fn text_input(props: TextInputProps) -> Node {
                 content: helper,
                 size: 12.0,
                 color: TEXT_SECONDARY,
-                fonts: Some(fonts),
+                fonts: Some(fonts.clone()),
                 ..Default::default()
             }));
         }
@@ -526,8 +493,7 @@ pub fn text_input(props: TextInputProps) -> Node {
             helper_row = helper_row.child(counter);
         }
         if disabled {
-            helper_row =
-                helper_row.class(classes_text_input::INPUT_BOX_DISABLED);
+            helper_row = helper_row.class(classes_text_input::INPUT_BOX_DISABLED);
         }
         field = field.child(helper_row);
     }
@@ -547,12 +513,10 @@ pub fn input_accessory(
 }
 
 pub fn input_leading_icon(icon_path: impl icon_handle::IconPath) -> Node {
-    div()
-        .class(classes_text_input::LEADING_ICON)
-        .child(
-            super::icon::icon(icon_path, TEXT_STRONG)
-                .class(classes_text_input::LEADING_ICON_GLYPH),
-        )
+    div().class(classes_text_input::LEADING_ICON).child(
+        super::icon::icon(icon_path, TEXT_STRONG)
+            .class(classes_text_input::LEADING_ICON_GLYPH),
+    )
 }
 
 struct CharCountWidget {
@@ -565,11 +529,7 @@ struct CharCountWidget {
 }
 
 impl CharCountWidget {
-    fn new(
-        count: Rc<Cell<usize>>,
-        max: usize,
-        fonts: &TextFonts,
-    ) -> Self {
+    fn new(count: Rc<Cell<usize>>, max: usize, fonts: &TextFonts) -> Self {
         let make = |t: String| {
             TextWidget::new(
                 t,
@@ -612,13 +572,10 @@ impl Widget for CharCountWidget {
                 .borrow_mut()
                 .set_text(format!("{n}/ {}", self.max));
         }
-        self.label
-            .borrow()
-            .paint(canvas, rect, style);
+        self.label.borrow().paint(canvas, rect, style);
     }
 }
 
-#[must_use]
 pub fn text_area(props: TextInputProps) -> Node {
     text_input(TextInputProps {
         multiline: true,

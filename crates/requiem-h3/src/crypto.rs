@@ -1,45 +1,23 @@
-use std::{
-    any::Any,
-    collections::VecDeque,
-    env,
-    ffi,
-    ffi::c_int,
-    ptr,
-    slice,
-    sync::{
-        Arc,
-        OnceLock,
-    },
-};
+use btls::error::ErrorStack;
+use btls::ssl;
+use btls::x509;
+use std::any::Any;
+use std::collections::VecDeque;
+use std::env;
+use std::ffi::c_int;
+use std::ffi;
+use std::ptr;
+use std::slice;
+use std::sync::{Arc, OnceLock};
 
-use btls::{
-    error::ErrorStack,
-    ssl,
-    x509,
-};
 use bytes::BytesMut;
 use foreign_types::ForeignType;
-use quinn_proto::{
-    ConnectError,
-    ConnectionId,
-    Side,
-    TransportError,
-    TransportErrorCode,
-    crypto::{
-        self,
-        CryptoError,
-        ExportKeyingMaterialError,
-        HeaderKey,
-        KeyPair,
-        Keys,
-        PacketKey,
-    },
-    transport_parameters::TransportParameters,
+use quinn_proto::crypto::{
+    self, CryptoError, ExportKeyingMaterialError, HeaderKey, KeyPair, Keys, PacketKey,
 };
-use ring::{
-    aead,
-    hkdf,
-};
+use quinn_proto::transport_parameters::TransportParameters;
+use quinn_proto::{ConnectError, ConnectionId, Side, TransportError, TransportErrorCode};
+use ring::{aead, hkdf};
 
 pub type SslFactory =
     dyn Fn(&str) -> Result<(ssl::Ssl, Option<Vec<u8>>), String> + Send + Sync;
@@ -67,9 +45,8 @@ impl crypto::ClientConfig for ClientConfig {
         }
         let (ssl, remembered) = (self.ssl)(server_name)
             .map_err(|_| ConnectError::InvalidServerName(server_name.into()))?;
-        let remembered = remembered.and_then(|bytes| {
-            TransportParameters::read(Side::Client, &mut &bytes[..]).ok()
-        });
+        let remembered = remembered
+            .and_then(|bytes| TransportParameters::read(Side::Client, &mut &bytes[..]).ok());
         Ok(Box::new(Session::new(
             ssl,
             (self.params)(params),
@@ -105,13 +82,7 @@ fn ex_index() -> c_int {
     // SAFETY: SSL_get_ex_new_index only reserves an ex-data slot; the null pointers and absent
     // callbacks are its documented "no argument, no free function" values.
     *INDEX.get_or_init(|| unsafe {
-        btls_sys::SSL_get_ex_new_index(
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            None,
-            None,
-        )
+        btls_sys::SSL_get_ex_new_index(0, ptr::null_mut(), ptr::null_mut(), None, None)
     })
 }
 
@@ -178,14 +149,12 @@ unsafe extern "C" fn add_handshake_data(
     let state = unsafe { shared(ssl) };
     match state.events.back_mut() {
         Some(Event::Data(existing)) => existing.extend_from_slice(bytes),
-        _ => state
-            .events
-            .push_back(Event::Data(bytes.to_vec())),
+        _ => state.events.push_back(Event::Data(bytes.to_vec())),
     }
     1
 }
 
-const unsafe extern "C" fn flush_flight(_ssl: *mut btls_sys::SSL) -> c_int {
+unsafe extern "C" fn flush_flight(_ssl: *mut btls_sys::SSL) -> c_int {
     1
 }
 
@@ -209,16 +178,12 @@ static METHOD: btls_sys::SSL_QUIC_METHOD = btls_sys::SSL_QUIC_METHOD {
 };
 
 impl Shared {
-    fn maybe_keys(
-        &mut self,
-        level: usize,
-    ) {
-        if let (Some(read), Some(write)) =
-            (&self.read[level], &self.write[level])
-            && let Some(keys) = keys_from_secrets(write, read) {
-                self.events
-                    .push_back(Event::Keys(Box::new(keys)));
+    fn maybe_keys(&mut self, level: usize) {
+        if let (Some(read), Some(write)) = (&self.read[level], &self.write[level]) {
+            if let Some(keys) = keys_from_secrets(write, read) {
+                self.events.push_back(Event::Keys(Box::new(keys)));
             }
+        }
     }
 }
 
@@ -240,11 +205,7 @@ pub struct Session {
 unsafe impl Sync for Session {}
 
 impl Session {
-    fn new(
-        ssl: ssl::Ssl,
-        params: Vec<u8>,
-        remembered: Option<TransportParameters>,
-    ) -> Self {
+    fn new(ssl: ssl::Ssl, params: Vec<u8>, remembered: Option<TransportParameters>) -> Self {
         let mut shared = Box::new(Shared::default());
         // SAFETY: `raw` comes from the live `ssl` this session owns. `shared` is boxed, so the
         // ex-data pointer stays valid for as long as the session, which owns both. `METHOD` is a
@@ -260,11 +221,7 @@ impl Session {
             btls_sys::SSL_set_quic_use_legacy_codepoint(raw, 0);
             assert_eq!(btls_sys::SSL_set_quic_method(raw, &METHOD), 1);
             assert_eq!(
-                btls_sys::SSL_set_quic_transport_params(
-                    raw,
-                    params.as_ptr(),
-                    params.len()
-                ),
+                btls_sys::SSL_set_quic_transport_params(raw, params.as_ptr(), params.len()),
                 1
             );
         }
@@ -287,26 +244,24 @@ impl Session {
         let mut len = 0;
         // SAFETY: `self.raw()` is the live SSL owned by this session and the out-pointers are valid
         // locals.
-        unsafe {
-            btls_sys::SSL_get0_alpn_selected(self.raw(), &mut data, &mut len);
-        };
-        (!data.is_null() && len > 0).then(|| {
+        unsafe { btls_sys::SSL_get0_alpn_selected(self.raw(), &mut data, &mut len) };
+        (!data.is_null() && len > 0)
             // SAFETY: when `data` is non-null BoringSSL returns `len` bytes owned by the SSL, valid
             // until the next SSL call; they are copied out before then.
-            unsafe { slice::from_raw_parts(data, len as usize) }.to_vec()
-        })
+            .then(|| unsafe { slice::from_raw_parts(data, len as usize) }.to_vec())
     }
 
     fn fail(&self) -> TransportError {
-        if env::var_os("H3_DEBUG").is_some()
-            && let Some(chain) = self.ssl.peer_cert_chain() {
+        if env::var_os("H3_DEBUG").is_some() {
+            if let Some(chain) = self.ssl.peer_cert_chain() {
                 for cert in chain {
                     let name = |n: &x509::X509NameRef| {
                         n.entries()
                             .map(|e| {
                                 e.data()
                                     .as_utf8()
-                                    .map_or_default(|s| s.to_string())
+                                    .map(|s| s.to_string())
+                                    .unwrap_or_default()
                             })
                             .collect::<Vec<_>>()
                             .join("/")
@@ -318,6 +273,7 @@ impl Session {
                     );
                 }
             }
+        }
         TransportError {
             code: TransportErrorCode::crypto(self.shared.alert.unwrap_or(80)),
             frame: None,
@@ -348,8 +304,7 @@ impl Session {
                         return Err(self.fail());
                     }
                 }
-            } else if btls_sys::SSL_process_quic_post_handshake(self.raw()) != 1
-            {
+            } else if btls_sys::SSL_process_quic_post_handshake(self.raw()) != 1 {
                 return Err(self.fail());
             }
         }
@@ -358,11 +313,7 @@ impl Session {
 }
 
 impl crypto::Session for Session {
-    fn initial_keys(
-        &self,
-        dst_cid: &ConnectionId,
-        side: Side,
-    ) -> Keys {
+    fn initial_keys(&self, dst_cid: &ConnectionId, side: Side) -> Keys {
         initial_keys(dst_cid, side)
     }
 
@@ -399,48 +350,29 @@ impl crypto::Session for Session {
         unsafe { btls_sys::SSL_in_init(self.raw()) != 0 }
     }
 
-    fn read_handshake(
-        &mut self,
-        buf: &[u8],
-    ) -> Result<bool, TransportError> {
+    fn read_handshake(&mut self, buf: &[u8]) -> Result<bool, TransportError> {
         // SAFETY: `self.raw()` is the live SSL owned by this session. `buf` is valid for
         // `buf.len()` bytes, which BoringSSL copies into its own buffer.
         unsafe {
             let level = btls_sys::SSL_quic_read_level(self.raw());
-            if btls_sys::SSL_provide_quic_data(
-                self.raw(),
-                level,
-                buf.as_ptr(),
-                buf.len(),
-            ) != 1
-            {
+            if btls_sys::SSL_provide_quic_data(self.raw(), level, buf.as_ptr(), buf.len()) != 1 {
                 return Err(self.fail());
             }
         }
         self.advance()?;
-        if !self.delivered_handshake_data
-            && (self.alpn().is_some() || !self.is_handshaking())
-        {
+        if !self.delivered_handshake_data && (self.alpn().is_some() || !self.is_handshaking()) {
             self.delivered_handshake_data = true;
             return Ok(true);
         }
         Ok(false)
     }
 
-    fn transport_parameters(
-        &self
-    ) -> Result<Option<TransportParameters>, TransportError> {
+    fn transport_parameters(&self) -> Result<Option<TransportParameters>, TransportError> {
         let mut data = ptr::null();
         let mut len = 0;
         // SAFETY: `self.raw()` is the live SSL owned by this session and the out-pointers are valid
         // locals.
-        unsafe {
-            btls_sys::SSL_get_peer_quic_transport_params(
-                self.raw(),
-                &mut data,
-                &mut len,
-            );
-        };
+        unsafe { btls_sys::SSL_get_peer_quic_transport_params(self.raw(), &mut data, &mut len) };
         if data.is_null() || len == 0 {
             return Ok(self.remembered);
         }
@@ -452,10 +384,7 @@ impl crypto::Session for Session {
             .map_err(Into::into)
     }
 
-    fn write_handshake(
-        &mut self,
-        buf: &mut Vec<u8>,
-    ) -> Option<Keys> {
+    fn write_handshake(&mut self, buf: &mut Vec<u8>) -> Option<Keys> {
         if !self.started {
             self.started = true;
             let _ = self.advance();
@@ -463,25 +392,19 @@ impl crypto::Session for Session {
         loop {
             match self.shared.events.front() {
                 Some(Event::Data(_)) => {
-                    if let Some(Event::Data(data)) =
-                        self.shared.events.pop_front()
-                    {
+                    if let Some(Event::Data(data)) = self.shared.events.pop_front() {
                         buf.extend_from_slice(&data);
                     }
                 }
 
                 Some(Event::Keys(_)) if !buf.is_empty() => return None,
                 Some(Event::Keys(_)) => {
-                    let Some(Event::Keys(keys)) =
-                        self.shared.events.pop_front()
-                    else {
+                    let Some(Event::Keys(keys)) = self.shared.events.pop_front() else {
                         unreachable!()
                     };
                     if self.one_rtt.is_none()
-                        && self.shared.write[LEVEL_APPLICATION as usize]
-                            .is_some()
-                        && self.shared.read[LEVEL_APPLICATION as usize]
-                            .is_some()
+                        && self.shared.write[LEVEL_APPLICATION as usize].is_some()
+                        && self.shared.read[LEVEL_APPLICATION as usize].is_some()
                     {
                         self.one_rtt = Some((
                             self.shared.write[LEVEL_APPLICATION as usize]
@@ -511,35 +434,25 @@ impl crypto::Session for Session {
         })
     }
 
-    fn is_valid_retry(
-        &self,
-        orig_dst_cid: &ConnectionId,
-        header: &[u8],
-        payload: &[u8],
-    ) -> bool {
+    fn is_valid_retry(&self, orig_dst_cid: &ConnectionId, header: &[u8], payload: &[u8]) -> bool {
         const KEY: [u8; 16] = [
-            0xBE, 0x0C, 0x69, 0x0B, 0x9F, 0x66, 0x57, 0x5A, 0x1D, 0x76, 0x6B,
-            0x54, 0xE3, 0x68, 0xC8, 0x4E,
+            0xbe, 0x0c, 0x69, 0x0b, 0x9f, 0x66, 0x57, 0x5a, 0x1d, 0x76, 0x6b, 0x54, 0xe3, 0x68,
+            0xc8, 0x4e,
         ];
         const NONCE: [u8; 12] = [
-            0x46, 0x15, 0x99, 0xD3, 0x5D, 0x63, 0x2B, 0xF2, 0x23, 0x98, 0x25,
-            0xBB,
+            0x46, 0x15, 0x99, 0xd3, 0x5d, 0x63, 0x2b, 0xf2, 0x23, 0x98, 0x25, 0xbb,
         ];
 
         if payload.len() < 16 {
             return false;
         }
         let (body, tag) = payload.split_at(payload.len() - 16);
-        let mut aad = Vec::with_capacity(
-            1 + orig_dst_cid.len() + header.len() + body.len(),
-        );
+        let mut aad = Vec::with_capacity(1 + orig_dst_cid.len() + header.len() + body.len());
         aad.push(orig_dst_cid.len() as u8);
         aad.extend_from_slice(orig_dst_cid);
         aad.extend_from_slice(header);
         aad.extend_from_slice(body);
-        let key = aead::LessSafeKey::new(
-            aead::UnboundKey::new(&aead::AES_128_GCM, &KEY).unwrap(),
-        );
+        let key = aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_128_GCM, &KEY).unwrap());
         let Ok(expected) = key.seal_in_place_separate_tag(
             aead::Nonce::assume_unique_for_key(NONCE),
             aead::Aad::from(&aad[..]),
@@ -585,11 +498,7 @@ impl hkdf::KeyType for Len {
     }
 }
 
-fn expand_label(
-    prk: &hkdf::Prk,
-    label: &str,
-    out: &mut [u8],
-) {
+fn expand_label(prk: &hkdf::Prk, label: &str, out: &mut [u8]) {
     let full = [b"tls13 ".as_slice(), label.as_bytes()].concat();
     let length = (out.len() as u16).to_be_bytes();
     let label_len = [full.len() as u8];
@@ -600,14 +509,10 @@ fn expand_label(
         .expect("fill");
 }
 
-#[must_use]
-pub fn initial_keys(
-    dst_cid: &ConnectionId,
-    side: Side,
-) -> Keys {
+pub fn initial_keys(dst_cid: &ConnectionId, side: Side) -> Keys {
     const SALT: [u8; 20] = [
-        0x38, 0x76, 0x2C, 0xF7, 0xF5, 0x59, 0x34, 0xB3, 0x4D, 0x17, 0x9A, 0xE6,
-        0xA4, 0xC8, 0x0C, 0xAD, 0xCC, 0xBB, 0x7F, 0x0A,
+        0x38, 0x76, 0x2c, 0xf7, 0xf5, 0x59, 0x34, 0xb3, 0x4d, 0x17, 0x9a, 0xe6, 0xa4, 0xc8, 0x0c,
+        0xad, 0xcc, 0xbb, 0x7f, 0x0a,
     ];
     let initial = hkdf::Salt::new(hkdf::HKDF_SHA256, &SALT).extract(dst_cid);
     let derive = |label: &str| {
@@ -627,10 +532,7 @@ pub fn initial_keys(
     keys_from_secrets(&local, &remote).expect("initial keys")
 }
 
-#[must_use]
-pub fn keys_for_secret(
-    secret: &[u8]
-) -> Option<(Box<dyn HeaderKey>, Box<dyn PacketKey>)> {
+pub fn keys_for_secret(secret: &[u8]) -> Option<(Box<dyn HeaderKey>, Box<dyn PacketKey>)> {
     let secret = Secret {
         cipher: if secret.len() == 48 { 0x1302 } else { 0x1301 },
         secret: secret.to_vec(),
@@ -641,10 +543,7 @@ pub fn keys_for_secret(
     ))
 }
 
-fn keys_from_secrets(
-    local: &Secret,
-    remote: &Secret,
-) -> Option<Keys> {
+fn keys_from_secrets(local: &Secret, remote: &Secret) -> Option<Keys> {
     Some(Keys {
         header: KeyPair {
             local: Box::new(HeaderKeys::new(local)?),
@@ -658,7 +557,7 @@ fn keys_from_secrets(
 }
 
 fn algorithms(
-    cipher: u16
+    cipher: u16,
 ) -> Option<(
     &'static aead::Algorithm,
     &'static aead::quic::Algorithm,
@@ -702,23 +601,15 @@ impl PacketKeys {
         let mut iv = [0u8; 12];
         expand_label(&prk, "quic iv", &mut iv);
         Some(Self {
-            key: aead::LessSafeKey::new(
-                aead::UnboundKey::new(aead_alg, &key).ok()?,
-            ),
+            key: aead::LessSafeKey::new(aead::UnboundKey::new(aead_alg, &key).ok()?),
             iv,
             chacha: secret.cipher == 0x1303,
         })
     }
 
-    fn nonce(
-        &self,
-        packet: u64,
-    ) -> aead::Nonce {
+    fn nonce(&self, packet: u64) -> aead::Nonce {
         let mut nonce = self.iv;
-        for (byte, pn) in nonce[4..]
-            .iter_mut()
-            .zip(packet.to_be_bytes())
-        {
+        for (byte, pn) in nonce[4..].iter_mut().zip(packet.to_be_bytes()) {
             *byte ^= pn;
         }
         aead::Nonce::assume_unique_for_key(nonce)
@@ -726,22 +617,13 @@ impl PacketKeys {
 }
 
 impl PacketKey for PacketKeys {
-    fn encrypt(
-        &self,
-        packet: u64,
-        buf: &mut [u8],
-        header_len: usize,
-    ) {
+    fn encrypt(&self, packet: u64, buf: &mut [u8], header_len: usize) {
         let (header, payload_and_tag) = buf.split_at_mut(header_len);
-        let (payload, tag_out) = payload_and_tag
-            .split_at_mut(payload_and_tag.len() - self.tag_len());
+        let (payload, tag_out) =
+            payload_and_tag.split_at_mut(payload_and_tag.len() - self.tag_len());
         let tag = self
             .key
-            .seal_in_place_separate_tag(
-                self.nonce(packet),
-                aead::Aad::from(&*header),
-                payload,
-            )
+            .seal_in_place_separate_tag(self.nonce(packet), aead::Aad::from(&*header), payload)
             .expect("seal");
         tag_out.copy_from_slice(tag.as_ref());
     }
@@ -793,18 +675,13 @@ impl HeaderKeys {
         })
     }
 
-    fn apply(
-        &self,
-        pn_offset: usize,
-        packet: &mut [u8],
-        decrypting: bool,
-    ) {
+    fn apply(&self, pn_offset: usize, packet: &mut [u8], decrypting: bool) {
         let sample_len = self.key.algorithm().sample_len();
         let mask = self
             .key
             .new_mask(&packet[pn_offset + 4..pn_offset + 4 + sample_len])
             .expect("sample length");
-        let low_bits = if packet[0] & 0x80 != 0 { 0x0F } else { 0x1F };
+        let low_bits = if packet[0] & 0x80 != 0 { 0x0f } else { 0x1f };
         if decrypting {
             packet[0] ^= mask[0] & low_bits;
         }
@@ -819,19 +696,11 @@ impl HeaderKeys {
 }
 
 impl HeaderKey for HeaderKeys {
-    fn decrypt(
-        &self,
-        pn_offset: usize,
-        packet: &mut [u8],
-    ) {
+    fn decrypt(&self, pn_offset: usize, packet: &mut [u8]) {
         self.apply(pn_offset, packet, true);
     }
 
-    fn encrypt(
-        &self,
-        pn_offset: usize,
-        packet: &mut [u8],
-    ) {
+    fn encrypt(&self, pn_offset: usize, packet: &mut [u8]) {
         self.apply(pn_offset, packet, false);
     }
 

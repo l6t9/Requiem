@@ -1,45 +1,19 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    }, collections::{
-        HashMap, hash_map::DefaultHasher,
-    }, fmt::Write, hash::{
-        Hash,
-        Hasher,
-    }, mem, rc::Rc,
-};
+use crate::style;
+use std::cell::{Cell, RefCell};
+use std::collections::hash_map::DefaultHasher;
+use std::collections;
+use std::hash::Hash;
+use std::hash::Hasher;
+use std::mem;
+use std::rc::Rc;
 
-use skia_safe::{
-    Canvas,
-    Color,
-    Font,
-    Paint,
-    PaintStyle,
-    Rect,
-};
-use slotmap::{
-    Key,
-    KeyData,
-};
+use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, Rect};
+use slotmap::{Key, KeyData};
 
-use crate::{
-    paint,
-    signal::{
-        Signal,
-        signal,
-    },
-    style,
-    style::cascade::{
-        self,
-        MatchedRule,
-    },
-    widget::{
-        AbsoluteRect,
-        WidgetId,
-        WidgetTree,
-    },
-};
+use crate::paint;
+use crate::signal::{Signal, signal};
+use crate::style::cascade::{self, MatchedRule};
+use crate::widget::{AbsoluteRect, WidgetId, WidgetTree};
 
 pub const EXCLUDED_DOM_ID: &str = "devtools-panel";
 
@@ -103,10 +77,7 @@ pub struct Details {
 }
 
 impl PartialEq for Details {
-    fn eq(
-        &self,
-        other: &Self,
-    ) -> bool {
+    fn eq(&self, other: &Self) -> bool {
         self.fingerprint == other.fingerprint
     }
 }
@@ -178,7 +149,6 @@ pub fn request_stats() {
     paint::request_repaint();
 }
 
-#[must_use]
 pub fn take_stats_wanted() -> bool {
     STATS_WANTED.with(|w| w.replace(false))
 }
@@ -210,7 +180,6 @@ pub fn set_highlight(id: Option<u64>) {
     }
 }
 
-#[must_use]
 pub fn take_highlight_dirty() -> bool {
     HIGHLIGHT_DIRTY.with(|d| d.replace(false))
 }
@@ -245,7 +214,6 @@ fn raw(id: WidgetId) -> u64 {
     id.data().as_ffi()
 }
 
-#[must_use]
 pub fn service(tree: &WidgetTree) -> bool {
     let (want_snapshot, want_details, want_tokens) = REQUESTS.with(|r| {
         let mut r = r.borrow_mut();
@@ -266,9 +234,7 @@ pub fn service(tree: &WidgetTree) -> bool {
     if want_snapshot {
         let next = take_snapshot(tree);
 
-        if SNAPSHOT
-            .with(|s| s.with_untracked(|prev| prev.as_deref() != Some(&next)))
-        {
+        if SNAPSHOT.with(|s| s.with_untracked(|prev| prev.as_deref() != Some(&next))) {
             SNAPSHOT.with(|s| s.set(Some(Rc::new(next))));
             published = true;
         }
@@ -298,22 +264,13 @@ fn short(text: &str) -> String {
         .map(|c| if c == '\n' { ' ' } else { c })
         .collect();
     if flat.chars().count() > 60 {
-        format!(
-            "{}…",
-            flat.chars()
-                .take(60)
-                .collect::<String>()
-        )
+        format!("{}…", flat.chars().take(60).collect::<String>())
     } else {
         flat
     }
 }
 
-fn entry_of(
-    tree: &WidgetTree,
-    id: WidgetId,
-    depth: u16,
-) -> NodeEntry {
+fn entry_of(tree: &WidgetTree, id: WidgetId, depth: u16) -> NodeEntry {
     let node = &tree.nodes[id];
     let text = node
         .widget
@@ -338,17 +295,11 @@ fn entry_of(
 }
 
 fn take_snapshot(tree: &WidgetTree) -> Snapshot {
-    fn walk(
-        tree: &WidgetTree,
-        id: WidgetId,
-        depth: u16,
-        out: &mut Snapshot,
-    ) {
+    fn walk(tree: &WidgetTree, id: WidgetId, depth: u16, out: &mut Snapshot) {
         if tree.nodes[id].dom_id.as_deref() == Some(EXCLUDED_DOM_ID) {
             return;
         }
-        out.nodes
-            .push(entry_of(tree, id, depth));
+        out.nodes.push(entry_of(tree, id, depth));
         out.total += 1;
         for &child in &tree.nodes[id].children {
             walk(tree, child, depth + 1, out);
@@ -378,11 +329,7 @@ fn dim(d: taffy::Dimension) -> String {
     format!("{d:?}").replace("Dimension::", "")
 }
 
-fn push(
-    out: &mut Vec<(String, String)>,
-    name: &str,
-    value: impl Into<String>,
-) {
+fn push(out: &mut Vec<(String, String)>, name: &str, value: impl Into<String>) {
     out.push((name.to_string(), value.into()));
 }
 
@@ -490,16 +437,10 @@ fn computed_values(style: &style::ComputedStyle) -> Vec<(String, String)> {
     v
 }
 
-fn node_details(
-    tree: &WidgetTree,
-    id: WidgetId,
-) -> Option<Details> {
+fn node_details(tree: &WidgetTree, id: WidgetId) -> Option<Details> {
     let node = tree.nodes.get(id)?;
     let rects = paint::all_absolute_rects(tree);
-    let rect = rects
-        .get(&id)
-        .copied()
-        .unwrap_or_default();
+    let rect = rects.get(&id).copied().unwrap_or_default();
     let layout = &node.layout;
     let box_model = BoxModel {
         width: layout.size.width,
@@ -548,16 +489,12 @@ fn node_details(
     push(
         &mut props,
         "hovered",
-        tree.hovered_path
-            .contains(&id)
-            .to_string(),
+        tree.hovered_path.contains(&id).to_string(),
     );
     push(
         &mut props,
         "active",
-        tree.active_path
-            .contains(&id)
-            .to_string(),
+        tree.active_path.contains(&id).to_string(),
     );
     push(
         &mut props,
@@ -567,9 +504,7 @@ fn node_details(
     push(
         &mut props,
         "text input",
-        node.widget
-            .wants_text_input()
-            .to_string(),
+        node.widget.wants_text_input().to_string(),
     );
     push(
         &mut props,
@@ -632,23 +567,13 @@ fn node_details(
     })
 }
 
-pub fn pick_hover(
-    tree: &WidgetTree,
-    x: f32,
-    y: f32,
-) {
-    let hit =
-        paint::hit_test_all(tree, x, y).filter(|&id| !inside_panel(tree, id));
+pub fn pick_hover(tree: &WidgetTree, x: f32, y: f32) {
+    let hit = paint::hit_test_all(tree, x, y).filter(|&id| !inside_panel(tree, id));
     set_highlight(hit.map(raw));
 }
 
-#[must_use]
-pub fn pick_click(
-    tree: &WidgetTree,
-    x: f32,
-    y: f32,
-) -> bool {
-    if !PICKING.with(Signal::peek) {
+pub fn pick_click(tree: &WidgetTree, x: f32, y: f32) -> bool {
+    if !PICKING.with(|p| p.peek()) {
         return false;
     }
     let hit = paint::hit_test_all(tree, x, y);
@@ -666,10 +591,7 @@ pub fn pick_click(
     true
 }
 
-fn inside_panel(
-    tree: &WidgetTree,
-    mut id: WidgetId,
-) -> bool {
+fn inside_panel(tree: &WidgetTree, mut id: WidgetId) -> bool {
     loop {
         if tree.nodes[id].dom_id.as_deref() == Some(EXCLUDED_DOM_ID) {
             return true;
@@ -681,12 +603,7 @@ fn inside_panel(
     }
 }
 
-pub fn paint_highlight(
-    tree: &WidgetTree,
-    canvas: &Canvas,
-    font: &Font,
-    scale: f32,
-) {
+pub fn paint_highlight(tree: &WidgetTree, canvas: &Canvas, font: &Font, scale: f32) {
     if OUTLINES.with(Cell::get) {
         paint_outlines(tree, canvas, scale);
     }
@@ -756,7 +673,7 @@ pub fn paint_highlight(
         label.push('.');
         label.push_str(class);
     }
-    let _ = write!(label, "  {} × {}", width.round(), height.round());
+    label.push_str(&format!("  {} × {}", width.round(), height.round()));
     let (text_w, _) = font.measure_str(&label, None);
     let pad = 6.0;
     let h = 22.0;
@@ -766,8 +683,7 @@ pub fn paint_highlight(
         border_box.bottom + 4.0
     };
     let label_x = border_box.left.max(0.0);
-    let label_rect =
-        Rect::from_xywh(label_x, label_y, f32::mul_add(pad, 2.0, text_w), h);
+    let label_rect = Rect::from_xywh(label_x, label_y, text_w + pad * 2.0, h);
     fill(canvas, label_rect, Color::from_argb(240, 36, 36, 41));
     let mut text_paint = Paint::default();
     text_paint.set_color(Color::from_argb(255, 255, 255, 255));
@@ -776,39 +692,33 @@ pub fn paint_highlight(
     canvas.restore();
 }
 
-fn paint_outlines(
-    tree: &WidgetTree,
-    canvas: &Canvas,
-    scale: f32,
-) {
+fn paint_outlines(tree: &WidgetTree, canvas: &Canvas, scale: f32) {
     fn walk(
         tree: &WidgetTree,
         id: WidgetId,
         depth: u32,
-        rects: &HashMap<WidgetId, AbsoluteRect>,
+        rects: &collections::HashMap<WidgetId, AbsoluteRect>,
         canvas: &Canvas,
         paint: &mut Paint,
     ) {
         if tree.nodes[id].dom_id.as_deref() == Some(EXCLUDED_DOM_ID) {
             return;
         }
-        if let Some(rect) = rects.get(&id)
-            && rect.width > 0.0
-            && rect.height > 0.0
-        {
-            let hsv =
-                skia_safe::HSV::from(((depth * 47 % 360) as f32, 0.65, 1.0));
-            let c = hsv.to_color(150);
-            paint.set_color(c);
-            canvas.draw_rect(
-                Rect::from_xywh(
-                    rect.x + 0.5,
-                    rect.y + 0.5,
-                    (rect.width - 1.0).max(0.0),
-                    (rect.height - 1.0).max(0.0),
-                ),
-                paint,
-            );
+        if let Some(rect) = rects.get(&id) {
+            if rect.width > 0.0 && rect.height > 0.0 {
+                let hsv = skia_safe::HSV::from(((depth * 47 % 360) as f32, 0.65, 1.0));
+                let c = hsv.to_color(150);
+                paint.set_color(c);
+                canvas.draw_rect(
+                    Rect::from_xywh(
+                        rect.x + 0.5,
+                        rect.y + 0.5,
+                        (rect.width - 1.0).max(0.0),
+                        (rect.height - 1.0).max(0.0),
+                    ),
+                    paint,
+                );
+            }
         }
         for &child in &tree.nodes[id].children {
             walk(tree, child, depth + 1, rects, canvas, paint);

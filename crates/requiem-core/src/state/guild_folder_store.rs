@@ -1,43 +1,16 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::{
-        HashMap,
-        HashSet,
-    },
-    rc::Rc,
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use requiem_ui::timer;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use requiem_ui::{
-    signal::{
-        Signal,
-        signal,
-    },
-    timer,
-};
+use requiem_ui::signal::{Signal, signal};
 
-use super::{
-    Action,
-    Store,
-};
-use crate::{
-    models::{
-        Guild,
-        Id,
-        id::marker::GuildMarker,
-    },
-    rest::endpoints::user_settings::{
-        self,
-        GuildFolderSettings,
-    },
-    state::wire::LegacyFolderWire,
-};
+use super::{Action, Store};
+use crate::models::id::marker::GuildMarker;
+use crate::models::{Guild, Id};
+use crate::rest::endpoints::user_settings::{self, GuildFolderSettings};
+use crate::state::wire::LegacyFolderWire;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuildFolder {
@@ -75,10 +48,7 @@ struct Motion {
     generation: Cell<u64>,
 }
 
-fn list_style(
-    progress: f32,
-    rows: usize,
-) -> String {
+fn list_style(progress: f32, rows: usize) -> String {
     if progress <= 0.0 {
         "display: none".to_string()
     } else {
@@ -86,20 +56,13 @@ fn list_style(
     }
 }
 
-fn tween(
-    motion: Rc<Motion>,
-    from: f32,
-    to: f32,
-    start: Instant,
-    generation: u64,
-) {
+fn tween(motion: Rc<Motion>, from: f32, to: f32, start: Instant, generation: u64) {
     timer::request_animation_frame(move || {
         if motion.generation.get() != generation {
             return;
         }
-        let t = (start.elapsed().as_secs_f32() / OPEN_DURATION.as_secs_f32())
-            .min(1.0);
-        let progress = (to - from).mul_add(t, from);
+        let t = (start.elapsed().as_secs_f32() / OPEN_DURATION.as_secs_f32()).min(1.0);
+        let progress = from + (to - from) * t;
         motion.progress.set(progress);
         motion
             .list_style
@@ -130,7 +93,6 @@ impl Default for GuildFolderStore {
 }
 
 impl GuildFolderStore {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             folders: signal(Vec::new()),
@@ -143,15 +105,8 @@ impl GuildFolderStore {
     /// Whether the folder is open, and the style that sizes its list, for a folder with
     /// `rows` servers. The signals outlive rebuilds of the rail, so a rebuild mid-animation
     /// carries on from where it was.
-    #[must_use]
-    pub fn motion(
-        &self,
-        id: i64,
-        rows: usize,
-    ) -> (Signal<bool>, Signal<String>) {
-        let open = self
-            .expanded
-            .with_untracked(|set| set.contains(&id));
+    pub fn motion(&self, id: i64, rows: usize) -> (Signal<bool>, Signal<String>) {
+        let open = self.expanded.with_untracked(|set| set.contains(&id));
         let motion = self
             .motion
             .borrow_mut()
@@ -175,13 +130,8 @@ impl GuildFolderStore {
         (motion.open.clone(), motion.list_style.clone())
     }
 
-    pub fn toggle(
-        &self,
-        id: i64,
-    ) {
-        let open = !self
-            .expanded
-            .with_untracked(|set| set.contains(&id));
+    pub fn toggle(&self, id: i64) {
+        let open = !self.expanded.with_untracked(|set| set.contains(&id));
         self.set_open(id, open);
     }
 
@@ -194,11 +144,7 @@ impl GuildFolderStore {
         }
     }
 
-    fn set_open(
-        &self,
-        id: i64,
-        open: bool,
-    ) {
+    fn set_open(&self, id: i64, open: bool) {
         self.expanded.update(|set| {
             if open {
                 set.insert(id);
@@ -222,21 +168,12 @@ impl GuildFolderStore {
         );
     }
 
-    #[must_use]
-    pub fn is_expanded(
-        &self,
-        id: i64,
-    ) -> bool {
-        self.expanded
-            .with(|open| open.contains(&id))
+    pub fn is_expanded(&self, id: i64) -> bool {
+        self.expanded.with(|open| open.contains(&id))
     }
 
     /// The folder holding `guild`, if the user filed it.
-    #[must_use]
-    pub fn folder_of(
-        &self,
-        guild: Id<GuildMarker>,
-    ) -> Option<GuildFolder> {
+    pub fn folder_of(&self, guild: Id<GuildMarker>) -> Option<GuildFolder> {
         self.folders.with_untracked(|folders| {
             folders
                 .iter()
@@ -247,20 +184,13 @@ impl GuildFolderStore {
 
     /// The rail in the user's order. Servers the settings don't mention yet, such as one just
     /// joined, follow the rest.
-    #[must_use]
-    pub fn arrange(
-        &self,
-        guilds: &[Guild],
-    ) -> Vec<RailEntry> {
+    pub fn arrange(&self, guilds: &[Guild]) -> Vec<RailEntry> {
         let folders = self.folders.get();
         let positions = self.positions.get();
         arrange(&folders, &positions, guilds)
     }
 
-    fn apply_legacy(
-        &self,
-        folders: &[LegacyFolderWire],
-    ) {
+    fn apply_legacy(&self, folders: &[LegacyFolderWire]) {
         self.folders.set(
             folders
                 .iter()
@@ -275,10 +205,7 @@ impl GuildFolderStore {
         self.positions.set(Vec::new());
     }
 
-    fn apply(
-        &self,
-        settings: GuildFolderSettings,
-    ) {
+    fn apply(&self, settings: GuildFolderSettings) {
         let id = |raw: &u64| Id::new(*raw);
         self.folders.set(
             settings
@@ -292,13 +219,8 @@ impl GuildFolderStore {
                 })
                 .collect(),
         );
-        self.positions.set(
-            settings
-                .positions
-                .iter()
-                .map(id)
-                .collect(),
-        );
+        self.positions
+            .set(settings.positions.iter().map(id).collect());
     }
 }
 
@@ -309,12 +231,7 @@ fn arrange(
 ) -> Vec<RailEntry> {
     let mut placed: HashSet<Id<GuildMarker>> = HashSet::new();
     let mut out = Vec::new();
-    let find = |id: &Id<GuildMarker>| {
-        guilds
-            .iter()
-            .find(|g| g.id == *id)
-            .cloned()
-    };
+    let find = |id: &Id<GuildMarker>| guilds.iter().find(|g| g.id == *id).cloned();
 
     for folder in folders {
         let members: Vec<Guild> = folder
@@ -332,11 +249,7 @@ fn arrange(
                 folder: folder.clone(),
                 guilds: members,
             }),
-            None => out.extend(
-                members
-                    .into_iter()
-                    .map(RailEntry::Guild),
-            ),
+            None => out.extend(members.into_iter().map(RailEntry::Guild)),
         }
     }
 
@@ -346,20 +259,14 @@ fn arrange(
             out.push(RailEntry::Guild(guild));
         }
     }
-    for guild in guilds
-        .iter()
-        .filter(|g| !placed.contains(&g.id))
-    {
+    for guild in guilds.iter().filter(|g| !placed.contains(&g.id)) {
         out.push(RailEntry::Guild(guild.clone()));
     }
     out
 }
 
 impl Store for GuildFolderStore {
-    fn handle(
-        &self,
-        action: &Action,
-    ) {
+    fn handle(&self, action: &Action) {
         let (blob, legacy) = match action {
             Action::ConnectionOpen {
                 user_settings_proto,
@@ -369,19 +276,13 @@ impl Store for GuildFolderStore {
                 user_settings_proto.as_deref(),
                 ready.legacy_folders.as_deref(),
             ),
-            Action::UserSettingsProtoUpdate { proto } => {
-                (Some(proto.as_str()), None)
-            }
-            Action::GuildFoldersUpdate(folders) => {
-                (None, Some(folders.as_slice()))
-            }
+            Action::UserSettingsProtoUpdate { proto } => (Some(proto.as_str()), None),
+            Action::GuildFoldersUpdate(folders) => (None, Some(folders.as_slice())),
             _ => return,
         };
         // An update that doesn't touch the folders leaves them as they were. The settings
         // blob wins; servers that only send the older JSON settings are read as a fallback.
-        if let Some(settings) =
-            blob.and_then(user_settings::guild_folders_from_base64)
-        {
+        if let Some(settings) = blob.and_then(user_settings::guild_folders_from_base64) {
             self.apply(settings);
         } else if let Some(folders) = legacy {
             self.apply_legacy(folders);
@@ -399,7 +300,6 @@ impl Store for GuildFolderStore {
 #[cfg(test)]
 mod tests {
     use std::thread;
-
     use super::*;
     use crate::models::Guild;
 
@@ -410,18 +310,12 @@ mod tests {
         .expect("guild")
     }
 
-    fn folder(
-        id: Option<i64>,
-        ids: &[u64],
-    ) -> GuildFolder {
+    fn folder(id: Option<i64>, ids: &[u64]) -> GuildFolder {
         GuildFolder {
             id,
             name: None,
             color: None,
-            guild_ids: ids
-                .iter()
-                .map(|i| Id::new(*i))
-                .collect(),
+            guild_ids: ids.iter().map(|i| Id::new(*i)).collect(),
         }
     }
 
@@ -464,10 +358,7 @@ mod tests {
     fn opening_a_folder_grows_its_list_linearly_over_150ms() {
         let store = GuildFolderStore::new();
         let (open, style) = store.motion(7, 2);
-        assert_eq!(
-            (open.get(), style.get().as_str()),
-            (false, "display: none")
-        );
+        assert_eq!((open.get(), style.get().as_str()), (false, "display: none"));
 
         store.toggle(7);
         assert!(
@@ -495,9 +386,7 @@ mod tests {
         assert_eq!(heights.last(), Some(&96.0), "{heights:?}");
         assert!(heights.windows(2).all(|w| w[0] <= w[1]), "{heights:?}");
         assert!(
-            heights
-                .iter()
-                .any(|h| *h > 0.0 && *h < 96.0),
+            heights.iter().any(|h| *h > 0.0 && *h < 96.0),
             "it passes through in-between sizes: {heights:?}"
         );
         assert!(
@@ -508,9 +397,7 @@ mod tests {
         store.toggle(7);
         assert!(!open.get());
         let started = Instant::now();
-        while started.elapsed() < Duration::from_millis(400)
-            && style.get() != "display: none"
-        {
+        while started.elapsed() < Duration::from_millis(400) && style.get() != "display: none" {
             timer::run_due();
             thread::sleep(Duration::from_millis(4));
         }

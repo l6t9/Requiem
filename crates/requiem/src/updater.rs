@@ -1,59 +1,31 @@
-use std::{
-    env,
-    io,
-    io::Error,
-    path::PathBuf,
-    process,
-    rc::Rc,
-    sync::{
-        Arc,
-        OnceLock,
-        atomic::{
-            AtomicBool,
-            Ordering,
-        },
-    },
-    thread,
-    time::Duration,
-};
+use requiem_core::voice::Call;
+use requiem_core::voice;
+use crate::features::user_settings::update_settings;
+use crate::uninstall_entry;
+use requiem_updater::custom;
+use requiem_updater::resume;
+use requiem_updater::run;
+use requiem_updater::sources;
+use requiem_updater::staged;
+use std::env;
+use std::io::Error;
+use std::io;
+use std::path::PathBuf;
+use std::process;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::Duration;
+use tokio::runtime;
+use tokio::time;
 
-use requiem_core::{
-    ui::context_menu::{
-        ConfirmRequest,
-        confirm,
-        notify_failure,
-    },
-    voice,
-    voice::Call,
-};
-use requiem_ui::signal::{
-    Signal,
-    signal,
-};
-use requiem_updater::{
-    apply,
-    check::Config,
-    custom,
-    resume,
-    run,
-    run::{
-        Handle,
-        State,
-        Updater,
-    },
-    sources,
-    staged,
-    staged::Staged,
-};
-use tokio::{
-    runtime,
-    time,
-};
-
-use crate::{
-    features::user_settings::update_settings,
-    uninstall_entry,
-};
+use requiem_core::ui::context_menu::{ConfirmRequest, confirm, notify_failure};
+use requiem_ui::signal::{Signal, signal};
+use requiem_updater::apply;
+use requiem_updater::check::Config;
+use requiem_updater::run::{Handle, State, Updater};
+use requiem_updater::staged::Staged;
 
 const HEALTHY_AFTER: Duration = Duration::from_secs(15);
 
@@ -62,18 +34,13 @@ pub const POST_UPDATE_FLAG: &str = "--post-update";
 pub const APPLY_FLAG: &str = "--apply-update";
 
 pub fn install_dir() -> Option<PathBuf> {
-    env::current_exe()
-        .ok()?
-        .parent()
-        .map(PathBuf::from)
+    env::current_exe().ok()?.parent().map(PathBuf::from)
 }
 
-#[must_use]
 pub fn update_root() -> Option<PathBuf> {
     install_dir().map(|dir| dir.join(".update"))
 }
 
-#[must_use]
 pub fn exe_name() -> String {
     if cfg!(windows) {
         "requiem.exe"
@@ -83,7 +50,6 @@ pub fn exe_name() -> String {
     .to_string()
 }
 
-#[must_use]
 pub fn current_version() -> semver::Version {
     run::parse_version(
         option_env!("REQUIEM_RELEASE_VERSION")
@@ -92,11 +58,8 @@ pub fn current_version() -> semver::Version {
     )
 }
 
-#[must_use]
 pub fn run_helper_if_asked(args: &[String]) -> Option<i32> {
-    let at = args
-        .iter()
-        .position(|a| a == APPLY_FLAG)?;
+    let at = args.iter().position(|a| a == APPLY_FLAG)?;
     Some(match apply::helper_args_from(&args[at + 1..]) {
         Some(helper) => apply::run_helper(&helper),
         None => 64,
@@ -118,10 +81,7 @@ pub fn on_start(args: &[String]) {
         );
         run::skip_version(requiem_db::Db::shared(), &report.version);
     }
-    if args
-        .iter()
-        .any(|a| a == POST_UPDATE_FLAG)
-    {
+    if args.iter().any(|a| a == POST_UPDATE_FLAG) {
         log::info!(
             "started after an update; vouching for it in {}s",
             HEALTHY_AFTER.as_secs()
@@ -137,8 +97,7 @@ pub fn on_start(args: &[String]) {
 }
 
 pub fn restart_into(staged: &Staged) -> io::Result<()> {
-    let install =
-        install_dir().ok_or_else(|| Error::other("no install folder"))?;
+    let install = install_dir().ok_or_else(|| Error::other("no install folder"))?;
     apply::launch_helper(&install, &staged.dir, &staged.version, &exe_name())
 }
 
@@ -175,8 +134,7 @@ pub fn set_state(state: State) {
 
 static HANDLE: OnceLock<Arc<Handle>> = OnceLock::new();
 static RUNTIME: OnceLock<runtime::Handle> = OnceLock::new();
-static EVENTS: OnceLock<Arc<dyn Fn(UpdateEvent) + Send + Sync>> =
-    OnceLock::new();
+static EVENTS: OnceLock<Arc<dyn Fn(UpdateEvent) + Send + Sync>> = OnceLock::new();
 
 fn send(event: UpdateEvent) {
     if let Some(events) = EVENTS.get() {
@@ -259,8 +217,11 @@ pub fn start(
     });
 
     let download_reported = AtomicBool::new(false);
-    let handle =
-        run::spawn(runtime, updater, sources::configured, move |state| {
+    let handle = run::spawn(
+        runtime,
+        updater,
+        sources::configured,
+        move |state| {
             if matches!(state, State::Downloading { .. }) {
                 if download_reported.swap(true, Ordering::Relaxed) {
                     return;
@@ -269,7 +230,8 @@ pub fn start(
                 download_reported.store(false, Ordering::Relaxed);
             }
             on_state(state);
-        });
+        },
+    );
     let _ = HANDLE.set(handle);
 }
 
@@ -291,12 +253,8 @@ pub fn confirm_restart(staged: Staged) {
             version = version,
             host = host
         ),
-        (None, true) => {
-            requiem_i18n::t!("updater-confirm-body-voice", version = version)
-        }
-        (None, false) => {
-            requiem_i18n::t!("updater-confirm-body", version = version)
-        }
+        (None, true) => requiem_i18n::t!("updater-confirm-body-voice", version = version),
+        (None, false) => requiem_i18n::t!("updater-confirm-body", version = version),
     };
     confirm(ConfirmRequest {
         title: requiem_i18n::t!("updater-confirm-title"),

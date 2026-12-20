@@ -1,21 +1,8 @@
-use requiem_ui::signal::{
-    Signal,
-    signal,
-};
+use requiem_ui::signal::{Signal, signal};
 
-use super::{
-    Action,
-    GuildData,
-    Store,
-};
-use crate::models::{
-    Guild,
-    Id,
-    id::marker::{
-        GuildMarker,
-        UserMarker,
-    },
-};
+use super::{Action, GuildData, Store};
+use crate::models::id::marker::{GuildMarker, UserMarker};
+use crate::models::{Guild, Id};
 
 #[derive(Clone)]
 pub struct GuildStore {
@@ -29,48 +16,25 @@ impl Default for GuildStore {
 }
 
 impl GuildStore {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             list: signal(Vec::new()),
         }
     }
 
-    #[must_use]
-    pub fn find(
-        &self,
-        id: Id<GuildMarker>,
-    ) -> Option<Guild> {
-        self.list.with_untracked(|guilds| {
-            guilds
-                .iter()
-                .find(|g| g.id == id)
-                .cloned()
-        })
+    pub fn find(&self, id: Id<GuildMarker>) -> Option<Guild> {
+        self.list
+            .with_untracked(|guilds| guilds.iter().find(|g| g.id == id).cloned())
     }
 
-    #[must_use]
-    pub fn owner_of(
-        &self,
-        id: Id<GuildMarker>,
-    ) -> Option<Id<UserMarker>> {
-        self.list.with_untracked(|guilds| {
-            guilds
-                .iter()
-                .find(|g| g.id == id)
-                .and_then(|g| g.owner_id)
-        })
+    pub fn owner_of(&self, id: Id<GuildMarker>) -> Option<Id<UserMarker>> {
+        self.list
+            .with_untracked(|guilds| guilds.iter().find(|g| g.id == id).and_then(|g| g.owner_id))
     }
 
-    fn add(
-        &self,
-        data: &GuildData,
-    ) {
+    fn add(&self, data: &GuildData) {
         self.list.update(|guilds| {
-            if !guilds
-                .iter()
-                .any(|g| g.id == data.guild.id)
-            {
+            if !guilds.iter().any(|g| g.id == data.guild.id) {
                 guilds.push(data.guild.clone());
             }
         });
@@ -78,19 +42,12 @@ impl GuildStore {
 }
 
 impl Store for GuildStore {
-    fn handle(
-        &self,
-        action: &Action,
-    ) {
+    fn handle(&self, action: &Action) {
         match action {
-            Action::ConnectionOpen { guilds, .. } => {
-                guilds.iter().for_each(|g| self.add(g));
-            }
+            Action::ConnectionOpen { guilds, .. } => guilds.iter().for_each(|g| self.add(g)),
             Action::GuildCreate(data) => self.add(data),
 
-            Action::GuildDelete(id) => self
-                .list
-                .update(|guilds| guilds.retain(|g| g.id != *id)),
+            Action::GuildDelete(id) => self.list.update(|guilds| guilds.retain(|g| g.id != *id)),
             Action::GuildUpdate(updated) => {
                 let changed = self.list.with_untracked(|guilds| {
                     guilds
@@ -100,10 +57,7 @@ impl Store for GuildStore {
                 });
                 if changed {
                     self.list.update(|guilds| {
-                        if let Some(guild) = guilds
-                            .iter_mut()
-                            .find(|g| g.id == updated.id)
-                        {
+                        if let Some(guild) = guilds.iter_mut().find(|g| g.id == updated.id) {
                             *guild = updated.clone();
                         }
                     });

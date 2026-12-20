@@ -1,22 +1,9 @@
-use super::super::{
-    HttpClient,
-    RequestExtras,
-    RestError,
-};
-use crate::{
-    models,
-    models::{
-        Channel,
-        Id,
-        Permissions,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-            UserMarker,
-        },
-        permissions::OverwriteKind,
-    },
-};
+use crate::models::id::marker::{ChannelMarker, GuildMarker, UserMarker};
+use crate::models::permissions::OverwriteKind;
+use crate::models::{Channel, Id, Permissions};
+use crate::models;
+
+use super::super::{HttpClient, RequestExtras, RestError};
 
 pub async fn get_guild_channels(
     http: &HttpClient,
@@ -90,7 +77,8 @@ pub async fn create_guild_channel(
     parent: Option<Id<ChannelMarker>>,
     overwrites: &[models::PermissionOverwrite],
 ) -> Result<Channel, String> {
-    let mut body = serde_json::json!({ "type": kind, "name": name, "permission_overwrites": overwrites });
+    let mut body =
+        serde_json::json!({ "type": kind, "name": name, "permission_overwrites": overwrites });
     if let Some(parent) = parent {
         body["parent_id"] = serde_json::json!(parent.to_string());
     }
@@ -103,10 +91,7 @@ pub async fn create_guild_channel(
         )
         .await
         .map_err(|e| super::error_message(&e))?;
-    response
-        .json()
-        .await
-        .map_err(|e| e.to_string())
+    response.json().await.map_err(|e| e.to_string())
 }
 
 pub async fn edit_permission_overwrite(
@@ -142,11 +127,7 @@ pub async fn delete_permission_overwrite(
     Ok(())
 }
 
-fn overwrite_body(
-    kind: OverwriteKind,
-    allow: Permissions,
-    deny: Permissions,
-) -> serde_json::Value {
+fn overwrite_body(kind: OverwriteKind, allow: Permissions, deny: Permissions) -> serde_json::Value {
     serde_json::json!({ "type": kind, "allow": allow.0.to_string(), "deny": deny.0.to_string() })
 }
 

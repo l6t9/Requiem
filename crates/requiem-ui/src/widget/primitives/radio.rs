@@ -1,33 +1,16 @@
-use skia_safe::{
-    Canvas,
-    Color,
-    Paint,
-    PaintStyle,
-};
+use crate::colors::{BACKGROUND_MOD_SUBTLE, BRAND};
+use skia_safe::{Canvas, Color, Paint, PaintStyle};
 
-use crate::{
-    colors::{
-        BACKGROUND_MOD_SUBTLE,
-        BRAND,
-    },
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        anim::{
-            ToggleState,
-            keyframe_eased,
-            lerp_color,
-        },
-    },
-};
+use crate::style::ComputedStyle;
+use crate::widget::anim::{ToggleState, keyframe_eased, lerp_color};
+use crate::widget::{AbsoluteRect, Widget};
 
 pub struct RadioWidget {
     state: ToggleState,
 }
 
 const UNSELECTED_BG: Color = Color::from_argb(0x14, 0x00, 0x00, 0x00);
-const UNSELECTED_BORDER: Color = Color::from_argb(0xA3, 0x97, 0x97, 0x9F);
+const UNSELECTED_BORDER: Color = Color::from_argb(0xa3, 0x97, 0x97, 0x9f);
 const DOT_COLOR: Color = Color::WHITE;
 const BORDER_WIDTH: f32 = 2.0;
 
@@ -55,24 +38,14 @@ const DOT_OUT_SCALE: [f32; 3] = [1.0, 1.0, 0.0];
 const DOT_OUT_OPACITY: [f32; 3] = [1.0, 1.0, 0.0];
 
 impl RadioWidget {
-    #[must_use]
-    pub const fn new(state: ToggleState) -> Self {
+    pub fn new(state: ToggleState) -> Self {
         Self { state }
     }
 }
 
 impl Widget for RadioWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
-        let elapsed = self
-            .state
-            .changed_at
-            .elapsed()
-            .as_secs_f32();
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
+        let elapsed = self.state.changed_at.elapsed().as_secs_f32();
 
         let cx = rect.x + rect.width / 2.0;
         let cy = rect.y + rect.height / 2.0;
@@ -95,11 +68,7 @@ impl Widget for RadioWidget {
         border_paint.set_anti_alias(true);
         border_paint.set_style(PaintStyle::Stroke);
         border_paint.set_stroke_width(BORDER_WIDTH);
-        canvas.draw_circle(
-            (cx, cy),
-            radius - BORDER_WIDTH / 2.0,
-            &border_paint,
-        );
+        canvas.draw_circle((cx, cy), radius - BORDER_WIDTH / 2.0, &border_paint);
 
         let mut base_paint = Paint::default();
         base_paint.set_color(UNSELECTED_BG);
@@ -110,47 +79,15 @@ impl Widget for RadioWidget {
             let t = (elapsed / FILL_IN_DURATION_SECS).min(1.0);
             let (x1, y1, x2, y2) = FILL_BEZIER;
             (
-                keyframe_eased(
-                    t,
-                    &FILL_IN_OPACITY_BREAKS,
-                    &FILL_IN_OPACITY,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
-                keyframe_eased(
-                    t,
-                    &FILL_IN_SCALE_BREAKS,
-                    &FILL_IN_SCALE,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
+                keyframe_eased(t, &FILL_IN_OPACITY_BREAKS, &FILL_IN_OPACITY, x1, y1, x2, y2),
+                keyframe_eased(t, &FILL_IN_SCALE_BREAKS, &FILL_IN_SCALE, x1, y1, x2, y2),
             )
         } else {
             let t = (elapsed / FILL_OUT_DURATION_SECS).min(1.0);
             let (x1, y1, x2, y2) = FILL_BEZIER;
             (
-                keyframe_eased(
-                    t,
-                    &FILL_OUT_BREAKS,
-                    &FILL_OUT_OPACITY,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
-                keyframe_eased(
-                    t,
-                    &FILL_OUT_BREAKS,
-                    &FILL_OUT_SCALE,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
+                keyframe_eased(t, &FILL_OUT_BREAKS, &FILL_OUT_OPACITY, x1, y1, x2, y2),
+                keyframe_eased(t, &FILL_OUT_BREAKS, &FILL_OUT_SCALE, x1, y1, x2, y2),
             )
         };
         if fill_opacity > 0.0 && fill_scale > 0.0 {
@@ -166,38 +103,14 @@ impl Widget for RadioWidget {
             let (x1, y1, x2, y2) = DOT_IN_BEZIER;
             (
                 1.0,
-                keyframe_eased(
-                    t,
-                    &DOT_IN_SCALE_BREAKS,
-                    &DOT_IN_SCALE,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
+                keyframe_eased(t, &DOT_IN_SCALE_BREAKS, &DOT_IN_SCALE, x1, y1, x2, y2),
             )
         } else {
             let t = (elapsed / DOT_OUT_DURATION_SECS).min(1.0);
             let (x1, y1, x2, y2) = DOT_OUT_BEZIER;
             (
-                keyframe_eased(
-                    t,
-                    &DOT_OUT_BREAKS,
-                    &DOT_OUT_OPACITY,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
-                keyframe_eased(
-                    t,
-                    &DOT_OUT_BREAKS,
-                    &DOT_OUT_SCALE,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                ),
+                keyframe_eased(t, &DOT_OUT_BREAKS, &DOT_OUT_OPACITY, x1, y1, x2, y2),
+                keyframe_eased(t, &DOT_OUT_BREAKS, &DOT_OUT_SCALE, x1, y1, x2, y2),
             )
         };
         if dot_opacity > 0.0 && dot_scale > 0.0 {

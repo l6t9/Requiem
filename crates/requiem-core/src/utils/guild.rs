@@ -1,4 +1,3 @@
-#[must_use]
 pub fn acronym(name: &str) -> String {
     name.replace("'s ", " ")
         .split_whitespace()

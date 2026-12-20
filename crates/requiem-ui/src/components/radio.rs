@@ -1,33 +1,18 @@
+use crate::classes::radio;
+use crate::colors::{TEXT_DEFAULT, TEXT_SECONDARY, TEXT_STRONG};
+use crate::font_system;
+use crate::icon_handle;
+use skia_safe::font_style::Weight;
 use std::rc::Rc;
 
-use skia_safe::font_style::Weight;
+use crate::font_system::TextFonts;
 
-use super::{
-    container::div,
-    text::{
-        TextProps,
-        text,
-    },
-};
-use crate::{
-    classes::radio,
-    colors::{
-        TEXT_DEFAULT,
-        TEXT_SECONDARY,
-        TEXT_STRONG,
-    },
-    font_system,
-    font_system::TextFonts,
-    icon_handle,
-    node::Node,
-    widget::{
-        anim::ToggleState,
-        primitives::{
-            ButtonWidget,
-            RadioWidget,
-        },
-    },
-};
+use crate::node::Node;
+use crate::widget::anim::ToggleState;
+use crate::widget::primitives::{ButtonWidget, RadioWidget};
+
+use super::container::div;
+use super::text::{TextProps, text};
 
 pub struct RadioOption {
     pub value: String,
@@ -47,11 +32,7 @@ pub struct RadioOption {
 }
 
 impl RadioOption {
-    pub fn new(
-        value: impl Into<String>,
-        label: impl Into<String>,
-        state: ToggleState,
-    ) -> Self {
+    pub fn new(value: impl Into<String>, label: impl Into<String>, state: ToggleState) -> Self {
         Self {
             value: value.into(),
             label: label.into(),
@@ -63,35 +44,22 @@ impl RadioOption {
         }
     }
 
-    #[must_use]
-    pub fn with_description(
-        mut self,
-        description: impl Into<String>,
-    ) -> Self {
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
-    #[must_use]
-    pub fn with_icon(
-        mut self,
-        path: impl Into<icon_handle::IconSpec>,
-    ) -> Self {
+    pub fn with_icon(mut self, path: impl Into<icon_handle::IconSpec>) -> Self {
         self.icon = Some(path.into());
         self
     }
 
-    #[must_use]
-    pub const fn disabled(
-        mut self,
-        disabled: bool,
-    ) -> Self {
+    pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
-    #[must_use]
-    pub const fn markup(mut self) -> Self {
+    pub fn markup(mut self) -> Self {
         self.markup = true;
         self
     }
@@ -102,7 +70,7 @@ pub struct RadioOnChange(pub Rc<dyn Fn(String)>);
 
 impl<F: Fn(String) + 'static> From<F> for RadioOnChange {
     fn from(f: F) -> Self {
-        Self(Rc::new(f))
+        RadioOnChange(Rc::new(f))
     }
 }
 
@@ -137,13 +105,11 @@ impl RadioGroupProps {
         }
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         radio_group(self)
     }
 }
 
-#[must_use]
 pub fn radio_group(props: RadioGroupProps) -> Node {
     let fonts = font_system::resolve(props.fonts);
     let mut group = div().class(radio::GROUP);
@@ -152,8 +118,7 @@ pub fn radio_group(props: RadioGroupProps) -> Node {
         let disabled = props.disabled || option.disabled;
         let value = option.value.clone();
         let on_change = props.on_change.0.clone();
-        let btn =
-            ButtonWidget::new().with_on_click(move || on_change(value.clone()));
+        let btn = ButtonWidget::new().with_on_click(move || on_change(value.clone()));
 
         let ring =
             Node::new("div", RadioWidget::new(option.state)).class(radio::RING);

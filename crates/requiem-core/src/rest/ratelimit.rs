@@ -1,23 +1,9 @@
-use std::{
-    collections::{
-        HashMap,
-        HashSet,
-    },
-    sync::{
-        Arc,
-        Mutex,
-        PoisonError,
-    },
-    time::{
-        Duration,
-        Instant,
-    },
-};
-
+use crate::utils::backoff::Backoff;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::time;
 use wreq::header;
-
-use crate::utils::backoff::Backoff;
 
 const PROBE_POLL: Duration = Duration::from_millis(20);
 
@@ -48,15 +34,8 @@ enum Gate {
 }
 
 impl Inner {
-    fn gate(
-        &mut self,
-        route: &str,
-        now: Instant,
-    ) -> Gate {
-        if let Some(at) = self
-            .global_retry_after
-            .filter(|&at| at > now)
-        {
+    fn gate(&mut self, route: &str, now: Instant) -> Gate {
+        if let Some(at) = self.global_retry_after.filter(|&at| at > now) {
             return Gate::WaitUntil(at);
         }
         let Some(hash) = self.route_to_bucket_hash.get(route) else {
@@ -100,21 +79,13 @@ impl Drop for Permit {
 }
 
 impl RateLimiter {
-    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub async fn acquire(
-        &self,
-        route: &str,
-    ) -> Permit {
+    pub async fn acquire(&self, route: &str) -> Permit {
         loop {
-            let gate = self
-                .inner
-                .lock()
-                .unwrap()
-                .gate(route, Instant::now());
+            let gate = self.inner.lock().unwrap().gate(route, Instant::now());
             match gate {
                 Gate::Go { probe } => {
                     return Permit {
@@ -124,24 +95,15 @@ impl RateLimiter {
                     };
                 }
                 Gate::WaitUntil(at) => {
-                    time::sleep(at.saturating_duration_since(Instant::now()))
-                        .await;
+                    time::sleep(at.saturating_duration_since(Instant::now())).await
                 }
                 Gate::WaitForProbe => time::sleep(PROBE_POLL).await,
             }
         }
     }
 
-    pub fn observe(
-        &self,
-        route: &str,
-        headers: &header::HeaderMap,
-    ) {
-        let get = |name: &str| {
-            headers
-                .get(name)
-                .and_then(|v| v.to_str().ok())
-        };
+    pub fn observe(&self, route: &str, headers: &header::HeaderMap) {
+        let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
         self.observe_values(
             route,
             get("x-ratelimit-global").is_some(),
@@ -164,11 +126,11 @@ impl RateLimiter {
         let mut inner = self.inner.lock().unwrap();
         let now = Instant::now();
 
-        if global
-            && let Some(retry_after) = retry_after {
-                inner.global_retry_after =
-                    Some(now + Duration::from_secs_f64(retry_after));
+        if global {
+            if let Some(retry_after) = retry_after {
+                inner.global_retry_after = Some(now + Duration::from_secs_f64(retry_after));
             }
+        }
 
         let Some(bucket_hash) = bucket else { return };
         inner
@@ -189,24 +151,16 @@ impl RateLimiter {
 static URL_BLOCKS: Mutex<Option<HashMap<String, (Instant, Backoff)>>> =
     Mutex::new(None);
 
-pub fn block_url(
-    url: &str,
-    retry_after_secs: Option<f64>,
-) -> Duration {
-    let mut guard = URL_BLOCKS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+pub fn block_url(url: &str, retry_after_secs: Option<f64>) -> Duration {
+    let mut guard = URL_BLOCKS.lock().unwrap_or_else(|e| e.into_inner());
     let blocks = guard.get_or_insert_with(Default::default);
-    let entry = blocks
-        .entry(url.to_string())
-        .or_insert_with(|| {
-            (Instant::now(), Backoff::with_range(1_000, Some(60_000)))
-        });
-    let minimum = Duration::from_secs_f64(
-        retry_after_secs
-            .unwrap_or(5.0)
-            .clamp(0.0, 3600.0),
-    );
+    let entry = blocks.entry(url.to_string()).or_insert_with(|| {
+        (
+            Instant::now(),
+            Backoff::with_range(1_000, Some(60_000)),
+        )
+    });
+    let minimum = Duration::from_secs_f64(retry_after_secs.unwrap_or(5.0).clamp(0.0, 3600.0));
     let wait = entry.1.fail(Some(minimum));
     let until = Instant::now() + wait;
     if until > entry.0 {
@@ -217,9 +171,7 @@ pub fn block_url(
 
 pub async fn wait_for_url(url: &str) {
     let until = {
-        let mut guard = URL_BLOCKS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut guard = URL_BLOCKS.lock().unwrap_or_else(|e| e.into_inner());
         let Some(blocks) = guard.as_mut() else { return };
         match blocks.get(url) {
             Some((until, _)) if *until > Instant::now() => *until,
@@ -233,17 +185,8 @@ pub async fn wait_for_url(url: &str) {
     time::sleep_until(until.into()).await;
 }
 
-#[must_use]
-pub fn retry_delay(
-    header: Option<f64>,
-    body: Option<f64>,
-) -> Duration {
-    Duration::from_secs_f64(
-        header
-            .or(body)
-            .unwrap_or(1.0)
-            .clamp(0.05, 30.0),
-    )
+pub fn retry_delay(header: Option<f64>, body: Option<f64>) -> Duration {
+    Duration::from_secs_f64(header.or(body).unwrap_or(1.0).clamp(0.05, 30.0))
 }
 
 #[cfg(test)]
@@ -283,23 +226,9 @@ mod tests {
     async fn dropping_the_probe_permit_releases_the_route() {
         let limiter = RateLimiter::new();
         let permit = limiter.acquire("GET /x").await;
-        assert!(
-            limiter
-                .inner
-                .lock()
-                .unwrap()
-                .probing
-                .contains("GET /x")
-        );
+        assert!(limiter.inner.lock().unwrap().probing.contains("GET /x"));
         drop(permit);
-        assert!(
-            !limiter
-                .inner
-                .lock()
-                .unwrap()
-                .probing
-                .contains("GET /x")
-        );
+        assert!(!limiter.inner.lock().unwrap().probing.contains("GET /x"));
     }
 
     #[test]

@@ -1,74 +1,39 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::HashMap,
-    rc::Rc,
-    time::Duration,
-};
-
+use crate::models::Id;
+use crate::plugins;
+use crate::ui::classes::full_profile as classes_full_profile;
+use crate::ui::dim;
+use crate::ui::full_profile;
+use crate::ui::media_viewer;
+use crate::ui;
+use crate::utils::guild;
 use requiem_plugin_host::css;
-use requiem_ui::{
-    colors,
-    components,
-    components::{
-        Align,
-        AvatarStatusSize,
-        ButtonProps,
-        ButtonSize,
-        ButtonVariant,
-        FormItemProps,
-        HeadingLevel,
-        HeadingProps,
-        Justify,
-        Space,
-        StackProps,
-        SwitchProps,
-        TabItem,
-        TextFieldProps,
-        TextInputProps,
-        TextProps,
-        TextVariant,
-        TooltipProps,
-        avatar_with_status,
-        div,
-        icon,
-    },
-    icons::Icon,
-    node::Node,
-    signal::Signal,
-    style::values,
-    timer,
-    widget::{
-        anim::ToggleMemo,
-        primitives::{
-            ClickAreaWidget,
-            ImageWidget,
-            PresenceStatus,
-        },
-    },
+use requiem_ui::colors;
+use requiem_ui::components::TooltipProps;
+use requiem_ui::components;
+use requiem_ui::icons::Icon;
+use requiem_ui::style::values;
+use requiem_ui::timer;
+use std::cell::Cell;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+use requiem_ui::components::{
+    Align, AvatarStatusSize, ButtonProps, ButtonSize, ButtonVariant, FormItemProps, HeadingLevel,
+    HeadingProps, Justify, Space, StackProps, SwitchProps, TabItem, TextFieldProps, TextInputProps,
+    TextProps, TextVariant, avatar_with_status, div, icon,
 };
+use requiem_ui::node::Node;
+use requiem_ui::signal::Signal;
+use requiem_ui::widget::anim::ToggleMemo;
+use requiem_ui::widget::primitives::{ClickAreaWidget, ImageWidget, PresenceStatus};
 use serde_json::Value;
 
-use crate::{
-    images::ImageCache,
-    models::Id,
-    plugins,
-    plugins::{
-        ViewNode,
-        ViewTree,
-    },
-    ui,
-    ui::{
-        Fonts,
-        classes::full_profile as classes_full_profile,
-        dim,
-        full_profile,
-        media_viewer,
-    },
-    utils::guild,
-};
+use crate::images::ImageCache;
+use crate::plugins::{ViewNode, ViewTree};
+
+use crate::ui::Fonts;
 
 #[derive(Clone)]
 pub struct ViewEnv {
@@ -113,11 +78,7 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    fn node(
-        &self,
-        id: u32,
-        parent_path: &str,
-    ) -> Node {
+    fn node(&self, id: u32, parent_path: &str) -> Node {
         let view = self.tree.node(id);
         let path = format!("{parent_path}/{}", view.key);
         let children = || {
@@ -133,8 +94,7 @@ impl Ctx<'_> {
                         let on_click = self.action(action, true);
                         Node::new(
                             "div",
-                            ClickAreaWidget::new()
-                                .with_on_click(move || on_click(None)),
+                            ClickAreaWidget::new().with_on_click(move || on_click(None)),
                         )
                         .children(children())
                     }
@@ -142,11 +102,7 @@ impl Ctx<'_> {
                 };
                 if let Some(text) = &view.text {
                     node = node.child(
-                        TextProps::styled(
-                            text.clone(),
-                            TextVariant::TEXT_MD_NORMAL,
-                        )
-                        .build(),
+                        TextProps::styled(text.clone(), TextVariant::TEXT_MD_NORMAL).build(),
                     );
                 }
                 node
@@ -154,8 +110,7 @@ impl Ctx<'_> {
             "mana:text" => {
                 let mut text = TextProps::styled(
                     view.text.clone().unwrap_or_default(),
-                    text_variant(str_prop(view, "variant"))
-                        .unwrap_or(TextVariant::TEXT_MD_NORMAL),
+                    text_variant(str_prop(view, "variant")).unwrap_or(TextVariant::TEXT_MD_NORMAL),
                 );
                 if let Some(lines) = u32_prop(view, "line-clamp") {
                     text = text.line_clamp(lines);
@@ -171,20 +126,14 @@ impl Ctx<'_> {
                     5 => HeadingLevel::H5,
                     _ => HeadingLevel::H6,
                 };
-                let mut heading = HeadingProps::new(
-                    level,
-                    view.text.clone().unwrap_or_default(),
-                );
+                let mut heading = HeadingProps::new(level, view.text.clone().unwrap_or_default());
                 if let Some(variant) = text_variant(str_prop(view, "variant")) {
                     heading = heading.variant(variant);
                 }
                 with_color(heading.build(), view)
             }
             "mana:button" => {
-                let on_click = self
-                    .tree
-                    .action(id, "click")
-                    .map(|a| self.action(a, true));
+                let on_click = self.tree.action(id, "click").map(|a| self.action(a, true));
                 let variant = str_prop(view, "variant")
                     .and_then(ButtonVariant::parse)
                     .unwrap_or_default();
@@ -193,28 +142,20 @@ impl Ctx<'_> {
                 } else {
                     ButtonSize::Medium
                 };
-                let mut button = ButtonProps::new(
-                    variant,
-                    view.text.clone().unwrap_or_default(),
-                    move || {
+                let mut button =
+                    ButtonProps::new(variant, view.text.clone().unwrap_or_default(), move || {
                         if let Some(on_click) = &on_click {
                             on_click(None);
                         }
-                    },
-                )
-                .size(size)
-                .full_width(bool_prop(view, "full-width"))
-                .disabled(bool_prop(view, "disabled"))
-                .loading(bool_prop(view, "loading"));
+                    })
+                    .size(size)
+                    .full_width(bool_prop(view, "full-width"))
+                    .disabled(bool_prop(view, "disabled"))
+                    .loading(bool_prop(view, "loading"));
                 if let Some(name) = str_prop(view, "icon") {
                     button = button.icon(named_icon(name));
 
-                    if view
-                        .text
-                        .as_deref()
-                        .unwrap_or_default()
-                        .is_empty()
-                    {
+                    if view.text.as_deref().unwrap_or_default().is_empty() {
                         button.label = None;
                     }
                 }
@@ -234,10 +175,7 @@ impl Ctx<'_> {
                         .or_insert_with(|| ToggleMemo::new(checked))
                         .track(checked)
                 });
-                let on_change = self
-                    .tree
-                    .action(id, "change")
-                    .map(|a| self.action(a, true));
+                let on_change = self.tree.action(id, "change").map(|a| self.action(a, true));
                 let mut switch = SwitchProps::new(state, move |on: bool| {
                     if let Some(on_change) = &on_change {
                         on_change(Some(Value::Bool(on)));
@@ -254,9 +192,7 @@ impl Ctx<'_> {
             }
 
             "mana:empty-state" => full_profile::empty_state(
-                full_profile::empty_title(
-                    str_prop(view, "title").unwrap_or_default(),
-                ),
+                full_profile::empty_title(str_prop(view, "title").unwrap_or_default()),
                 str_prop(view, "text").unwrap_or_default(),
                 children(),
             ),
@@ -288,18 +224,15 @@ impl Ctx<'_> {
             }
             "mana:form-item" => {
                 let body = div().children(children());
-                let mut item = FormItemProps::new(
-                    str_prop(view, "title").unwrap_or_default(),
-                    body,
-                );
+                let mut item =
+                    FormItemProps::new(str_prop(view, "title").unwrap_or_default(), body);
                 if let Some(description) = str_prop(view, "description") {
                     item = item.description(description.to_string());
                 }
                 return finish(item.build(), view);
             }
             "mana:stack" => {
-                let stack = if str_prop(view, "direction") == Some("horizontal")
-                {
+                let stack = if str_prop(view, "direction") == Some("horizontal") {
                     StackProps::horizontal()
                 } else {
                     StackProps::vertical()
@@ -318,11 +251,7 @@ impl Ctx<'_> {
                     Some("space-around") => Justify::SpaceAround,
                     _ => Justify::Start,
                 };
-                let gap = view
-                    .props
-                    .get("gap")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.0) as f32;
+                let gap = view.props.get("gap").and_then(Value::as_f64).unwrap_or(0.0) as f32;
                 stack
                     .gap(Space(gap))
                     .align(align)
@@ -338,17 +267,16 @@ impl Ctx<'_> {
         };
         let node = finish(node, view);
         match str_prop(view, "tooltip") {
-            Some(text) if view.tag != "mana:button" => TooltipProps::default()
-                .text(text.to_string())
-                .build(node),
+            Some(text) if view.tag != "mana:button" => {
+                TooltipProps::default()
+                    .text(text.to_string())
+                    .build(node)
+            }
             _ => node,
         }
     }
 
-    fn image(
-        &self,
-        view: &ViewNode,
-    ) -> Node {
+    fn image(&self, view: &ViewNode) -> Node {
         let Some(env) = self.env else { return div() };
         let Some(src) = str_prop(view, "src") else {
             return div();
@@ -393,26 +321,19 @@ impl Ctx<'_> {
         }
     }
 
-    fn image_node(
-        &self,
-        env: &ViewEnv,
-        src: &str,
-    ) -> Node {
+    fn image_node(&self, env: &ViewEnv, src: &str) -> Node {
         let source = self.resolve_image(env, src);
         let initial = env.images.get_or_decode_image(&source);
-        Node::new("div", ImageWidget::new(initial).with_cover_centered())
-            .bind_image(env.tick.clone(), {
+        Node::new("div", ImageWidget::new(initial).with_cover_centered()).bind_image(
+            env.tick.clone(),
+            {
                 let images = env.images.clone();
                 move || images.get_or_decode_image(&source)
-            })
+            },
+        )
     }
 
-    fn profile(
-        &self,
-        id: u32,
-        view: &ViewNode,
-        path: &str,
-    ) -> Node {
+    fn profile(&self, id: u32, view: &ViewNode, path: &str) -> Node {
         let Some(env) = self.env else { return div() };
         let (mut body, mut tabs) = (Vec::new(), Vec::new());
         for child in self.tree.children(id) {
@@ -450,9 +371,7 @@ impl Ctx<'_> {
             }
             None => Rc::new(|_| {}),
         };
-        let name = str_prop(view, "name")
-            .unwrap_or_default()
-            .to_string();
+        let name = str_prop(view, "name").unwrap_or_default().to_string();
         let spec = full_profile::PluginProfile {
             banner: str_prop(view, "banner").map(|src| {
                 let picture = self.image_node(env, src);
@@ -489,8 +408,9 @@ impl Ctx<'_> {
                 .props
                 .get("stats")
                 .and_then(Value::as_array)
-                .map_or_default(|stats| stats.iter().filter_map(|s| Some((s.get("text")?.as_str()?.to_string(), s.get("dot").and_then(Value::as_str) == Some("online")))).collect()),
-            badges: view.props.get("badges").and_then(Value::as_array).map_or_default(|badges| badges.iter().filter_map(|b| b.as_str().map(str::to_string)).collect()),
+                .map(|stats| stats.iter().filter_map(|s| Some((s.get("text")?.as_str()?.to_string(), s.get("dot").and_then(Value::as_str) == Some("online")))).collect())
+                .unwrap_or_default(),
+            badges: view.props.get("badges").and_then(Value::as_array).map(|badges| badges.iter().filter_map(|b| b.as_str().map(str::to_string)).collect()).unwrap_or_default(),
             body,
             tabs,
             selected: str_prop(view, "tab").unwrap_or_default().to_string(),
@@ -499,10 +419,7 @@ impl Ctx<'_> {
         finish(full_profile::plugin_profile(spec), view)
     }
 
-    fn avatar(
-        &self,
-        view: &ViewNode,
-    ) -> Node {
+    fn avatar(&self, view: &ViewNode) -> Node {
         let Some(env) = self.env else { return div() };
         let name = str_prop(view, "name").unwrap_or("?");
         let user_id = view
@@ -515,7 +432,8 @@ impl Ctx<'_> {
                 .fallback_initial(
                     name.chars()
                         .next()
-                        .map_or_default(|c| c.to_uppercase().to_string()),
+                        .map(|c| c.to_uppercase().to_string())
+                        .unwrap_or_default(),
                 );
         if let Some(src) = str_prop(view, "src") {
             let source = self.resolve_image(env, src);
@@ -540,38 +458,22 @@ impl Ctx<'_> {
         avatar_with_status(props, size, status)
     }
 
-    fn resolve_image(
-        &self,
-        env: &ViewEnv,
-        src: &str,
-    ) -> String {
+    fn resolve_image(&self, env: &ViewEnv, src: &str) -> String {
         if src.starts_with("plugin-image:") {
             let key = format!("{}/{src}", self.plugin_id);
-            if env
-                .images
-                .get_or_decode_image(&key)
-                .is_none()
-                && let Some(bytes) = plugins::plugin_image(self.plugin_id, src)
-                {
-                    env.images
-                        .insert_local(&key, bytes.into());
+            if env.images.get_or_decode_image(&key).is_none() {
+                if let Some(bytes) = plugins::plugin_image(self.plugin_id, src) {
+                    env.images.insert_local(&key, bytes.into());
                 }
+            }
             return key;
         }
         src.to_string()
     }
 
-    fn text_input(
-        &self,
-        id: u32,
-        view: &ViewNode,
-    ) -> TextInputProps {
+    fn text_input(&self, id: u32, view: &ViewNode) -> TextInputProps {
         let mut input = TextInputProps::new()
-            .text(
-                str_prop(view, "text")
-                    .unwrap_or_default()
-                    .to_string(),
-            )
+            .text(str_prop(view, "text").unwrap_or_default().to_string())
             .placeholder(
                 str_prop(view, "placeholder")
                     .unwrap_or_default()
@@ -589,8 +491,7 @@ impl Ctx<'_> {
             input = input.on_change(move |text: &str| {
                 let mine = generation.get() + 1;
                 generation.set(mine);
-                let (generation, send, text) =
-                    (generation.clone(), send.clone(), text.to_string());
+                let (generation, send, text) = (generation.clone(), send.clone(), text.to_string());
                 timer::set_timeout(TYPING_PAUSE, move || {
                     if generation.get() == mine {
                         send(Some(Value::String(text)));
@@ -600,27 +501,18 @@ impl Ctx<'_> {
         }
         if let Some(action) = self.tree.action(id, "submit") {
             let send = self.action(action, true);
-            input = input
-                .on_submit(move |text: String| send(Some(Value::String(text))));
+            input = input.on_submit(move |text: String| send(Some(Value::String(text))));
         }
         input
     }
 
-    fn action(
-        &self,
-        action_id: &str,
-        rerender: bool,
-    ) -> Rc<dyn Fn(Option<Value>)> {
-        let (on_action, action_id) =
-            (self.on_action.clone(), action_id.to_string());
+    fn action(&self, action_id: &str, rerender: bool) -> Rc<dyn Fn(Option<Value>)> {
+        let (on_action, action_id) = (self.on_action.clone(), action_id.to_string());
         Rc::new(move |value| on_action(action_id.clone(), value, rerender))
     }
 }
 
-fn finish(
-    node: Node,
-    view: &ViewNode,
-) -> Node {
+fn finish(node: Node, view: &ViewNode) -> Node {
     let node = node.classes(view.classes.iter().cloned());
     match &view.style {
         Some(style) => node.style(style),
@@ -628,10 +520,7 @@ fn finish(
     }
 }
 
-fn with_color(
-    node: Node,
-    view: &ViewNode,
-) -> Node {
+fn with_color(node: Node, view: &ViewNode) -> Node {
     match str_prop(view, "color") {
         Some(color) if !color.contains(';') && !color.contains('}') => {
             node.style(format!("color: {color}"))
@@ -640,7 +529,6 @@ fn with_color(
     }
 }
 
-#[must_use]
 pub fn named_icon(name: &str) -> Icon {
     thread_local! {
         static NAMES: RefCell<HashMap<String, &'static str>> = RefCell::new(HashMap::new());
@@ -665,29 +553,18 @@ fn icon_color(view: &ViewNode) -> Option<skia_safe::Color> {
         .or(Some(colors::TEXT_SECONDARY))
 }
 
-fn str_prop<'a>(
-    view: &'a ViewNode,
-    name: &str,
-) -> Option<&'a str> {
-    view.props
-        .get(name)
-        .and_then(Value::as_str)
+fn str_prop<'a>(view: &'a ViewNode, name: &str) -> Option<&'a str> {
+    view.props.get(name).and_then(Value::as_str)
 }
 
-fn bool_prop(
-    view: &ViewNode,
-    name: &str,
-) -> bool {
+fn bool_prop(view: &ViewNode, name: &str) -> bool {
     view.props
         .get(name)
         .and_then(Value::as_bool)
         .unwrap_or(false)
 }
 
-fn u32_prop(
-    view: &ViewNode,
-    name: &str,
-) -> Option<u32> {
+fn u32_prop(view: &ViewNode, name: &str) -> Option<u32> {
     view.props
         .get(name)
         .and_then(Value::as_u64)
@@ -696,9 +573,7 @@ fn u32_prop(
 
 fn text_variant(name: Option<&str>) -> Option<TextVariant> {
     let name = name?;
-    let (family, weight) = name
-        .split_once('/')
-        .unwrap_or((name, ""));
+    let (family, weight) = name.split_once('/').unwrap_or((name, ""));
     Some(match (family, weight) {
         ("text-xxs", "normal") => TextVariant::TEXT_XXS_NORMAL,
         ("text-xxs", "medium") => TextVariant::TEXT_XXS_MEDIUM,

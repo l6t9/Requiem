@@ -1,24 +1,13 @@
+use crate::classes::menu as cls;
+use crate::font_system;
 use std::rc::Rc;
 
 use skia_safe::font_style::Weight;
 
-use super::{
-    TextProps,
-    text,
-};
-use crate::{
-    classes::menu as cls,
-    font_system,
-    node::Node,
-    widget::{
-        anim::ToggleState,
-        primitives::{
-            ButtonWidget,
-            PopoverPanelWidget,
-            RadioWidget,
-        },
-    },
-};
+use super::{TextProps, text};
+use crate::node::Node;
+use crate::widget::anim::ToggleState;
+use crate::widget::primitives::{ButtonWidget, PopoverPanelWidget, RadioWidget};
 
 pub enum MenuItem {
     Action {
@@ -40,23 +29,16 @@ pub enum MenuItem {
 }
 
 impl MenuItem {
-    pub fn radio(
-        label: impl Into<String>,
-        selected: bool,
-        on_click: impl Fn() + 'static,
-    ) -> Self {
-        Self::Radio {
+    pub fn radio(label: impl Into<String>, selected: bool, on_click: impl Fn() + 'static) -> Self {
+        MenuItem::Radio {
             label: label.into(),
             selected,
             on_click: Rc::new(on_click),
         }
     }
 
-    pub fn action(
-        label: impl Into<String>,
-        on_click: impl Fn() + 'static,
-    ) -> Self {
-        Self::Action {
+    pub fn action(label: impl Into<String>, on_click: impl Fn() + 'static) -> Self {
+        MenuItem::Action {
             label: label.into(),
             danger: false,
             on_click: Rc::new(on_click),
@@ -65,11 +47,8 @@ impl MenuItem {
         }
     }
 
-    pub fn danger(
-        label: impl Into<String>,
-        on_click: impl Fn() + 'static,
-    ) -> Self {
-        Self::Action {
+    pub fn danger(label: impl Into<String>, on_click: impl Fn() + 'static) -> Self {
+        MenuItem::Action {
             label: label.into(),
             danger: true,
             on_click: Rc::new(on_click),
@@ -78,34 +57,24 @@ impl MenuItem {
         }
     }
 
-    #[must_use]
-    pub fn with_leading(
-        mut self,
-        node: Node,
-    ) -> Self {
-        if let Self::Action { leading, .. } = &mut self {
+    pub fn with_leading(mut self, node: Node) -> Self {
+        if let MenuItem::Action { leading, .. } = &mut self {
             *leading = Some(node);
         }
         self
     }
 
-    #[must_use]
-    pub fn with_subtitle(
-        mut self,
-        text: impl Into<String>,
-    ) -> Self {
-        if let Self::Action { subtitle, .. } = &mut self {
+    pub fn with_subtitle(mut self, text: impl Into<String>) -> Self {
+        if let MenuItem::Action { subtitle, .. } = &mut self {
             *subtitle = Some(text.into());
         }
         self
     }
 }
 
-#[must_use]
 pub fn menu(items: Vec<MenuItem>) -> Node {
     let fonts = &font_system::resolve(None);
-    let mut panel =
-        Node::new("div", PopoverPanelWidget::new()).class(cls::PANEL);
+    let mut panel = Node::new("div", PopoverPanelWidget::new()).class(cls::PANEL);
     for item in items {
         panel = panel.child(match item {
             MenuItem::Separator => super::div().class(cls::SEPARATOR),
@@ -118,17 +87,14 @@ pub fn menu(items: Vec<MenuItem>) -> Node {
                     content: label,
                     size: 14.0,
                     weight: Weight::MEDIUM.into(),
-                    color: skia_safe::Color::from_rgb(0xAB, 0xAC, 0xB2),
+                    color: skia_safe::Color::from_rgb(0xab, 0xac, 0xb2),
                     fonts: Some(fonts.clone()),
                     ..Default::default()
                 })
                 .class(cls::LABEL)
                 .class(cls::LABEL_FILL);
-                let indicator = Node::new(
-                    "div",
-                    RadioWidget::new(ToggleState::new(selected)),
-                )
-                .class(cls::RADIO_INDICATOR);
+                let indicator = Node::new("div", RadioWidget::new(ToggleState::new(selected)))
+                    .class(cls::RADIO_INDICATOR);
                 Node::new(
                     "button",
                     ButtonWidget::new().with_on_click(move || on_click()),
@@ -148,7 +114,7 @@ pub fn menu(items: Vec<MenuItem>) -> Node {
                     content: label,
                     size: 14.0,
                     weight: Weight::MEDIUM.into(),
-                    color: skia_safe::Color::from_rgb(0xAB, 0xAC, 0xB2),
+                    color: skia_safe::Color::from_rgb(0xab, 0xac, 0xb2),
                     fonts: Some(fonts.clone()),
                     ..Default::default()
                 })
@@ -158,7 +124,7 @@ pub fn menu(items: Vec<MenuItem>) -> Node {
                         let subtitle = text(TextProps {
                             content: subtitle,
                             size: 12.0,
-                            color: skia_safe::Color::from_rgb(0x96, 0x97, 0x9E),
+                            color: skia_safe::Color::from_rgb(0x96, 0x97, 0x9e),
                             fonts: Some(fonts.clone()),
                             ..Default::default()
                         })
@@ -176,11 +142,7 @@ pub fn menu(items: Vec<MenuItem>) -> Node {
                 )
                 .class(cls::ITEM);
                 if let Some(leading) = leading {
-                    row = row.child(
-                        super::div()
-                            .class(cls::LEADING)
-                            .child(leading),
-                    );
+                    row = row.child(super::div().class(cls::LEADING).child(leading));
                 }
                 let mut row = row.child(label);
                 if danger {

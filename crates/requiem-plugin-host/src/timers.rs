@@ -1,24 +1,12 @@
-use std::{
-    collections::HashMap,
-    sync::{
-        Mutex,
-        OnceLock,
-        Weak,
-        mpsc,
-    },
-    thread::Builder,
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use std::collections::HashMap;
+use std::sync::mpsc;
+use std::sync::{Mutex, OnceLock, Weak};
+use std::thread::Builder;
+use std::time::{Duration, Instant};
 
 pub fn monotonic_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
-    START
-        .get_or_init(Instant::now)
-        .elapsed()
-        .as_millis() as u64
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
 const MAX_TIMERS: usize = 64;
@@ -49,7 +37,7 @@ struct Timer {
 }
 
 impl Timers {
-    pub fn start(host: Weak<crate::PluginHost>) -> Self {
+    pub fn start(host: Weak<crate::PluginHost>) -> Timers {
         let (tx, rx) = mpsc::channel::<Command>();
         Builder::new()
             .name("plugin-timers".into())
@@ -99,13 +87,10 @@ impl Timers {
                 }
             })
             .expect("spawning the plugin timer thread");
-        Self { tx: Mutex::new(tx) }
+        Timers { tx: Mutex::new(tx) }
     }
 
-    fn send(
-        &self,
-        command: Command,
-    ) {
+    fn send(&self, command: Command) {
         let _ = self
             .tx
             .lock()
@@ -113,13 +98,7 @@ impl Timers {
             .send(command);
     }
 
-    pub fn set(
-        &self,
-        plugin: &str,
-        id: String,
-        delay: Duration,
-        repeat: bool,
-    ) {
+    pub fn set(&self, plugin: &str, id: String, delay: Duration, repeat: bool) {
         self.send(Command::Set {
             plugin: plugin.to_string(),
             id,
@@ -128,21 +107,14 @@ impl Timers {
         });
     }
 
-    pub fn clear(
-        &self,
-        plugin: &str,
-        id: &str,
-    ) {
+    pub fn clear(&self, plugin: &str, id: &str) {
         self.send(Command::Clear {
             plugin: plugin.to_string(),
             id: id.to_string(),
         });
     }
 
-    pub fn clear_plugin(
-        &self,
-        plugin: &str,
-    ) {
+    pub fn clear_plugin(&self, plugin: &str) {
         self.send(Command::ClearPlugin {
             plugin: plugin.to_string(),
         });

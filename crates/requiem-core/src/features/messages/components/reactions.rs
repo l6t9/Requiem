@@ -1,87 +1,48 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::HashSet,
-    rc::Rc,
-};
+use crate::query::QueryResult;
+use crate::ui::classes::reactions as cls;
+use crate::ui::context_menu;
+use crate::ui::emoji_anim::EmojiImageWidget;
+use crate::ui::emoji_names;
+use crate::ui::emoji_picker::CustomEmojiSource;
+use crate::ui::emoji_picker;
+use crate::ui::emoji_skin;
+use crate::ui::message_toolbar;
+use crate::ui::{self, Fonts};
+use crate::utils::time;
+use requiem_ui::app;
+use requiem_ui::colors::{TEXT_SECONDARY, TEXT_STRONG};
+use requiem_ui::components::ButtonVariant;
+use requiem_ui::components::TextVariant;
+use requiem_ui::components::tooltip::{TooltipColor, TooltipPosition, TooltipState};
+use requiem_ui::components::{Padding, StackProps};
+use requiem_ui::components;
+use requiem_ui::font_system;
+use requiem_ui::timer;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::time::Duration;
 
-use requiem_ui::{
-    app,
-    colors::{
-        TEXT_SECONDARY,
-        TEXT_STRONG,
-    },
-    components,
-    components::{
-        ButtonProps,
-        ButtonVariant,
-        Padding,
-        PopoverProps,
-        StackProps,
-        TextProps,
-        TextVariant,
-        div,
-        icon,
-    },
-    icons::EMOJI_SLIGHTLY_SMILING_FACE,
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        primitives::ImageWidget,
-    },
+use requiem_ui::components::{
+    ButtonProps, PopoverAlign, PopoverProps, PopoverSide, TextProps, div, icon, scroll_view,
 };
-use skia_safe::{
-    Canvas,
-    Color,
-};
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Signal, signal};
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::widget::primitives::ImageWidget;
+use requiem_ui::widget::{AbsoluteRect, Widget};
+use skia_safe::{Canvas, Color};
 
-use crate::{
-    config::BackendConfig,
-    frecency::Frecency,
-    images::ImageCache,
-    models::{
-        Id,
-        Message,
-        Reaction,
-        ReactionEmoji,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-            MessageMarker,
-        },
-    },
-    rest::{
-        RestError,
-        endpoints::{
-            emoji_frecency,
-            reactions,
-        },
-    },
-    ui::{
-        classes::reactions as cls,
-        context_menu,
-        context_menus::{
-            MenuEnv,
-            run_with_toast,
-        },
-        emoji_anim::EmojiImageWidget,
-        emoji_names,
-        emoji_picker,
-        emoji_picker::CustomEmojiSource,
-        emoji_skin,
-        message_toolbar,
-        twemoji,
-    },
-    utils::time,
-};
+use crate::config::BackendConfig;
+use crate::frecency::Frecency;
+use crate::images::ImageCache;
+use crate::models::id::marker::{ChannelMarker, GuildMarker, MessageMarker};
+use crate::models::{Id, Message, Reaction, ReactionEmoji, User};
+use crate::rest::RestError;
+use crate::rest::endpoints::{emoji_frecency, reactions};
+use crate::ui::context_menus::{MenuEnv, run_with_toast};
+use crate::ui::twemoji;
+use requiem_ui::icons::EMOJI_SLIGHTLY_SMILING_FACE;
 
 const FRECENCY_KEY: &str = "reaction-frecency";
 
@@ -97,12 +58,9 @@ fn frecency(env: &MenuEnv) -> Frecency {
     if let Some(http) = env.http.clone() {
         let loaded = env
             .queries
-            .query_default::<Frecency, _, RestError>(
-                FRECENCY_KEY,
-                move || async move {
-                    emoji_frecency::get_reaction_frecency(&http).await
-                },
-            );
+            .query_default::<Frecency, _, RestError>(FRECENCY_KEY, move || async move {
+                emoji_frecency::get_reaction_frecency(&http).await
+            });
         if let Some(loaded) = loaded.data {
             let list = if loaded.is_empty() {
                 Frecency::default_reactions(time::now_ms())
@@ -121,7 +79,6 @@ fn emoji_for_key(key: &str) -> Option<ReactionEmoji> {
         .map(|emoji| ReactionEmoji::unicode(&emoji_skin::plain(emoji)))
 }
 
-#[must_use]
 pub fn quick_emoji(
     env: &MenuEnv,
     guild_id: Option<Id<GuildMarker>>,
@@ -131,13 +88,11 @@ pub fn quick_emoji(
         match key.parse::<u64>() {
             Ok(id) => {
                 let (guild, emoji) = env.state.emojis.find(Id::new(id))?;
-                (Some(guild) == guild_id && emoji.available).then_some(
-                    ReactionEmoji {
-                        id: Some(emoji.id),
-                        name: Some(emoji.name),
-                        animated: emoji.animated,
-                    },
-                )
+                (Some(guild) == guild_id && emoji.available).then_some(ReactionEmoji {
+                    id: Some(emoji.id),
+                    name: Some(emoji.name),
+                    animated: emoji.animated,
+                })
             }
             Err(_) => emoji_for_key(key),
         }
@@ -162,27 +117,41 @@ mod tests {
         let emoji = parse_custom_markup("<:happy:123>").unwrap();
         assert_eq!(
             (
-                emoji.id.map(Id::get),
+                emoji.id.map(|id| id.get()),
                 emoji.name.as_deref(),
                 emoji.animated
             ),
             (Some(123), Some("happy"), false)
         );
-        assert!(
-            parse_custom_markup("<a:wiggle:9>")
-                .unwrap()
-                .animated
-        );
+        assert!(parse_custom_markup("<a:wiggle:9>").unwrap().animated);
         assert_eq!(parse_custom_markup("\u{1F44D}"), None);
         assert_eq!(parse_custom_markup("<:no_id:>"), None);
     }
+
+    #[test]
+    fn reaction_summaries_match_discord_wording() {
+        let names = |values: &[&str]| values.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            summary_from_names(&names(&["alice"]), 1),
+            "reacted by alice"
+        );
+        assert_eq!(
+            summary_from_names(&names(&["alice", "bob"]), 2),
+            "reacted by alice and bob"
+        );
+        assert_eq!(
+            summary_from_names(&names(&["alice", "bob", "carol"]), 3),
+            "reacted by alice, bob, and carol"
+        );
+        assert_eq!(
+            summary_from_names(&names(&["alice", "bob", "carol"]), 9),
+            "reacted by alice, bob, carol and 6 others"
+        );
+    }
 }
 
-#[must_use]
 pub fn parse_custom_markup(text: &str) -> Option<ReactionEmoji> {
-    let inner = text
-        .strip_prefix('<')?
-        .strip_suffix('>')?;
+    let inner = text.strip_prefix('<')?.strip_suffix('>')?;
     let (animated, inner) = match inner.strip_prefix("a:") {
         Some(rest) => (true, rest),
         None => (false, inner.strip_prefix(':')?),
@@ -204,10 +173,7 @@ pub fn emoji_label(emoji: &ReactionEmoji) -> String {
         .map_or_else(|| emoji.name.clone().unwrap_or_default(), str::to_string)
 }
 
-fn track(
-    env: &MenuEnv,
-    emoji: &ReactionEmoji,
-) {
+fn track(env: &MenuEnv, emoji: &ReactionEmoji) {
     let Some(key) = (match emoji.id {
         Some(id) => Some(id.to_string()),
         None => emoji
@@ -223,18 +189,11 @@ fn track(
     let mut list = frecency(env);
     list.track(&key, time::now_ms());
     WORKING.with(|w| *w.borrow_mut() = Some(list.clone()));
-    env.queries
-        .set_data(FRECENCY_KEY, list.clone());
+    env.queries.set_data(FRECENCY_KEY, list.clone());
     if let Some(http) = env.http.clone() {
-        env.queries
-            .mutate(Vec::new(), move || async move {
-                emoji_frecency::set_reaction_frecency(
-                    &http,
-                    &list,
-                    time::now_ms(),
-                )
-                .await
-            });
+        env.queries.mutate(Vec::new(), move || async move {
+            emoji_frecency::set_reaction_frecency(&http, &list, time::now_ms()).await
+        });
     }
 }
 
@@ -255,10 +214,7 @@ pub fn react(
             String::new(),
             requiem_i18n::t!("reactions-unable-to-remove-reaction"),
             move || async move {
-                reactions::remove_reaction(
-                    &http, channel_id, message_id, &emoji, location,
-                )
-                .await
+                reactions::remove_reaction(&http, channel_id, message_id, &emoji, location).await
             },
         );
     } else {
@@ -269,16 +225,12 @@ pub fn react(
             String::new(),
             requiem_i18n::t!("reactions-unable-to-add-reaction"),
             move || async move {
-                reactions::add_reaction(
-                    &http, channel_id, message_id, &emoji, location,
-                )
-                .await
+                reactions::add_reaction(&http, channel_id, message_id, &emoji, location).await
             },
         );
     }
 }
 
-#[must_use]
 pub fn emoji_node(
     emoji: &ReactionEmoji,
     class: &'static str,
@@ -305,7 +257,6 @@ pub fn emoji_node(
     }
 }
 
-#[must_use]
 pub fn menu_row(
     env: &MenuEnv,
     channel_id: Id<ChannelMarker>,
@@ -361,12 +312,7 @@ struct PickerTarget {
 struct OriginProbe;
 
 impl Widget for OriginProbe {
-    fn paint(
-        &self,
-        _canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
+    fn paint(&self, _canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
         LAYER_ORIGIN.with(|o| o.set((rect.x, rect.y)));
     }
 }
@@ -399,7 +345,7 @@ pub fn open_picker(
             guild_id,
             message_id,
             anchor,
-        }));
+        }))
     });
 }
 
@@ -422,16 +368,11 @@ pub fn close_picker() {
     }
 }
 
-#[must_use]
 pub fn picker_open() -> bool {
-    PICKER.with(Signal::peek).is_some()
+    PICKER.with(|p| p.peek()).is_some()
 }
 
-#[must_use]
-pub fn picker_overlay(
-    env: &MenuEnv,
-    image_tick: &Signal<u64>,
-) -> Node {
+pub fn picker_overlay(env: &MenuEnv, image_tick: &Signal<u64>) -> Node {
     let (env, image_tick) = (env.clone(), image_tick.clone());
     Node::reactive(move || {
         let probe = Node::new("div", OriginProbe);
@@ -439,25 +380,28 @@ pub fn picker_overlay(
             return probe;
         };
         let pick_env = env.clone();
-        let on_pick: Rc<dyn Fn(String, bool)> =
-            Rc::new(move |picked, keep_open| {
-                let emoji = parse_custom_markup(&picked)
-                    .unwrap_or_else(|| ReactionEmoji::unicode(&picked));
-                react(
-                    &pick_env,
-                    target.channel_id,
-                    target.message_id,
-                    &emoji,
-                    false,
-                    reactions::LOCATION_REACTION_PICKER,
-                );
-                if !keep_open {
-                    close_picker();
-                }
-            });
+        let on_pick: Rc<dyn Fn(String, bool)> = Rc::new(move |picked, keep_open| {
+            let emoji =
+                parse_custom_markup(&picked).unwrap_or_else(|| ReactionEmoji::unicode(&picked));
+            react(
+                &pick_env,
+                target.channel_id,
+                target.message_id,
+                &emoji,
+                false,
+                reactions::LOCATION_REACTION_PICKER,
+            );
+            if !keep_open {
+                close_picker();
+            }
+        });
 
-        let custom =
-            CustomEmojiSource::new(&env, target.guild_id, false, &image_tick);
+        let custom = CustomEmojiSource::new(
+            &env,
+            target.guild_id,
+            false,
+            &image_tick,
+        );
         let panel = PICKER_SIGNALS.with(|signals| {
             emoji_picker::build_emoji_only(signals, on_pick, Some(custom))
         });
@@ -466,7 +410,9 @@ pub fn picker_overlay(
         let (origin_x, origin_y) = LAYER_ORIGIN.with(Cell::get);
 
         probe
-            .child(components::anchored_popover_backdrop(close_picker))
+            .child(components::anchored_popover_backdrop(
+                close_picker,
+            ))
             .child(
                 PopoverProps::default()
                     .position(window_x - origin_x, window_y - origin_y)
@@ -478,19 +424,421 @@ pub fn picker_overlay(
     .class(cls::REACTION_PICKER_LAYER)
 }
 
+pub const REACTION_TOOLTIP_DOM_ID: &str = "reaction-tooltip-panel";
+
+pub const REACTOR_LIST_DOM_ID: &str = "reaction-users-panel";
+
+pub const REACTION_HOVER_CARD_DOM_ID: &str = "reaction-hover-card-panel";
+
+// Discord shows the reaction tooltip immediately; the reactor list is click-only.
+const TOOLTIP_DELAY: Duration = Duration::ZERO;
+
+#[derive(Clone)]
+struct ReactionTarget {
+    channel_id: Id<ChannelMarker>,
+    guild_id: Option<Id<GuildMarker>>,
+    message_id: Id<MessageMarker>,
+    reaction: Reaction,
+    /// Every reaction on the message, so the reactor sheet can show Discord's
+    /// reaction tabs and switch the selected reaction in place.
+    reactions: Vec<Reaction>,
+    anchor: AbsoluteRect,
+}
+
+thread_local! {
+    static REACTION_TOOLTIP: Signal<Option<ReactionTarget>> = signal(None);
+    static REACTION_LIST: Signal<Option<ReactionTarget>> = signal(None);
+    static REACTION_HOVER_CARD: Signal<Option<ReactionTarget>> = signal(None);
+    static TOOLTIP_VISIBLE: Signal<bool> = signal(false);
+    static TOOLTIP_GENERATION: Cell<u64> = const { Cell::new(0) };
+    static HOVER_CARD_GENERATION: Cell<u64> = const { Cell::new(0) };
+    static HOVER_CARD_TIMER: Cell<Option<timer::TimeoutHandle>> = const { Cell::new(None) };
+}
+
+fn hide_tooltip() {
+    TOOLTIP_GENERATION.with(|generation| generation.set(generation.get() + 1));
+    TOOLTIP_VISIBLE.with(|visible| visible.set(false));
+    REACTION_TOOLTIP.with(|target| target.set(None));
+}
+
+pub fn hover_card_open() -> bool {
+    REACTION_HOVER_CARD.with(|slot| slot.peek()).is_some()
+}
+
+/// Invalidates pending show/hide timers so a stale reaction cannot change a newer card.
+fn cancel_hover_card_timers() {
+    if let Some(handle) = HOVER_CARD_TIMER.with(|slot| slot.take()) {
+        timer::clear_timeout(handle);
+    }
+    HOVER_CARD_GENERATION.with(|generation| generation.set(generation.get() + 1));
+}
+
+pub fn close_hover_card() {
+    cancel_hover_card_timers();
+    REACTION_HOVER_CARD.with(|slot| slot.set(None));
+}
+
+
+fn show_tooltip(target: ReactionTarget) {
+    if list_open() || hover_card_open() {
+        return;
+    }
+    hide_tooltip();
+    REACTION_TOOLTIP.with(|slot| slot.set(Some(target)));
+    let generation = TOOLTIP_GENERATION.with(|slot| {
+        slot.set(slot.get() + 1);
+        slot.get()
+    });
+    timer::set_timeout(TOOLTIP_DELAY, move || {
+        if TOOLTIP_GENERATION.with(Cell::get) == generation {
+            TOOLTIP_VISIBLE.with(|visible| visible.set(true));
+        }
+    });
+}
+
+pub fn list_open() -> bool {
+    REACTION_LIST.with(|slot| slot.peek()).is_some()
+}
+
+pub fn close_list() {
+    if list_open() {
+        REACTION_LIST.with(|slot| slot.set(None));
+    }
+}
+
+fn open_list(target: ReactionTarget) {
+    hide_tooltip();
+    close_hover_card();
+    REACTION_LIST.with(|slot| slot.set(Some(target)));
+}
+
+/// Called by the message row when a reaction pill is clicked.
+pub fn open_reactor_list(
+    channel_id: Id<ChannelMarker>,
+    guild_id: Option<Id<GuildMarker>>,
+    message_id: Id<MessageMarker>,
+    reaction: Reaction,
+    reactions: Vec<Reaction>,
+    anchor: AbsoluteRect,
+) {
+    open_list(ReactionTarget {
+        channel_id,
+        guild_id,
+        message_id,
+        reaction,
+        reactions,
+        anchor,
+    });
+}
+
+fn reactor_key(target: &ReactionTarget) -> String {
+    format!(
+        "reaction-users:{}:{}:{}:{}",
+        target.channel_id,
+        target.message_id,
+        target.reaction.emoji.path_segment(),
+        target.reaction.count
+    )
+}
+
+fn load_reactors(env: &MenuEnv, target: &ReactionTarget) -> QueryResult<Vec<User>> {
+    let key = reactor_key(target);
+    if let Some(http) = env.http.clone() {
+        let (channel_id, message_id, emoji) =
+            (target.channel_id, target.message_id, target.reaction.emoji.clone());
+        env.queries.query_default::<Vec<User>, _, RestError>(&key, move || async move {
+            reactions::get_reaction_users(&http, channel_id, message_id, &emoji).await
+        })
+    } else {
+        QueryResult {
+            data: env.queries.peek(&key),
+            error: None,
+            is_loading: false,
+            is_fetching: false,
+        }
+    }
+}
+
+fn reactor_name(env: &MenuEnv, user: &User, guild_id: Option<Id<GuildMarker>>) -> String {
+    let user = env.state.users.resolve(user);
+    let nick = guild_id.and_then(|guild| env.state.members.nick_of(guild, user.id));
+    user.display_name(nick.as_deref())
+}
+
+fn summary_from_names(names: &[String], count: u32) -> String {
+    match names.len().min(count as usize) {
+        0 => String::new(),
+        1 => format!("reacted by {}", names[0]),
+        2 => format!("reacted by {} and {}", names[0], names[1]),
+        3 if count <= 3 => format!("reacted by {}, {}, and {}", names[0], names[1], names[2]),
+        _ if names.len() >= 3 => format!(
+            "reacted by {}, {}, {} and {} others",
+            names[0],
+            names[1],
+            names[2],
+            count.saturating_sub(3)
+        ),
+        _ => format!("reacted by {}", names.join(", ")),
+    }
+}
+
+fn reactor_summary(env: &MenuEnv, users: &[User], count: u32, guild_id: Option<Id<GuildMarker>>) -> String {
+    let names: Vec<String> = users
+        .iter()
+        .take(3)
+        .map(|user| reactor_name(env, user, guild_id))
+        .collect();
+    summary_from_names(&names, count)
+}
+
+fn reaction_anchor(rect: AbsoluteRect) -> components::Anchor {
+    components::Anchor::new(rect)
+        .position(PopoverSide::Top)
+        .align(PopoverAlign::Center)
+        .spacing(8.0)
+        .auto_invert(true)
+}
+
+struct ReactionHoverProbe {
+    on_enter: Rc<dyn Fn(AbsoluteRect)>,
+    on_leave: Rc<dyn Fn()>,
+    rect: Cell<AbsoluteRect>,
+}
+
+impl ReactionHoverProbe {
+    fn new(
+        on_enter: impl Fn(AbsoluteRect) + 'static,
+        on_leave: impl Fn() + 'static,
+    ) -> Self {
+        Self {
+            on_enter: Rc::new(on_enter),
+            on_leave: Rc::new(on_leave),
+            rect: Cell::new(AbsoluteRect::default()),
+        }
+    }
+}
+
+impl Widget for ReactionHoverProbe {
+    fn paint(&self, _canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
+        self.rect.set(rect);
+    }
+
+    fn hover_path_changed(&mut self, inside: bool) {
+        if inside {
+            (self.on_enter)(self.rect.get());
+        } else {
+            (self.on_leave)();
+        }
+    }
+}
+
+fn tooltip_panel(env: &MenuEnv) -> Node {
+    if !TOOLTIP_VISIBLE.with(Signal::get) {
+        return div();
+    }
+    let Some(target) = REACTION_TOOLTIP.with(Signal::get) else {
+        return div();
+    };
+    let reactors = load_reactors(env, &target);
+    let name = format!(":{}:", emoji_label(&target.reaction.emoji));
+    let label = reactors
+        .data
+        .as_deref()
+        .map(|users| reactor_summary(env, users, target.reaction.count, target.guild_id))
+        .filter(|summary| !summary.is_empty())
+        .map(|summary| format!("{name} {summary}"))
+        .unwrap_or(name);
+
+    // Use the shared Discord-style tooltip instead of a bespoke panel. The
+    // label stays reactive because the reactor summary arrives after hover.
+    let state = TooltipState::new();
+    state.set_label(label);
+    state.force_open(true);
+    let bubble = components::tooltip::bubble(
+        &state,
+        TooltipPosition::Top,
+        TooltipColor::Primary,
+        false,
+        None,
+        font_system::resolve(None),
+    );
+    PopoverProps::default()
+        .anchor(reaction_anchor(target.anchor))
+        .dom_id(REACTION_TOOLTIP_DOM_ID)
+        .build()
+        .class(cls::REACTION_TOOLTIP_POPOVER)
+        .child(bubble)
+}
+
+/// Discord's reactor sheet opens with a tab per reaction on the message.
+fn reaction_tabs(env: &MenuEnv, target: &ReactionTarget, on_select: Rc<dyn Fn(Reaction)>) -> Node {
+    let mut tabs = div().class(cls::REACTOR_TABS);
+    for reaction in &target.reactions {
+        let selected = reaction == &target.reaction;
+        let emoji = emoji_node(
+            &reaction.emoji,
+            cls::REACTOR_TAB_EMOJI,
+            &env.images,
+            &env.backend,
+        );
+        let count = TextProps::styled(
+            reaction.count.to_string(),
+            TextVariant::TEXT_XS_SEMIBOLD,
+        )
+        .color(if selected { TEXT_STRONG } else { TEXT_SECONDARY })
+        .build()
+        .class(cls::REACTOR_TAB_COUNT);
+        let picked = reaction.clone();
+        let select = on_select.clone();
+        let mut tab = ButtonProps::default()
+            .variant(ButtonVariant::Bare)
+            .extra_classes(vec![cls::REACTOR_TAB.to_string()])
+            .on_click(move || select(picked.clone()))
+            .build()
+            .child(emoji)
+            .child(count);
+        if selected {
+            tab = tab.class(cls::REACTOR_TAB_SELECTED);
+        }
+        tabs = tabs.child(tab);
+    }
+    tabs
+}
+
+fn reactor_row(
+    env: &MenuEnv,
+    fonts: &Fonts,
+    user: &User,
+    guild_id: Option<Id<GuildMarker>>,
+) -> Node {
+    let user = env.state.users.resolve(user);
+    let mut props = ui::user_avatar_props(user.id, &user.discriminator, fonts);
+    if let Some(hash) = user.avatar.as_deref() {
+        if let Some(image) = env.images.get_or_decode_image(&env.backend.avatar_url_sized(user.id, hash, 40))
+        {
+            props = props.image(image);
+        }
+    }
+    let avatar = props.build().class(cls::REACTOR_AVATAR);
+    let name = reactor_name(env, &user, guild_id);
+    let on_open = {
+        let context = context_menu::actions().open_profile.clone();
+        move || {
+            close_list();
+            close_hover_card();
+            context(user.id, guild_id, false);
+        }
+    };
+    ButtonProps::default()
+        .variant(ButtonVariant::Bare)
+        .extra_classes(vec![cls::REACTOR_ROW.to_string()])
+        .on_click(on_open)
+        .build()
+        .child(avatar)
+        .child(
+            TextProps::styled(name, TextVariant::TEXT_MD_NORMAL)
+                .color(TEXT_STRONG)
+                .build()
+                .class(cls::REACTOR_NAME),
+        )
+}
+
+/// Shared body for the click-to-open reactor list and the hover card.
+fn reactor_card_body(
+    env: &MenuEnv,
+    fonts: &Fonts,
+    target: &ReactionTarget,
+    users: &[User],
+    loading: bool,
+    on_select: Rc<dyn Fn(Reaction)>,
+) -> Node {
+    let name = format!(":{}:", emoji_label(&target.reaction.emoji));
+    let tabs = reaction_tabs(env, target, on_select);
+    let header = div()
+        .class(cls::REACTOR_HEADER)
+        .child(
+            TextProps::styled(name, TextVariant::TEXT_MD_SEMIBOLD)
+                .color(TEXT_STRONG)
+                .build()
+                .class(cls::REACTOR_HEADER_NAME),
+        );
+    let body = if users.is_empty() && loading {
+        TextProps::styled("Loading…".to_string(), TextVariant::TEXT_SM_NORMAL)
+            .color(TEXT_SECONDARY)
+            .build()
+            .class(cls::REACTOR_EMPTY)
+    } else if users.is_empty() {
+        TextProps::styled("No reactions found.".to_string(), TextVariant::TEXT_SM_NORMAL)
+            .color(TEXT_SECONDARY)
+            .build()
+            .class(cls::REACTOR_EMPTY)
+    } else {
+        scroll_view()
+            .class(cls::REACTOR_LIST_SCROLL)
+            .children(users.iter().map(|user| {
+                reactor_row(env, fonts, user, target.guild_id)
+            }))
+    };
+    tabs.child(header).child(body)
+}
+
+fn reactor_list_panel(env: &MenuEnv, fonts: &Fonts) -> Node {
+    let Some(target) = REACTION_LIST.with(Signal::get) else {
+        return div();
+    };
+    let reactors = load_reactors(env, &target);
+    let users = reactors.data.as_deref().cloned().unwrap_or_default();
+    let on_select: Rc<dyn Fn(Reaction)> = Rc::new(|reaction| {
+        REACTION_LIST.with(|slot| {
+            if let Some(mut current) = slot.peek() {
+                current.reaction = reaction;
+                slot.set(Some(current));
+            }
+        });
+    });
+    let panel = reactor_card_body(env, fonts, &target, &users, reactors.is_loading, on_select)
+        .class(cls::REACTOR_LIST);
+    components::anchored_popover_backdrop(close_list)
+        .child(
+            PopoverProps::default()
+                .anchor(reaction_anchor(target.anchor))
+                .dom_id(REACTOR_LIST_DOM_ID)
+                .build()
+                .class(cls::REACTOR_LIST_POPOVER)
+                .child(panel),
+        )
+}
+
+/// Tooltip and click-to-open reactor-list layers, mounted alongside the reaction picker.
+pub fn overlays(env: &MenuEnv, fonts: &Fonts) -> Node {
+    let (env, fonts) = (env.clone(), fonts.clone());
+    Node::reactive(move || {
+        div()
+            .class(cls::REACTION_OVERLAYS_LAYER)
+            .child(tooltip_panel(&env))
+            .child(reactor_list_panel(&env, &fonts))
+    })
+}
+
 #[derive(Clone)]
 pub struct ReactionActions {
     pub react: Rc<dyn Fn(&ReactionEmoji, bool)>,
 
     pub add: Rc<dyn Fn(AbsoluteRect)>,
 
+    pub open_list: Rc<dyn Fn(&Reaction, AbsoluteRect)>,
+
     pub can_add: bool,
 }
 
-const COUNT_COLOR_ME: Color = Color::from_argb(255, 0xB9, 0xC8, 0xFF);
+fn count_color_me() -> Color {
+    requiem_ui::colors::mention()
+}
 
 pub fn row(
     message: &Message,
+    channel_id: Id<ChannelMarker>,
+    guild_id: Option<Id<GuildMarker>>,
     images: &ImageCache,
     backend: &BackendConfig,
     actions: &ReactionActions,
@@ -498,9 +846,19 @@ pub fn row(
     if message.reactions.is_empty() {
         return None;
     }
+    let message_id = message.id;
     let mut row = div().class(cls::REACTIONS);
     for reaction in &message.reactions {
-        row = row.child(pill(reaction, images, backend, actions));
+        row = row.child(pill(
+            reaction,
+            &message.reactions,
+            channel_id,
+            guild_id,
+            message_id,
+            images,
+            backend,
+            actions,
+        ));
     }
     let add = actions.add.clone();
     let message_id = message.id.get();
@@ -515,15 +873,16 @@ pub fn row(
             .extra_classes(vec![cls::REACTION_ADD.to_string()])
             .on_click_at(move |rect: AbsoluteRect| add(rect))
             .build()
-            .child(
-                icon(EMOJI_SLIGHTLY_SMILING_FACE, TEXT_SECONDARY)
-                    .class(cls::REACTION_ADD_ICON),
-            )
+            .child(icon(EMOJI_SLIGHTLY_SMILING_FACE, TEXT_SECONDARY).class(cls::REACTION_ADD_ICON))
     })))
 }
 
 fn pill(
     reaction: &Reaction,
+    all_reactions: &[Reaction],
+    channel_id: Id<ChannelMarker>,
+    guild_id: Option<Id<GuildMarker>>,
+    message_id: Id<MessageMarker>,
     images: &ImageCache,
     backend: &BackendConfig,
     actions: &ReactionActions,
@@ -538,12 +897,13 @@ fn pill(
     if me {
         classes.push(cls::REACTION_ME.to_string());
     }
-    let count = TextProps::styled(
-        reaction.count.to_string(),
-        TextVariant::TEXT_MD_SEMIBOLD,
-    )
-    .line_height(16.0_f32)
-    .color(if me { COUNT_COLOR_ME } else { TEXT_SECONDARY });
+    let count = TextProps::styled(reaction.count.to_string(), TextVariant::TEXT_MD_SEMIBOLD)
+        .line_height(16.0_f32)
+        .color(if me {
+            count_color_me()
+        } else {
+            TEXT_SECONDARY
+        });
     let count = if me {
         count
     } else {
@@ -551,20 +911,60 @@ fn pill(
     }
     .build()
     .class(cls::REACTION_COUNT);
-    ButtonProps::default()
-        .variant(ButtonVariant::Bare)
-        .extra_classes(classes)
-        .on_click(move || {
-            if me || can_add {
-                react(&emoji, me);
+
+    let hovered = reaction.clone();
+    let row_reactions = all_reactions.to_vec();
+    let probe = Node::new(
+        "div",
+        ReactionHoverProbe::new(
+            move |anchor| {
+                if list_open() {
+                    return;
+                }
+                let target = ReactionTarget {
+                    channel_id,
+                    guild_id,
+                    message_id,
+                    reaction: hovered.clone(),
+                    reactions: row_reactions.clone(),
+                    anchor,
+                };
+                show_tooltip(target);
+            },
+            || {
+                hide_tooltip();
+            },
+        ),
+    )
+    .class(cls::REACTION_HOVER_PROBE);
+
+    let shift_held = Rc::new(Cell::new(false));
+    let on_click_shift = {
+        let shift_held = shift_held.clone();
+        move |shift: bool| shift_held.set(shift)
+    };
+    let on_click_at = {
+        let (shift_held, open_list) = (shift_held.clone(), actions.open_list.clone());
+        let (emoji, react, clicked) = (emoji.clone(), react.clone(), reaction.clone());
+        move |anchor: AbsoluteRect| {
+            if shift_held.get() {
+                if me || can_add {
+                    react(&emoji, me);
+                }
+            } else {
+                open_list(&clicked, anchor);
             }
-        })
-        .build()
-        .child(emoji_node(
-            &reaction.emoji,
-            cls::REACTION_EMOJI,
-            images,
-            backend,
-        ))
-        .child(count)
+        }
+    };
+
+    probe.child(
+        ButtonProps::default()
+            .variant(ButtonVariant::Bare)
+            .extra_classes(classes)
+            .on_click_shift(on_click_shift)
+            .on_click_at(on_click_at)
+            .build()
+            .child(emoji_node(&reaction.emoji, cls::REACTION_EMOJI, images, backend))
+            .child(count),
+    )
 }

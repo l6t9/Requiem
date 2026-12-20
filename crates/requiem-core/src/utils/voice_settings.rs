@@ -1,21 +1,11 @@
-use std::sync::{
-    RwLock,
-    atomic::{
-        AtomicU64,
-        Ordering,
-    },
-};
+use std::sync::RwLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
 pub const MAX_PTT_RELEASE_DELAY: u32 = 2000;
 
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum InputMode {
     #[default]
@@ -32,32 +22,26 @@ pub enum InputProfile {
 }
 
 impl InputProfile {
-    pub const ALL: [Self; 3] = [
-        Self::VoiceIsolation,
-        Self::Studio,
-        Self::Custom,
+    pub const ALL: [InputProfile; 3] = [
+        InputProfile::VoiceIsolation,
+        InputProfile::Studio,
+        InputProfile::Custom,
     ];
 
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
-            Self::VoiceIsolation => "VOICE_ISOLATION",
-            Self::Studio => "STUDIO",
-            Self::Custom => "CUSTOM",
+            InputProfile::VoiceIsolation => "VOICE_ISOLATION",
+            InputProfile::Studio => "STUDIO",
+            InputProfile::Custom => "CUSTOM",
         }
     }
 
-    #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|p| p.as_str() == value)
+        Self::ALL.into_iter().find(|p| p.as_str() == value)
     }
 }
 
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum AudioSubsystem {
     #[default]
@@ -66,17 +50,15 @@ pub enum AudioSubsystem {
 }
 
 impl AudioSubsystem {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
-            Self::Standard => "STANDARD",
-            Self::Asio => "ASIO",
+            AudioSubsystem::Standard => "STANDARD",
+            AudioSubsystem::Asio => "ASIO",
         }
     }
 
-    #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
-        [Self::Standard, Self::Asio]
+        [AudioSubsystem::Standard, AudioSubsystem::Asio]
             .into_iter()
             .find(|s| s.as_str() == value)
     }
@@ -202,24 +184,15 @@ impl Default for VoiceSettings {
 }
 
 impl VoiceSettings {
-    #[must_use]
-    pub const fn is_input_profile_custom(&self) -> bool {
+    pub fn is_input_profile_custom(&self) -> bool {
         matches!(self.active_input_profile, None | Some(InputProfile::Custom))
     }
 
-    #[must_use]
-    pub fn is_sound_enabled(
-        &self,
-        sound: &str,
-    ) -> bool {
-        !self
-            .disabled_sounds
-            .iter()
-            .any(|s| s == sound)
+    pub fn is_sound_enabled(&self, sound: &str) -> bool {
+        !self.disabled_sounds.iter().any(|s| s == sound)
     }
 
-    #[must_use]
-    pub fn effective(&self) -> Self {
+    pub fn effective(&self) -> VoiceSettings {
         let mut out = self.clone();
         match self.active_input_profile {
             None | Some(InputProfile::Custom) => {}
@@ -250,11 +223,7 @@ impl VoiceSettings {
     }
 }
 
-#[must_use]
-pub fn slider_to_volume(
-    value: f32,
-    max: f32,
-) -> f32 {
+pub fn slider_to_volume(value: f32, max: f32) -> f32 {
     if value <= 0.0 {
         return 0.0;
     }
@@ -267,7 +236,6 @@ pub fn slider_to_volume(
     (v * 100.0).min(max)
 }
 
-#[must_use]
 pub fn volume_to_slider(volume: f32) -> f32 {
     if volume <= 0.0 {
         return 0.0;
@@ -298,20 +266,13 @@ fn load() -> VoiceSettings {
 }
 
 pub fn get() -> VoiceSettings {
-    if let Some(settings) = SETTINGS
-        .read()
-        .expect("voice settings poisoned")
-        .as_ref()
-    {
+    if let Some(settings) = SETTINGS.read().expect("voice settings poisoned").as_ref() {
         return settings.clone();
     }
-    let mut slot = SETTINGS
-        .write()
-        .expect("voice settings poisoned");
+    let mut slot = SETTINGS.write().expect("voice settings poisoned");
     slot.get_or_insert_with(load).clone()
 }
 
-#[must_use]
 pub fn effective() -> VoiceSettings {
     get().effective()
 }
@@ -322,9 +283,7 @@ pub fn version() -> u64 {
 
 pub fn update(change: impl FnOnce(&mut VoiceSettings)) {
     let saved = {
-        let mut slot = SETTINGS
-            .write()
-            .expect("voice settings poisoned");
+        let mut slot = SETTINGS.write().expect("voice settings poisoned");
         let settings = slot.get_or_insert_with(load);
         change(settings);
         settings.clone()
@@ -380,9 +339,7 @@ mod tests {
         };
         let studio = studio.effective();
         assert_eq!(studio.mode_options.threshold, -84.0);
-        assert!(
-            !studio.mode_options.auto_threshold && !studio.noise_suppression
-        );
+        assert!(!studio.mode_options.auto_threshold && !studio.noise_suppression);
         assert!(!custom.effective().echo_cancellation);
     }
 }

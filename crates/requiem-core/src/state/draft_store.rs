@@ -1,18 +1,10 @@
 use std::collections::HashMap;
 
-use requiem_ui::signal::{
-    Signal,
-    signal,
-};
+use requiem_ui::signal::{Signal, signal};
 
-use super::{
-    Action,
-    Store,
-};
-use crate::models::{
-    Id,
-    id::marker::ChannelMarker,
-};
+use super::{Action, Store};
+use crate::models::Id;
+use crate::models::id::marker::ChannelMarker;
 
 #[derive(Clone)]
 pub struct DraftStore {
@@ -26,36 +18,21 @@ impl Default for DraftStore {
 }
 
 impl DraftStore {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             drafts: signal(HashMap::new()),
         }
     }
 
-    #[must_use]
-    pub fn text(
-        &self,
-        channel: Id<ChannelMarker>,
-    ) -> String {
-        self.drafts.with_untracked(|drafts| {
-            drafts
-                .get(&channel)
-                .cloned()
-                .unwrap_or_default()
-        })
+    pub fn text(&self, channel: Id<ChannelMarker>) -> String {
+        self.drafts
+            .with_untracked(|drafts| drafts.get(&channel).cloned().unwrap_or_default())
     }
 
-    pub fn set(
-        &self,
-        channel: Id<ChannelMarker>,
-        text: &str,
-    ) {
-        let unchanged = self.drafts.with_untracked(|drafts| {
-            drafts
-                .get(&channel)
-                .map_or(text.is_empty(), |d| d == text)
-        });
+    pub fn set(&self, channel: Id<ChannelMarker>, text: &str) {
+        let unchanged = self
+            .drafts
+            .with_untracked(|drafts| drafts.get(&channel).map_or(text.is_empty(), |d| d == text));
         if unchanged {
             return;
         }
@@ -68,19 +45,13 @@ impl DraftStore {
         });
     }
 
-    pub fn clear(
-        &self,
-        channel: Id<ChannelMarker>,
-    ) {
+    pub fn clear(&self, channel: Id<ChannelMarker>) {
         self.set(channel, "");
     }
 }
 
 impl Store for DraftStore {
-    fn handle(
-        &self,
-        action: &Action,
-    ) {
+    fn handle(&self, action: &Action) {
         if let Action::ChannelDelete(channel) = action {
             self.clear(channel.id);
         }

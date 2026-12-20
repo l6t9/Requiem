@@ -1,76 +1,32 @@
 #![cfg(feature = "video")]
 
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::HashMap,
-    rc::Rc,
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use crate::images;
+use crate::ui::classes::video_player;
+use crate::utils::format;
+use requiem_ui::app;
+use requiem_ui::colors::{BRAND, SURFACE_HIGH, TEXT_STRONG};
+use requiem_ui::icons::IconPath;
+use requiem_ui::paint as requiem_ui_paint;
+use requiem_ui::theme;
+use requiem_ui::widget::primitives;
+use skia_safe::font_style::Weight;
+use skia_safe::images as skia_safe_images;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use requiem_ui::{
-    app,
-    colors::{
-        BRAND,
-        SURFACE_HIGH,
-        TEXT_STRONG,
-    },
-    components::div,
-    event::{
-        CursorIcon,
-        EventResult,
-        MouseButton,
-        UiEvent,
-    },
-    icons::{
-        FULLSCREEN_ENTER,
-        FULLSCREEN_EXIT,
-        IconPath,
-        PAUSE,
-        PLAY,
-        REPLAY,
-        VOICE_LOW,
-        VOICE_NORMAL,
-        VOICE_X,
-    },
-    node::Node,
-    paint as requiem_ui_paint,
-    signal::Signal,
-    style::ComputedStyle,
-    theme,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        primitives,
-    },
-};
-use skia_safe::{
-    Canvas,
-    Color,
-    Contains,
-    Font,
-    Paint,
-    Path,
-    Point,
-    RRect,
-    Rect,
-    font_style::Weight,
-    images as skia_safe_images,
-};
+use requiem_ui::components::div;
+use requiem_ui::event::{CursorIcon, EventResult, MouseButton, UiEvent};
+use requiem_ui::node::Node;
+use requiem_ui::signal::Signal;
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::widget::{AbsoluteRect, Widget};
+use skia_safe::{Canvas, Color, Contains, Font, Paint, Path, Point, RRect, Rect};
 
-use crate::{
-    images,
-    ui::classes::video_player,
-    utils::format,
-    video::{
-        VideoCache,
-        VideoPlayer,
-    },
+use crate::video::{VideoCache, VideoPlayer};
+use requiem_ui::icons::{
+    FULLSCREEN_ENTER, FULLSCREEN_EXIT, PAUSE, PLAY, REPLAY, VOICE_LOW, VOICE_NORMAL, VOICE_X,
 };
 
 const BAR_VISIBLE_H: f32 = 32.0;
@@ -147,17 +103,11 @@ struct SharedUi {
 }
 
 fn shared_ui(url: &str) -> Rc<SharedUi> {
-    UI_STATES.with(|m| {
-        m.borrow_mut()
-            .entry(url.to_string())
-            .or_default()
-            .clone()
-    })
+    UI_STATES.with(|m| m.borrow_mut().entry(url.to_string()).or_default().clone())
 }
 
 fn perceptual_to_amplitude(p: f32) -> f32 {
-    p.clamp(0.0, 1.0)
-        .powf(VOLUME_CURVE_EXPONENT)
+    p.clamp(0.0, 1.0).powf(VOLUME_CURVE_EXPONENT)
 }
 
 #[derive(Clone, Default)]
@@ -168,7 +118,6 @@ pub struct Poster {
 }
 
 impl Poster {
-    #[must_use]
     pub fn new(
         images: &images::ImageCache,
         url: Option<String>,
@@ -278,10 +227,7 @@ fn bubble_font() -> Font {
     FONTS.with(|(_, semibold)| Font::new(semibold.clone(), TIME_FONT_SIZE))
 }
 
-fn time_strings(
-    position: f64,
-    duration: f64,
-) -> (String, String) {
+fn time_strings(position: f64, duration: f64) -> (String, String) {
     let total = format::media_time(duration);
     let current = format!(
         "{:0>width$}",
@@ -307,13 +253,7 @@ fn draw_icon(
     canvas.restore();
 }
 
-fn draw_button_icon(
-    canvas: &Canvas,
-    icon: impl IconPath,
-    btn: Rect,
-    hovered: bool,
-    pressed: bool,
-) {
+fn draw_button_icon(canvas: &Canvas, icon: impl IconPath, btn: Rect, hovered: bool, pressed: bool) {
     let color = if hovered {
         CONTROL_ICON_HOVER
     } else {
@@ -330,41 +270,26 @@ fn draw_button_icon(
     );
 }
 
-fn fill_rrect(
-    canvas: &Canvas,
-    rect: Rect,
-    radius: f32,
-    color: Color,
-) {
+fn fill_rrect(canvas: &Canvas, rect: Rect, radius: f32, color: Color) {
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
     paint.set_color(color);
     canvas.draw_rrect(RRect::new_rect_xy(rect, radius, radius), &paint);
 }
 
-fn fill_circle(
-    canvas: &Canvas,
-    center: (f32, f32),
-    radius: f32,
-    color: Color,
-) {
+fn fill_circle(canvas: &Canvas, center: (f32, f32), radius: f32, color: Color) {
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
     paint.set_color(color);
     canvas.draw_circle(center, radius, &paint);
 }
 
-fn approach(
-    current: f32,
-    target: f32,
-    dt: f32,
-    rate: f32,
-) -> f32 {
+fn approach(current: f32, target: f32, dt: f32, rate: f32) -> f32 {
     let step = dt * rate;
     if (target - current).abs() <= step {
         target
     } else {
-        step.mul_add((target - current).signum(), current)
+        current + step * (target - current).signum()
     }
 }
 
@@ -377,10 +302,11 @@ impl VideoWidget {
         mode: Mode,
         player: Option<VideoPlayer>,
     ) -> Self {
-        if player.is_some()
-            && let Some(videos) = Self::cache_of(&mode) {
+        if player.is_some() {
+            if let Some(videos) = Self::cache_of(&mode) {
                 videos.acquire(url);
             }
+        }
         Self {
             url: url.to_string(),
             poster,
@@ -406,7 +332,7 @@ impl VideoWidget {
         }
     }
 
-    const fn cache_of(mode: &Mode) -> Option<&VideoCache> {
+    fn cache_of(mode: &Mode) -> Option<&VideoCache> {
         match mode {
             Mode::Gifv { videos } => Some(videos),
             Mode::Attachment { .. } | Mode::Fullscreen { .. } => None,
@@ -421,11 +347,11 @@ impl VideoWidget {
         }
     }
 
-    const fn is_fullscreen(&self) -> bool {
+    fn is_fullscreen(&self) -> bool {
         matches!(self.mode, Mode::Fullscreen { .. })
     }
 
-    const fn is_gifv(&self) -> bool {
+    fn is_gifv(&self) -> bool {
         matches!(self.mode, Mode::Gifv { .. })
     }
 
@@ -438,9 +364,7 @@ impl VideoWidget {
             return Some(existing);
         }
         let player = match &self.mode {
-            Mode::Attachment { videos, .. } => {
-                videos.get_or_open(&self.url, false)
-            }
+            Mode::Attachment { videos, .. } => videos.get_or_open(&self.url, false),
             Mode::Gifv { videos } => videos.get_or_open(&self.url, true),
             Mode::Fullscreen { .. } => return None,
         };
@@ -466,10 +390,7 @@ impl VideoWidget {
             .is_some_and(|p| p.has_ended() && !p.is_playing())
     }
 
-    fn set_playing(
-        &self,
-        playing: bool,
-    ) {
+    fn set_playing(&self, playing: bool) {
         let Some(player) = self.player_for_playback() else {
             return;
         };
@@ -484,17 +405,13 @@ impl VideoWidget {
                 player.seek(0.0);
             }
             player.play();
-            self.view()
-                .last_move
-                .set(Some(Instant::now()));
+            self.view().last_move.set(Some(Instant::now()));
             if !first_play {
-                self.pop
-                    .set(Some((Instant::now(), true)));
+                self.pop.set(Some((Instant::now(), true)));
             }
         } else {
             player.pause();
-            self.pop
-                .set(Some((Instant::now(), false)));
+            self.pop.set(Some((Instant::now(), false)));
         }
         requiem_ui_paint::request_repaint();
     }
@@ -503,10 +420,7 @@ impl VideoWidget {
         self.set_playing(!self.ui.wants_playing.get());
     }
 
-    fn controls_should_hide(
-        &self,
-        now: Instant,
-    ) -> bool {
+    fn controls_should_hide(&self, now: Instant) -> bool {
         if !self.ui.wants_playing.get() || self.drag.get() != Drag::None {
             return false;
         }
@@ -525,22 +439,21 @@ impl VideoWidget {
         !self.showing_poster() && self.view().controls_hidden.get() < 0.99
     }
 
-    fn layout(
-        &self,
-        rect: AbsoluteRect,
-    ) -> Layout {
+    fn layout(&self, rect: AbsoluteRect) -> Layout {
         let (left, right) = (rect.x, rect.x + rect.width);
-        let bar_top = self.view().controls_hidden.get().mul_add(BAR_TOTAL_H, rect.y + rect.height - BAR_VISIBLE_H);
+        let bar_top =
+            rect.y + rect.height - BAR_VISIBLE_H + self.view().controls_hidden.get() * BAR_TOTAL_H;
         let bar = Rect::from_xywh(left, bar_top, rect.width, BAR_TOTAL_H);
         let play_btn = Rect::from_xywh(left, bar_top, BUTTON, BUTTON);
         let mut x = play_btn.right + BUTTON_GAP;
 
         let time_origin = if rect.width > MIN_WIDTH_FOR_TIME {
-            let origin =
-                (x + TIME_MARGIN, bar_top + (BUTTON - TIME_FONT_SIZE) / 2.0);
+            let origin = (x + TIME_MARGIN, bar_top + (BUTTON - TIME_FONT_SIZE) / 2.0);
             let (current, total) = time_strings(0.0, self.duration());
             let font = time_font();
-            let w = 2.0f32.mul_add(TIME_SEPARATOR_MARGIN, font.measure_str(&current, None).0 + font.measure_str("/", None).0)
+            let w = font.measure_str(&current, None).0
+                + font.measure_str("/", None).0
+                + 2.0 * TIME_SEPARATOR_MARGIN
                 + font.measure_str(&total, None).0;
             x += TIME_MARGIN + w + TIME_MARGIN;
             Some(origin)
@@ -548,22 +461,11 @@ impl VideoWidget {
             None
         };
 
-        let fullscreen_btn = Rect::from_xywh(
-            right - BUTTON_GAP - BUTTON,
-            bar_top,
-            BUTTON,
-            BUTTON,
-        );
-        let volume_btn = Rect::from_xywh(
-            fullscreen_btn.left - BUTTON,
-            bar_top,
-            BUTTON,
-            BUTTON,
-        );
+        let fullscreen_btn = Rect::from_xywh(right - BUTTON_GAP - BUTTON, bar_top, BUTTON, BUTTON);
+        let volume_btn = Rect::from_xywh(fullscreen_btn.left - BUTTON, bar_top, BUTTON, BUTTON);
         let seek_left = x + SEEK_INSET;
         let seek_right = (volume_btn.left - SEEK_INSET).max(seek_left + 1.0);
-        let seek_hit =
-            Rect::from_ltrb(seek_left, bar_top, seek_right, bar_top + BUTTON);
+        let seek_hit = Rect::from_ltrb(seek_left, bar_top, seek_right, bar_top + BUTTON);
         let track = Rect::from_xywh(
             seek_left,
             bar_top + (BUTTON - TRACK_H) / 2.0,
@@ -604,10 +506,7 @@ impl VideoWidget {
         }
     }
 
-    fn volume_slider_visible(
-        &self,
-        now: Instant,
-    ) -> bool {
+    fn volume_slider_visible(&self, now: Instant) -> bool {
         self.drag.get() == Drag::Volume
             || self.volume_hovered.get()
             || self
@@ -616,31 +515,19 @@ impl VideoWidget {
                 .is_some_and(|t| now.duration_since(t) < VOLUME_HOVER_GRACE)
     }
 
-    fn update_volume_hover(
-        &self,
-        layout: &Layout,
-        point: Option<Point>,
-    ) {
+    fn update_volume_hover(&self, layout: &Layout, point: Option<Point>) {
         let over = point.is_some_and(|p| {
             self.controls_interactive()
-                && (layout.volume_btn.contains(p)
-                    || layout.volume_hover.contains(p))
+                && (layout.volume_btn.contains(p) || layout.volume_hover.contains(p))
         });
         if over != self.volume_hovered.get() {
             self.volume_hovered.set(over);
-            self.volume_hover_left_at
-                .set((!over).then(Instant::now));
+            self.volume_hover_left_at.set((!over).then(Instant::now));
         }
     }
 
-    fn apply_volume_from_y(
-        &self,
-        y: f32,
-        layout: &Layout,
-    ) {
-        let p = ((layout.volume_track.bottom - y)
-            / layout.volume_track.height())
-        .clamp(0.0, 1.0);
+    fn apply_volume_from_y(&self, y: f32, layout: &Layout) {
+        let p = ((layout.volume_track.bottom - y) / layout.volume_track.height()).clamp(0.0, 1.0);
         VOLUME.with(|v| v.set(p));
         let muted = p == 0.0;
         if muted != self.ui.muted.get() {
@@ -651,17 +538,11 @@ impl VideoWidget {
         }
     }
 
-    fn seek_fraction_at(
-        x: f32,
-        layout: &Layout,
-    ) -> f32 {
+    fn seek_fraction_at(x: f32, layout: &Layout) -> f32 {
         ((x - layout.track.left) / layout.track.width()).clamp(0.0, 1.0)
     }
 
-    fn seek_to_fraction(
-        &self,
-        fraction: f32,
-    ) {
+    fn seek_to_fraction(&self, fraction: f32) {
         self.drag_fraction.set(fraction);
         if (fraction - self.last_seek_fraction.get()).abs() < 0.001 {
             return;
@@ -679,13 +560,12 @@ impl VideoWidget {
     fn end_drag(&self) {
         match self.drag.replace(Drag::None) {
             Drag::Seek => {
-                if self.ui.wants_playing.get()
-                    && let Some(player) = self.player.borrow().as_ref() {
+                if self.ui.wants_playing.get() {
+                    if let Some(player) = self.player.borrow().as_ref() {
                         player.play();
                     }
-                self.view()
-                    .last_move
-                    .set(Some(Instant::now()));
+                }
+                self.view().last_move.set(Some(Instant::now()));
             }
             Drag::Volume | Drag::None => {}
         }
@@ -719,10 +599,8 @@ impl VideoWidget {
         };
         let version = player.frame_version();
         let mut cache = self.decoded_frame.borrow_mut();
-        if cache
-            .as_ref()
-            .is_none_or(|(v, _)| *v != version)
-            && let Some(frame) = player.current_frame() {
+        if cache.as_ref().is_none_or(|(v, _)| *v != version) {
+            if let Some(frame) = player.current_frame() {
                 let info = skia_safe::ImageInfo::new(
                     (frame.width as i32, frame.height as i32),
                     skia_safe::ColorType::RGBA8888,
@@ -737,21 +615,17 @@ impl VideoWidget {
                     *cache = Some((version, image));
                 }
             }
+        }
         cache
             .as_ref()
             .map(|(_, image)| image.clone())
             .or_else(|| self.poster.image())
     }
 
-    fn letterbox(
-        &self,
-        rect: Rect,
-        image: Option<&skia_safe::Image>,
-    ) -> Rect {
-        let (iw, ih) = image
-            .map_or((self.intrinsic_w as f32, self.intrinsic_h as f32), |i| {
-                (i.width() as f32, i.height() as f32)
-            });
+    fn letterbox(&self, rect: Rect, image: Option<&skia_safe::Image>) -> Rect {
+        let (iw, ih) = image.map_or((self.intrinsic_w as f32, self.intrinsic_h as f32), |i| {
+            (i.width() as f32, i.height() as f32)
+        });
         let (iw, ih) = (iw.max(1.0), ih.max(1.0));
         let scale = (rect.width() / iw).min(rect.height() / ih);
         let (w, h) = (iw * scale, ih * scale);
@@ -763,19 +637,11 @@ impl VideoWidget {
         )
     }
 
-    fn advance_animations(
-        &self,
-        now: Instant,
-        layout_hint: Option<&Layout>,
-    ) -> bool {
+    fn advance_animations(&self, now: Instant, layout_hint: Option<&Layout>) -> bool {
         let dt = self
             .last_paint
             .replace(Some(now))
-            .map_or(0.0, |t| {
-                now.duration_since(t)
-                    .as_secs_f32()
-                    .min(0.1)
-            });
+            .map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(0.1));
         let mut animating = false;
 
         if self.ui.wants_playing.get() && self.has_ended() {
@@ -792,7 +658,7 @@ impl VideoWidget {
         if !self.ui.wants_playing.get() {
             self.view().controls_hidden.set(target);
         } else if hidden != target {
-            let next = (target - hidden).mul_add(1.0 - (-dt * 14.0).exp(), hidden);
+            let next = hidden + (target - hidden) * (1.0 - (-dt * 14.0).exp());
             self.view()
                 .controls_hidden
                 .set(if (next - target).abs() < 0.002 {
@@ -803,22 +669,15 @@ impl VideoWidget {
             animating = true;
         }
 
-        let pointer = self
-            .pointer
-            .get()
-            .map(|(x, y)| Point::new(x, y));
+        let pointer = self.pointer.get().map(|(x, y)| Point::new(x, y));
         let seek_hover = self.drag.get() == Drag::Seek
             || layout_hint
                 .zip(pointer)
-                .is_some_and(|(l, p)| {
-                    self.controls_interactive() && l.seek_hit.contains(p)
-                });
+                .is_some_and(|(l, p)| self.controls_interactive() && l.seek_hit.contains(p));
         let volume_hover = self.drag.get() == Drag::Volume
             || layout_hint
                 .zip(pointer)
-                .is_some_and(|(l, p)| {
-                    self.volume_slider_visible(now) && l.volume_pill.contains(p)
-                });
+                .is_some_and(|(l, p)| self.volume_slider_visible(now) && l.volume_pill.contains(p));
         for (cell, on) in [
             (&self.seek_grabber_scale, seek_hover),
             (&self.volume_grabber_scale, volume_hover),
@@ -854,12 +713,7 @@ impl VideoWidget {
         animating
     }
 
-    fn paint_pop(
-        &self,
-        canvas: &Canvas,
-        center: (f32, f32),
-        now: Instant,
-    ) {
+    fn paint_pop(&self, canvas: &Canvas, center: (f32, f32), now: Instant) {
         let Some((start, play)) = self.pop.get() else {
             return;
         };
@@ -872,7 +726,7 @@ impl VideoWidget {
                 (1.0 - (t - half) / half).max(0.0)
             };
 
-        let scale = 1.5f32.mul_add(1.0 - (-t * 2.5).exp(), 1.0);
+        let scale = 1.0 + 1.5 * (1.0 - (-t * 2.5).exp());
         canvas.save_layer_alpha_f(None, opacity);
         canvas.translate(center);
         canvas.scale((scale, scale));
@@ -888,15 +742,10 @@ impl VideoWidget {
         canvas.restore();
     }
 
-    fn paint_poster_button(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-    ) {
+    fn paint_poster_button(&self, canvas: &Canvas, rect: AbsoluteRect) {
         let hovered = self.pointer.get().is_some();
         let dy = if self.pressed.get() { 1.0 } else { 0.0 };
-        let center =
-            (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0 + dy);
+        let center = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0 + dy);
         canvas.save_layer_alpha_f(None, if hovered { 0.8 } else { 0.6 });
         fill_circle(canvas, center, CENTER_BUTTON_D / 2.0, Color::BLACK);
 
@@ -914,20 +763,10 @@ impl VideoWidget {
         canvas.restore();
     }
 
-    fn paint_controls(
-        &self,
-        canvas: &Canvas,
-        layout: &Layout,
-        now: Instant,
-    ) {
-        let pointer = self
-            .pointer
-            .get()
-            .map(|(x, y)| Point::new(x, y));
-        let over = |r: Rect| {
-            pointer.is_some_and(|p| r.contains(p))
-                && self.drag.get() == Drag::None
-        };
+    fn paint_controls(&self, canvas: &Canvas, layout: &Layout, now: Instant) {
+        let pointer = self.pointer.get().map(|(x, y)| Point::new(x, y));
+        let over =
+            |r: Rect| pointer.is_some_and(|p| r.contains(p)) && self.drag.get() == Drag::None;
         let pressed_on = |r: Rect| self.pressed.get() && over(r);
 
         let mut bg = Paint::default();
@@ -967,9 +806,8 @@ impl VideoWidget {
             let font = time_font();
             let (current, total) = time_strings(position, duration);
             let (_, metrics) = font.metrics();
-            let baseline = top
-                + (TIME_FONT_SIZE - (metrics.descent - metrics.ascent)) / 2.0
-                - metrics.ascent;
+            let baseline =
+                top + (TIME_FONT_SIZE - (metrics.descent - metrics.ascent)) / 2.0 - metrics.ascent;
             let mut paint = Paint::default();
             paint.set_anti_alias(true);
             paint.set_color(Color::WHITE);
@@ -1034,18 +872,14 @@ impl VideoWidget {
             0.0
         };
         let hover_fraction = pointer
-            .filter(|p| {
-                !dragging
-                    && self.controls_interactive()
-                    && layout.seek_hit.contains(*p)
-            })
+            .filter(|p| !dragging && self.controls_interactive() && layout.seek_hit.contains(*p))
             .map(|p| Self::seek_fraction_at(p.x, layout));
 
         let edge = |w: f32| {
             Rect::from_xywh(
                 track.left - FAKE_EDGE,
                 track.top,
-                2.0f32.mul_add(FAKE_EDGE, w),
+                w + 2.0 * FAKE_EDGE,
                 track.height(),
             )
         };
@@ -1057,15 +891,14 @@ impl VideoWidget {
 
         let scale = self.seek_grabber_scale.get();
         if scale > 0.0 {
-            let color = if scale >= 1.0 || dragging || hover_fraction.is_some()
-            {
+            let color = if scale >= 1.0 || dragging || hover_fraction.is_some() {
                 BRAND_560
             } else {
                 BRAND
             };
             fill_circle(
                 canvas,
-                (track.width().mul_add(fraction, track.left), track.center_y()),
+                (track.left + track.width() * fraction, track.center_y()),
                 GRABBER_D / 2.0 * scale,
                 color,
             );
@@ -1080,11 +913,11 @@ impl VideoWidget {
             let text = format::media_time(f as f64 * duration);
             let font = bubble_font();
             let text_w = font.measure_str(&text, None).0;
-            let cx = track.width().mul_add(f, track.left);
+            let cx = track.left + track.width() * f;
             let bubble = Rect::from_xywh(
-                cx - 2.0f32.mul_add(BUBBLE_PAD_X, text_w) / 2.0,
+                cx - (text_w + 2.0 * BUBBLE_PAD_X) / 2.0,
                 track.top - BUBBLE_OFFSET_Y,
-                2.0f32.mul_add(BUBBLE_PAD_X, text_w),
+                text_w + 2.0 * BUBBLE_PAD_X,
                 BUBBLE_H,
             );
             fill_rrect(canvas, bubble, 3.0, Color::BLACK);
@@ -1103,25 +936,14 @@ impl VideoWidget {
             paint.set_color(Color::BLACK);
             canvas.draw_path(&arrow, &paint);
             let (_, metrics) = font.metrics();
-            let baseline = bubble.top
-                + (BUBBLE_H - (metrics.descent - metrics.ascent)) / 2.0
-                - metrics.ascent;
+            let baseline =
+                bubble.top + (BUBBLE_H - (metrics.descent - metrics.ascent)) / 2.0 - metrics.ascent;
             paint.set_color(TEXT_STRONG);
-            canvas.draw_str(
-                &text,
-                (bubble.left + BUBBLE_PAD_X, baseline),
-                &font,
-                &paint,
-            );
+            canvas.draw_str(&text, (bubble.left + BUBBLE_PAD_X, baseline), &font, &paint);
         }
     }
 
-    fn paint_volume_slider(
-        &self,
-        canvas: &Canvas,
-        layout: &Layout,
-        perceptual: f32,
-    ) {
+    fn paint_volume_slider(&self, canvas: &Canvas, layout: &Layout, perceptual: f32) {
         fill_rrect(canvas, layout.volume_pill, 8.0, VOLUME_PILL_BG);
         let track = layout.volume_track;
         let value = if self.ui.muted.get() { 0.0 } else { perceptual };
@@ -1139,7 +961,7 @@ impl VideoWidget {
         if scale > 0.0 {
             fill_circle(
                 canvas,
-                (track.center_x(), track.height().mul_add(-value, track.bottom)),
+                (track.center_x(), track.bottom - track.height() * value),
                 GRABBER_D / 2.0 * scale,
                 BRAND_560,
             );
@@ -1149,10 +971,11 @@ impl VideoWidget {
 
 impl Drop for VideoWidget {
     fn drop(&mut self) {
-        if self.player.borrow().is_some()
-            && let Some(videos) = Self::cache_of(&self.mode) {
+        if self.player.borrow().is_some() {
+            if let Some(videos) = Self::cache_of(&self.mode) {
                 videos.release(&self.url);
             }
+        }
     }
 }
 
@@ -1171,18 +994,14 @@ impl Widget for VideoWidget {
         }
     }
 
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         let now = Instant::now();
-        if self.is_gifv() && self.player.borrow().is_none()
-            && let Some(player) = self.player_for_playback() {
+        if self.is_gifv() && self.player.borrow().is_none() {
+            if let Some(player) = self.player_for_playback() {
                 player.set_muted(true);
                 player.play();
             }
+        }
         let player = self.player.borrow().clone();
         if let Some(player) = &player {
             player.set_volume(perceptual_to_amplitude(VOLUME.with(Cell::get)));
@@ -1192,11 +1011,7 @@ impl Widget for VideoWidget {
         canvas.save();
         if !self.is_fullscreen() && style.corner_radius > 0.0 {
             canvas.clip_rrect(
-                RRect::new_rect_xy(
-                    bounds,
-                    style.corner_radius,
-                    style.corner_radius,
-                ),
+                RRect::new_rect_xy(bounds, style.corner_radius, style.corner_radius),
                 None,
                 true,
             );
@@ -1220,9 +1035,7 @@ impl Widget for VideoWidget {
                     image.width() as f32,
                     dst.width(),
                 );
-                canvas.draw_image_rect_with_sampling_options(
-                    image, None, dst, sampling, &paint,
-                );
+                canvas.draw_image_rect_with_sampling_options(image, None, dst, sampling, &paint);
             }
             None if !self.is_fullscreen() => {
                 let mut bg = Paint::default();
@@ -1234,10 +1047,7 @@ impl Widget for VideoWidget {
 
         if self.is_gifv() {
             canvas.restore();
-            if player
-                .as_ref()
-                .is_some_and(VideoPlayer::is_playing)
-            {
+            if player.as_ref().is_some_and(VideoPlayer::is_playing) {
                 requiem_ui_paint::animate_region_on_wake(
                     canvas,
                     Rect::from_xywh(rect.x, rect.y, rect.width, rect.height),
@@ -1268,10 +1078,7 @@ impl Widget for VideoWidget {
         if animating {
             requiem_ui_paint::request_repaint();
         }
-        if player
-            .as_ref()
-            .is_some_and(VideoPlayer::is_playing)
-        {
+        if player.as_ref().is_some_and(VideoPlayer::is_playing) {
             requiem_ui_paint::animate_region_on_wake(
                 canvas,
                 Rect::from_xywh(rect.x, rect.y, rect.width, rect.height),
@@ -1279,11 +1086,7 @@ impl Widget for VideoWidget {
         }
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, rect: AbsoluteRect) -> EventResult {
         if self.is_gifv() {
             return EventResult::Ignored;
         }
@@ -1294,13 +1097,10 @@ impl Widget for VideoWidget {
                     videos.preload(&self.url);
                 }
                 self.pointer.set(Some((x, y)));
-                self.view()
-                    .last_move
-                    .set(Some(Instant::now()));
+                self.view().last_move.set(Some(Instant::now()));
                 self.update_volume_hover(&layout, Some(Point::new(x, y)));
                 match self.drag.get() {
-                    Drag::Seek => self
-                        .seek_to_fraction(Self::seek_fraction_at(x, &layout)),
+                    Drag::Seek => self.seek_to_fraction(Self::seek_fraction_at(x, &layout)),
                     Drag::Volume => self.apply_volume_from_y(y, &layout),
                     Drag::None => {}
                 }
@@ -1347,14 +1147,12 @@ impl Widget for VideoWidget {
                     } else if layout.seek_hit.contains(point) {
                         self.drag.set(Drag::Seek);
                         self.last_seek_fraction.set(-1.0);
-                        if self.ui.wants_playing.get()
-                            && let Some(player) = self.player.borrow().as_ref()
-                            {
+                        if self.ui.wants_playing.get() {
+                            if let Some(player) = self.player.borrow().as_ref() {
                                 player.pause();
                             }
-                        self.seek_to_fraction(Self::seek_fraction_at(
-                            x, &layout,
-                        ));
+                        }
+                        self.seek_to_fraction(Self::seek_fraction_at(x, &layout));
                     } else if layout.volume_btn.contains(point) {
                         let muted = !self.ui.muted.get();
                         self.ui.muted.set(muted);
@@ -1400,8 +1198,7 @@ impl Widget for VideoWidget {
         self.pointer.set(None);
         self.view().last_move.set(None);
         if self.volume_hovered.replace(false) {
-            self.volume_hover_left_at
-                .set(Some(Instant::now()));
+            self.volume_hover_left_at.set(Some(Instant::now()));
         }
         requiem_ui_paint::request_repaint();
     }
@@ -1417,19 +1214,13 @@ impl Widget for VideoWidget {
     }
 }
 
-fn scaled_video_dims(
-    width: u32,
-    height: u32,
-    max_w: f32,
-    max_h: f32,
-) -> (f32, f32) {
+fn scaled_video_dims(width: u32, height: u32, max_w: f32, max_h: f32) -> (f32, f32) {
     let (w, h) = (width.max(1) as f32, height.max(1) as f32);
     let scale = (max_w / w).min(max_h / h).min(1.0);
     (w * scale, h * scale)
 }
 
 #[allow(clippy::too_many_arguments)]
-#[must_use]
 pub fn attachment_video_node(
     url: &str,
     poster: Poster,
@@ -1458,7 +1249,6 @@ pub fn attachment_video_node(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[must_use]
 pub fn gifv_video_node(
     url: &str,
     poster: Poster,
@@ -1485,7 +1275,6 @@ pub fn gifv_video_node(
     Node::new("div", widget).class(class)
 }
 
-#[must_use]
 pub fn fullscreen_overlay_node(
     state: &FullscreenVideoState,
     fullscreen: &Signal<Option<FullscreenVideoState>>,
@@ -1500,10 +1289,7 @@ pub fn fullscreen_overlay_node(
         },
         Some(state.player.clone()),
     );
-    widget
-        .view()
-        .last_move
-        .set(Some(Instant::now()));
+    widget.view().last_move.set(Some(Instant::now()));
     div()
         .class(video_player::VIDEO_FULLSCREEN_OVERLAY)
         .child(

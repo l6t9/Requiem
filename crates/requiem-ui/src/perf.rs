@@ -1,28 +1,18 @@
+use std::alloc;
+use std::cell::Cell;
+use std::cell::RefCell;
+use std::cmp::Reverse;
+use std::cmp::Ordering as CmpOrdering;
+use std::collections::HashMap;
+use std::env;
 #[cfg(windows)]
 use std::mem;
-use std::{
-    alloc,
-    cell::{
-        Cell,
-        RefCell,
-    },
-    cmp::{
-        Ordering as CmpOrdering,
-        Reverse,
-    },
-    collections::HashMap,
-    env,
-    ptr,
-    sync::{
-        OnceLock,
-        atomic::{
-            AtomicUsize,
-            Ordering,
-        },
-    },
-    time::Instant,
-};
-
+#[cfg(windows)]
+use std::ptr;
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
 #[cfg(windows)]
 use windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW;
 #[cfg(windows)]
@@ -32,6 +22,8 @@ use windows_sys::Win32::System::Memory::HEAP_SUMMARY;
 #[cfg(windows)]
 use windows_sys::Win32::System::Memory::HeapSummary;
 #[cfg(windows)]
+use windows_sys::Win32::System::Memory::MEMORY_BASIC_INFORMATION;
+#[cfg(windows)]
 use windows_sys::Win32::System::Memory::MEM_COMMIT;
 #[cfg(windows)]
 use windows_sys::Win32::System::Memory::MEM_IMAGE;
@@ -39,8 +31,6 @@ use windows_sys::Win32::System::Memory::MEM_IMAGE;
 use windows_sys::Win32::System::Memory::MEM_MAPPED;
 #[cfg(windows)]
 use windows_sys::Win32::System::Memory::MEM_PRIVATE;
-#[cfg(windows)]
-use windows_sys::Win32::System::Memory::MEMORY_BASIC_INFORMATION;
 #[cfg(windows)]
 use windows_sys::Win32::System::Memory::VirtualQuery;
 #[cfg(windows)]
@@ -103,10 +93,7 @@ pub enum Phase {
     Present,
 }
 
-pub fn time<R>(
-    phase: Phase,
-    f: impl FnOnce() -> R,
-) -> R {
+pub fn time<R>(phase: Phase, f: impl FnOnce() -> R) -> R {
     let start = Instant::now();
     let result = f();
     let ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -142,13 +129,11 @@ pub fn count_frame(full: bool) {
     });
 }
 
-#[must_use]
 pub fn take() -> Counters {
     COUNTERS.with(|c| c.replace(Counters::default()))
 }
 
-#[must_use]
-pub const fn process_memory() -> Option<(usize, usize)> {
+pub fn process_memory() -> Option<(usize, usize)> {
     #[cfg(windows)]
     {
         // SAFETY: plain Win32 calls: `counters` is a zero-initialised struct whose size is stored
@@ -174,25 +159,13 @@ thread_local! {
 }
 
 pub fn register_mem_probe(probe: impl Fn() -> String + 'static) {
-    MEM_PROBES.with(|probes| {
-        probes
-            .borrow_mut()
-            .push(Box::new(probe));
-    });
+    MEM_PROBES.with(|probes| probes.borrow_mut().push(Box::new(probe)));
 }
 
-#[must_use]
 pub fn mem_probe_reports() -> Vec<String> {
-    MEM_PROBES.with(|probes| {
-        probes
-            .borrow()
-            .iter()
-            .map(|probe| probe())
-            .collect()
-    })
+    MEM_PROBES.with(|probes| probes.borrow().iter().map(|probe| probe()).collect())
 }
 
-#[must_use]
 pub fn mb(bytes: usize) -> String {
     format!("{:.1}MB", bytes as f64 / (1024.0 * 1024.0))
 }
@@ -204,10 +177,7 @@ static HEAP_BYTES: AtomicUsize = AtomicUsize::new(0);
 // SAFETY: every method forwards to `System` with the arguments it was given, so `System`'s
 // allocator contract carries over; the counters have no effect on the returned memory.
 unsafe impl alloc::GlobalAlloc for CountingAlloc {
-    unsafe fn alloc(
-        &self,
-        layout: alloc::Layout,
-    ) -> *mut u8 {
+    unsafe fn alloc(&self, layout: alloc::Layout) -> *mut u8 {
         // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract for `layout`.
         let ptr = unsafe { alloc::System.alloc(layout) };
         if !ptr.is_null() {
@@ -215,20 +185,13 @@ unsafe impl alloc::GlobalAlloc for CountingAlloc {
         }
         ptr
     }
-    unsafe fn dealloc(
-        &self,
-        ptr: *mut u8,
-        layout: alloc::Layout,
-    ) {
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: alloc::Layout) {
         // SAFETY: the caller upholds `GlobalAlloc::dealloc`'s contract: `ptr` came from this
         // allocator with `layout`.
         unsafe { alloc::System.dealloc(ptr, layout) };
         HEAP_BYTES.fetch_sub(layout.size(), Ordering::Relaxed);
     }
-    unsafe fn alloc_zeroed(
-        &self,
-        layout: alloc::Layout,
-    ) -> *mut u8 {
+    unsafe fn alloc_zeroed(&self, layout: alloc::Layout) -> *mut u8 {
         // SAFETY: the caller upholds `GlobalAlloc::alloc_zeroed`'s contract for `layout`.
         let ptr = unsafe { alloc::System.alloc_zeroed(layout) };
         if !ptr.is_null() {
@@ -236,12 +199,7 @@ unsafe impl alloc::GlobalAlloc for CountingAlloc {
         }
         ptr
     }
-    unsafe fn realloc(
-        &self,
-        ptr: *mut u8,
-        layout: alloc::Layout,
-        new_size: usize,
-    ) -> *mut u8 {
+    unsafe fn realloc(&self, ptr: *mut u8, layout: alloc::Layout, new_size: usize) -> *mut u8 {
         // SAFETY: the caller upholds `GlobalAlloc::realloc`'s contract: `ptr` came from this
         // allocator with `layout`, and `new_size` is valid.
         let new_ptr = unsafe { alloc::System.realloc(ptr, layout, new_size) };
@@ -257,8 +215,7 @@ pub fn heap_bytes() -> usize {
     HEAP_BYTES.load(Ordering::Relaxed)
 }
 
-#[must_use]
-pub const fn win_heap_bytes() -> Option<usize> {
+pub fn win_heap_bytes() -> Option<usize> {
     #[cfg(windows)]
     {
         // SAFETY: `heaps` is a buffer of the length passed to GetProcessHeaps, only the first `n`
@@ -266,8 +223,7 @@ pub const fn win_heap_bytes() -> Option<usize> {
         // whose size is stored in `cb`.
         unsafe {
             let mut heaps = [ptr::null_mut(); 256];
-            let n = GetProcessHeaps(heaps.len() as u32, heaps.as_mut_ptr())
-                as usize;
+            let n = GetProcessHeaps(heaps.len() as u32, heaps.as_mut_ptr()) as usize;
             let mut total = 0usize;
             for &heap in heaps.iter().take(n.min(heaps.len())) {
                 let mut summary: HEAP_SUMMARY = mem::zeroed();
@@ -283,8 +239,7 @@ pub const fn win_heap_bytes() -> Option<usize> {
     None
 }
 
-#[must_use]
-pub const fn committed_by_type() -> Option<(usize, usize, usize)> {
+pub fn committed_by_type() -> Option<(usize, usize, usize)> {
     #[cfg(windows)]
     {
         let (mut image, mut mapped, mut private) = (0usize, 0usize, 0usize);
@@ -311,8 +266,7 @@ pub const fn committed_by_type() -> Option<(usize, usize, usize)> {
                         _ => {}
                     }
                 }
-                let next =
-                    (info.BaseAddress as usize).wrapping_add(info.RegionSize);
+                let next = (info.BaseAddress as usize).wrapping_add(info.RegionSize);
                 if next <= address {
                     break;
                 }
@@ -325,8 +279,7 @@ pub const fn committed_by_type() -> Option<(usize, usize, usize)> {
     None
 }
 
-#[must_use]
-pub const fn working_set_breakdown() -> Option<String> {
+pub fn working_set_breakdown() -> Option<String> {
     #[cfg(windows)]
     {
         const PAGE: usize = 4096;
@@ -355,26 +308,21 @@ pub const fn working_set_breakdown() -> Option<String> {
                     let mut start = 0usize;
                     while start < pages {
                         let n = (pages - start).min(4096);
-                        let mut entries: Vec<PSAPI_WORKING_SET_EX_INFORMATION> =
-                            (0..n)
-                                .map(|i| PSAPI_WORKING_SET_EX_INFORMATION {
-                                    VirtualAddress: (base + (start + i) * PAGE)
-                                        as *mut _,
-                                    VirtualAttributes: mem::zeroed(),
-                                })
-                                .collect();
+                        let mut entries: Vec<PSAPI_WORKING_SET_EX_INFORMATION> = (0..n)
+                            .map(|i| PSAPI_WORKING_SET_EX_INFORMATION {
+                                VirtualAddress: (base + (start + i) * PAGE) as *mut _,
+                                VirtualAttributes: mem::zeroed(),
+                            })
+                            .collect();
                         if K32QueryWorkingSetEx(
                             process,
                             entries.as_mut_ptr().cast(),
-                            (n * size_of::<PSAPI_WORKING_SET_EX_INFORMATION>())
-                                as u32,
+                            (n * size_of::<PSAPI_WORKING_SET_EX_INFORMATION>()) as u32,
                         ) != 0
                         {
                             resident += entries
                                 .iter()
-                                .filter(|e| {
-                                    (e.VirtualAttributes.Flags & 1) != 0
-                                })
+                                .filter(|e| (e.VirtualAttributes.Flags & 1) != 0)
                                 .count()
                                 * PAGE;
                         }
@@ -382,17 +330,14 @@ pub const fn working_set_breakdown() -> Option<String> {
                     }
                     match info.Type {
                         MEM_IMAGE => {
-                            *modules
-                                .entry(info.AllocationBase as usize)
-                                .or_default() += resident
+                            *modules.entry(info.AllocationBase as usize).or_default() += resident
                         }
                         MEM_MAPPED => mapped += resident,
                         MEM_PRIVATE => private += resident,
                         _ => {}
                     }
                 }
-                let next =
-                    (info.BaseAddress as usize).wrapping_add(info.RegionSize);
+                let next = (info.BaseAddress as usize).wrapping_add(info.RegionSize);
                 if next <= address {
                     break;
                 }
@@ -402,17 +347,9 @@ pub const fn working_set_breakdown() -> Option<String> {
                 .into_iter()
                 .map(|(base, bytes)| {
                     let mut buf = [0u16; 260];
-                    let len =
-                        GetModuleFileNameW(base as _, buf.as_mut_ptr(), 260)
-                            as usize;
+                    let len = GetModuleFileNameW(base as _, buf.as_mut_ptr(), 260) as usize;
                     let name = String::from_utf16_lossy(&buf[..len]);
-                    (
-                        bytes,
-                        name.rsplit('\\')
-                            .next()
-                            .unwrap_or("?")
-                            .to_string(),
-                    )
+                    (bytes, name.rsplit('\\').next().unwrap_or("?").to_string())
                 })
                 .collect();
             named.sort_unstable_by_key(|a| Reverse(a.0));
@@ -444,10 +381,7 @@ pub fn profile_paint() -> bool {
     *ON.get_or_init(|| env::var("UI_PROFILE_PAINT").is_ok())
 }
 
-pub fn record_widget_paint(
-    name: String,
-    ms: f64,
-) {
+pub fn record_widget_paint(name: String, ms: f64) {
     WIDGET_PAINT.with(|m| {
         let mut m = m.borrow_mut();
         let entry = m.entry(name).or_insert((0.0, 0));
@@ -456,21 +390,14 @@ pub fn record_widget_paint(
     });
 }
 
-#[must_use]
 pub fn take_widget_paint_report() -> Option<String> {
     WIDGET_PAINT.with(|m| {
         let mut m = m.borrow_mut();
         if m.is_empty() {
             return None;
         }
-        let mut rows: Vec<(String, f64, u32)> = m
-            .drain()
-            .map(|(k, (ms, n))| (k, ms, n))
-            .collect();
-        rows.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1)
-                .unwrap_or(CmpOrdering::Equal)
-        });
+        let mut rows: Vec<(String, f64, u32)> = m.drain().map(|(k, (ms, n))| (k, ms, n)).collect();
+        rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(CmpOrdering::Equal));
         let plain = rows
             .iter()
             .filter(|r| !r.0.starts_with("SIGNAL-SET"))
@@ -484,9 +411,7 @@ pub fn take_widget_paint_report() -> Option<String> {
         let signals = signals
             .iter()
             .take(12)
-            .map(|(k, _, n)| {
-                format!("{} x{n}", k.trim_start_matches("SIGNAL-SET "))
-            });
+            .map(|(k, _, n)| format!("{} x{n}", k.trim_start_matches("SIGNAL-SET ")));
         Some(format!(
             "{} || signals set: {}",
             plain.collect::<Vec<_>>().join(" | "),

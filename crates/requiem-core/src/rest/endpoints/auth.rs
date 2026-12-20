@@ -1,12 +1,6 @@
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
-use super::super::{
-    HttpClient,
-    RestError,
-};
+use super::super::{HttpClient, RestError};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct AuthSession {
@@ -28,9 +22,7 @@ pub struct SessionsResponse {
     pub user_sessions: Vec<AuthSession>,
 }
 
-pub async fn get_sessions(
-    http: &HttpClient
-) -> Result<SessionsResponse, RestError> {
+pub async fn get_sessions(http: &HttpClient) -> Result<SessionsResponse, RestError> {
     let response = http
         .request("GET /auth/sessions", wreq::Method::GET, "/auth/sessions")
         .await?;

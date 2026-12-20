@@ -1,15 +1,7 @@
-use std::{
-    collections::VecDeque,
-    sync::{
-        Mutex,
-        atomic::{
-            AtomicU64,
-            Ordering,
-        },
-    },
-};
-
 use crate::utils::time;
+use std::collections::VecDeque;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const LIMIT: usize = 300;
 
@@ -55,8 +47,6 @@ pub fn entries() -> Vec<NetEntry> {
 }
 
 pub fn clear() {
-    LOG.lock()
-        .expect("net log poisoned")
-        .clear();
+    LOG.lock().expect("net log poisoned").clear();
     VERSION.fetch_add(1, Ordering::AcqRel);
 }

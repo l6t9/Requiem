@@ -1,7 +1,3 @@
 pub mod captcha;
 
-pub use captcha::{
-    FLAG,
-    run,
-    solve,
-};
+pub use captcha::{FLAG, run, solve};

@@ -1,13 +1,8 @@
-use std::{
-    env,
-    fs,
-    path::{
-        Path,
-        PathBuf,
-    },
-    process,
-    sync::OnceLock,
-};
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process;
+use std::sync::OnceLock;
 
 pub const DATA_DIR_ENV: &str = "REQUIEM_DATA_DIR";
 
@@ -22,12 +17,10 @@ fn root() -> &'static Root {
     ROOT.get_or_init(resolve)
 }
 
-#[must_use]
 pub fn data_root() -> Option<PathBuf> {
     root().dir.clone()
 }
 
-#[must_use]
 pub fn is_portable() -> bool {
     root().portable
 }
@@ -43,7 +36,6 @@ pub fn system_cache_root() -> Option<PathBuf> {
     base.map(|b| b.join(APP_DIR))
 }
 
-#[must_use]
 pub fn cache_root() -> Option<PathBuf> {
     if is_portable() {
         data_root().map(|d| d.join("cache"))
@@ -120,10 +112,7 @@ mod tests {
             .join("data");
         assert!(writable(&dir));
         assert!(
-            fs::read_dir(&dir)
-                .unwrap()
-                .next()
-                .is_none(),
+            fs::read_dir(&dir).unwrap().next().is_none(),
             "the probe file is removed"
         );
         let _ = fs::remove_dir_all(dir.parent().unwrap());
@@ -131,8 +120,7 @@ mod tests {
 
     #[test]
     fn a_folder_under_a_file_is_not_writable() {
-        let file = env::temp_dir()
-            .join(format!("requiem-db-paths-file-{}", process::id()));
+        let file = env::temp_dir().join(format!("requiem-db-paths-file-{}", process::id()));
         fs::write(&file, b"x").unwrap();
         assert!(!writable(&file.join("data")));
         let _ = fs::remove_file(file);

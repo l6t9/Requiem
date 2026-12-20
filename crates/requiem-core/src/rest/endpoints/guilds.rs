@@ -1,19 +1,9 @@
-use super::super::{
-    HttpClient,
-    RestError,
-};
-use crate::{
-    models,
-    models::{
-        Guild,
-        Id,
-        Role,
-        id::{
-            marker,
-            marker::GuildMarker,
-        },
-    },
-};
+use crate::models::id::marker::GuildMarker;
+use crate::models::id::marker;
+use crate::models::{Guild, Id, Role};
+use crate::models;
+
+use super::super::{HttpClient, RestError};
 
 pub async fn get_my_guilds(http: &HttpClient) -> Result<Vec<Guild>, RestError> {
     let response = http
@@ -51,17 +41,12 @@ pub async fn create_guild(
         .request_with_json("POST /guilds", wreq::Method::POST, "/guilds", &body)
         .await
         .map_err(|e| super::error_message(&e))?;
-    let created: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+    let created: serde_json::Value = response.json().await.map_err(|e| e.to_string())?;
     created
         .get("id")
         .and_then(|id| id.as_str()?.parse().ok())
         .map(Id::new)
-        .ok_or_else(|| {
-            "The server was created but its id was missing.".to_string()
-        })
+        .ok_or_else(|| "The server was created but its id was missing.".to_string())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,7 +62,6 @@ pub struct RoleEdit {
 }
 
 impl RoleEdit {
-    #[must_use]
     pub fn of(role: &Role) -> Self {
         Self {
             name: role.name.clone(),
@@ -91,10 +75,7 @@ impl RoleEdit {
     }
 }
 
-pub async fn create_role(
-    http: &HttpClient,
-    guild_id: Id<GuildMarker>,
-) -> Result<Role, String> {
+pub async fn create_role(http: &HttpClient, guild_id: Id<GuildMarker>) -> Result<Role, String> {
     let body = serde_json::json!({ "name": "new role", "color": 0, "colors": { "primary_color": 0, "secondary_color": null, "tertiary_color": null }, "permissions": "0" });
     let response = http
         .request_with_json(
@@ -105,10 +86,7 @@ pub async fn create_role(
         )
         .await
         .map_err(|e| super::error_message(&e))?;
-    response
-        .json()
-        .await
-        .map_err(|e| e.to_string())
+    response.json().await.map_err(|e| e.to_string())
 }
 
 pub async fn update_role(
@@ -127,10 +105,7 @@ pub async fn update_role(
         )
         .await
         .map_err(|e| super::error_message(&e))?;
-    response
-        .json()
-        .await
-        .map_err(|e| e.to_string())
+    response.json().await.map_err(|e| e.to_string())
 }
 
 pub async fn delete_role(
@@ -169,7 +144,7 @@ pub async fn add_role_members(
     role_id: Id<marker::RoleMarker>,
     member_ids: &[Id<marker::UserMarker>],
 ) -> Result<(), String> {
-    let body = serde_json::json!({ "member_ids": member_ids.iter().map(ToString::to_string).collect::<Vec<_>>() });
+    let body = serde_json::json!({ "member_ids": member_ids.iter().map(|id| id.to_string()).collect::<Vec<_>>() });
     http.request_with_json(
         "PATCH /guilds/:id/roles/:id/members",
         wreq::Method::PATCH,
@@ -206,9 +181,7 @@ pub async fn update_guild(
         if let Some(value) = value {
             body.insert(
                 key.into(),
-                value
-                    .clone()
-                    .map_or(serde_json::Value::Null, Into::into),
+                value.clone().map_or(serde_json::Value::Null, Into::into),
             );
         }
     }
@@ -305,10 +278,7 @@ pub async fn update_guild_profile(
     Ok(())
 }
 
-pub async fn leave_guild(
-    http: &HttpClient,
-    guild_id: Id<GuildMarker>,
-) -> Result<(), String> {
+pub async fn leave_guild(http: &HttpClient, guild_id: Id<GuildMarker>) -> Result<(), String> {
     http.request_with_json(
         "DELETE /users/@me/guilds/:id",
         wreq::Method::DELETE,
@@ -320,10 +290,7 @@ pub async fn leave_guild(
     Ok(())
 }
 
-pub async fn delete_guild(
-    http: &HttpClient,
-    guild_id: Id<GuildMarker>,
-) -> Result<(), String> {
+pub async fn delete_guild(http: &HttpClient, guild_id: Id<GuildMarker>) -> Result<(), String> {
     http.request(
         "POST /guilds/:id/delete",
         wreq::Method::POST,

@@ -1,47 +1,29 @@
-use std::{
-    cell::Cell,
-    rc::Rc,
-    time::Duration,
-};
+use crate::paint as crate_paint;
+use crate::style;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
 
-use skia_safe::{
-    Canvas,
-    Rect,
-};
-use taffy::{
-    AvailableSpace,
-    Size,
-};
+use skia_safe::{Canvas, Rect};
+use taffy::{AvailableSpace, Size};
 
-use crate::{
-    paint as crate_paint,
-    style,
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        anim::FloatTransition,
-    },
-};
+use crate::style::ComputedStyle;
+use crate::widget::anim::FloatTransition;
+use crate::widget::{AbsoluteRect, Widget};
 
 #[derive(Clone, Default)]
 pub struct HoverFlag(Rc<Cell<bool>>);
 
 impl HoverFlag {
-    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn set(
-        &self,
-        hovered: bool,
-    ) {
+    pub fn set(&self, hovered: bool) {
         self.0.set(hovered);
         crate_paint::request_repaint();
     }
 
-    #[must_use]
     pub fn get(&self) -> bool {
         self.0.get()
     }
@@ -58,12 +40,7 @@ pub struct HoverRollWidget {
 const TRAVEL: f32 = 1.07;
 
 impl HoverRollWidget {
-    pub fn new(
-        default: impl Widget,
-        hovered: impl Widget,
-        flag: HoverFlag,
-        force: bool,
-    ) -> Self {
+    pub fn new(default: impl Widget, hovered: impl Widget, flag: HoverFlag, force: bool) -> Self {
         Self {
             default: Box::new(default),
             hovered: Box::new(hovered),
@@ -75,37 +52,21 @@ impl HoverRollWidget {
 }
 
 impl Widget for HoverRollWidget {
-    fn measure(
-        &self,
-        known: Size<Option<f32>>,
-        available: Size<AvailableSpace>,
-    ) -> Size<f32> {
+    fn measure(&self, known: Size<Option<f32>>, available: Size<AvailableSpace>) -> Size<f32> {
         self.default.measure(known, available)
     }
 
-    fn first_baseline(
-        &self,
-        content_width: f32,
-    ) -> Option<f32> {
-        self.default
-            .first_baseline(content_width)
+    fn first_baseline(&self, content_width: f32) -> Option<f32> {
+        self.default.first_baseline(content_width)
     }
 
-    fn apply_text_style(
-        &mut self,
-        text: &style::TextLayoutStyle,
-    ) -> bool {
+    fn apply_text_style(&mut self, text: &style::TextLayoutStyle) -> bool {
         let default = self.default.apply_text_style(text);
         let hovered = self.hovered.apply_text_style(text);
         default || hovered
     }
 
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         let wanted = if self.force || self.flag.get() {
             1.0
         } else {

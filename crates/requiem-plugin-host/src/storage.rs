@@ -1,17 +1,8 @@
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{
-        Path,
-        PathBuf,
-    },
-};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-use requiem_db::{
-    Db,
-    KvError,
-    MAX_KEY_LEN,
-};
+use requiem_db::{Db, KvError, MAX_KEY_LEN};
 
 pub(crate) struct KvStore {
     db: Db,
@@ -20,45 +11,28 @@ pub(crate) struct KvStore {
 }
 
 impl KvStore {
-    pub fn open(
-        db: Db,
-        plugin: &str,
-        legacy: PathBuf,
-        quota_kib: u32,
-    ) -> Self {
+    pub fn open(db: Db, plugin: &str, legacy: PathBuf, quota_kib: u32) -> KvStore {
         import_legacy(&db, plugin, &legacy);
-        Self {
+        KvStore {
             db,
             plugin: plugin.to_string(),
             quota: quota_kib as usize * 1024,
         }
     }
 
-    pub fn get(
-        &self,
-        key: &str,
-    ) -> Option<Vec<u8>> {
+    pub fn get(&self, key: &str) -> Option<Vec<u8>> {
         self.db.kv_get(&self.plugin, key)
     }
 
-    pub fn keys(
-        &self,
-        prefix: &str,
-    ) -> Vec<String> {
+    pub fn keys(&self, prefix: &str) -> Vec<String> {
         self.db.kv_keys(&self.plugin, prefix)
     }
 
-    pub fn set(
-        &mut self,
-        key: String,
-        value: Vec<u8>,
-    ) -> Result<(), (&'static str, String)> {
+    pub fn set(&mut self, key: String, value: Vec<u8>) -> Result<(), (&'static str, String)> {
         self.db
             .kv_set(&self.plugin, &key, &value, self.quota)
             .map_err(|err| match err {
-                KvError::InvalidKey => {
-                    ("invalid", format!("keys must be 1..={MAX_KEY_LEN} bytes"))
-                }
+                KvError::InvalidKey => ("invalid", format!("keys must be 1..={MAX_KEY_LEN} bytes")),
                 KvError::Quota(used) => (
                     "quota-exceeded",
                     format!("storage would use {used} of {} bytes", self.quota),
@@ -67,10 +41,7 @@ impl KvStore {
             })
     }
 
-    pub fn delete(
-        &mut self,
-        key: &str,
-    ) {
+    pub fn delete(&mut self, key: &str) {
         if let Err(err) = self.db.kv_delete(&self.plugin, key) {
             log::warn!("plugin storage of {}: {err}", self.plugin);
         }
@@ -81,11 +52,7 @@ impl KvStore {
     }
 }
 
-fn import_legacy(
-    db: &Db,
-    plugin: &str,
-    path: &Path,
-) {
+fn import_legacy(db: &Db, plugin: &str, path: &Path) {
     db.import_once(&format!("plugin-storage:{plugin}"), |db| {
         let Ok(bytes) = fs::read(path) else {
             return Ok(());
@@ -120,11 +87,8 @@ fn decode(mut bytes: &[u8]) -> Option<BTreeMap<String, Vec<u8>>> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        env,
-        process,
-    };
-
+    use std::env;
+    use std::process;
     use super::*;
 
     #[test]
@@ -134,14 +98,10 @@ mod tests {
             .join("plugin-kv-test-none")
             .join("storage.bin");
         let mut kv = KvStore::open(db.clone(), "p", legacy.clone(), 1);
-        kv.set("a".into(), b"hello".to_vec())
-            .unwrap();
-        kv.set("b/c".into(), vec![0; 10])
-            .unwrap();
+        kv.set("a".into(), b"hello".to_vec()).unwrap();
+        kv.set("b/c".into(), vec![0; 10]).unwrap();
         assert_eq!(
-            kv.set("big".into(), vec![0; 2000])
-                .unwrap_err()
-                .0,
+            kv.set("big".into(), vec![0; 2000]).unwrap_err().0,
             "quota-exceeded"
         );
         let reopened = KvStore::open(db, "p", legacy, 1);
@@ -151,8 +111,7 @@ mod tests {
 
     #[test]
     fn an_old_storage_file_is_imported_once() {
-        let dir =
-            env::temp_dir().join(format!("plugin-kv-import-{}", process::id()));
+        let dir = env::temp_dir().join(format!("plugin-kv-import-{}", process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("storage.bin");
         let mut file = Vec::new();
@@ -164,7 +123,7 @@ mod tests {
         }
         fs::write(&path, file).unwrap();
         let db = Db::open_in_memory().unwrap();
-        let kv = KvStore::open(db, "p", path.clone(), 4);
+        let kv = KvStore::open(db.clone(), "p", path.clone(), 4);
         assert_eq!(kv.get("k").as_deref(), Some(&b"v"[..]));
         assert_eq!(kv.get("n").as_deref(), Some(&b"12"[..]));
         assert!(!path.exists(), "the old file was set aside");

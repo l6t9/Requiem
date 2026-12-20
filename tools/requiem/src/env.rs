@@ -1,13 +1,8 @@
-use std::{
-    cmp,
-    env,
-    ffi::OsString,
-    fs,
-    path::{
-        Path,
-        PathBuf,
-    },
-};
+use std::cmp;
+use std::env;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
 pub struct BuildEnv {
@@ -47,12 +42,7 @@ impl BuildEnv {
         let mut path_front: Vec<PathBuf> = Vec::new();
 
         if let Some(msvc) = &self.msvc {
-            path_front.push(
-                msvc.root
-                    .join("bin")
-                    .join("Hostx64")
-                    .join("x64"),
-            );
+            path_front.push(msvc.root.join("bin").join("Hostx64").join("x64"));
         }
         if let Some(ffmpeg) = &self.ffmpeg {
             path_front.push(ffmpeg.join("bin"));
@@ -60,9 +50,7 @@ impl BuildEnv {
         }
         if !path_front.is_empty() {
             let mut all = path_front;
-            all.extend(env::split_paths(
-                &env::var_os("PATH").unwrap_or_default(),
-            ));
+            all.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
             if let Ok(joined) = env::join_paths(all) {
                 vars.push(("PATH", joined));
             }
@@ -88,14 +76,16 @@ impl BuildEnv {
                 }
             }
         }
-        if !include.is_empty()
-            && let Ok(joined) = env::join_paths(include) {
+        if !include.is_empty() {
+            if let Ok(joined) = env::join_paths(include) {
                 vars.push(("INCLUDE", joined));
             }
-        if !lib.is_empty()
-            && let Ok(joined) = env::join_paths(lib) {
+        }
+        if !lib.is_empty() {
+            if let Ok(joined) = env::join_paths(lib) {
                 vars.push(("LIB", joined));
             }
+        }
         vars
     }
 }
@@ -106,14 +96,7 @@ fn version_dirs(dir: &Path) -> Vec<(String, PathBuf)> {
         .flatten()
         .flatten()
         .filter(|e| e.path().is_dir())
-        .map(|e| {
-            (
-                e.file_name()
-                    .to_string_lossy()
-                    .to_string(),
-                e.path(),
-            )
-        })
+        .map(|e| (e.file_name().to_string_lossy().to_string(), e.path()))
         .collect();
     found.sort_by_key(|(name, _)| cmp::Reverse(version_key(name)));
     found
@@ -127,28 +110,21 @@ fn version_key(name: &str) -> Vec<u32> {
 
 fn find_msvc() -> Option<Msvc> {
     for program_files in ["C:\\Program Files", "C:\\Program Files (x86)"] {
-        for year_dir in version_dirs(
-            &Path::new(program_files).join("Microsoft Visual Studio"),
-        ) {
-            for edition in
-                ["Community", "Professional", "Enterprise", "BuildTools"]
-            {
+        for year_dir in version_dirs(&Path::new(program_files).join("Microsoft Visual Studio")) {
+            for edition in ["Community", "Professional", "Enterprise", "BuildTools"] {
                 let tools = year_dir
                     .1
                     .join(edition)
                     .join("VC")
                     .join("Tools")
                     .join("MSVC");
-                if let Some((version, root)) = version_dirs(&tools)
-                    .into_iter()
-                    .find(|(_, root)| {
-                        root.join("bin")
-                            .join("Hostx64")
-                            .join("x64")
-                            .join("link.exe")
-                            .is_file()
-                    })
-                {
+                if let Some((version, root)) = version_dirs(&tools).into_iter().find(|(_, root)| {
+                    root.join("bin")
+                        .join("Hostx64")
+                        .join("x64")
+                        .join("link.exe")
+                        .is_file()
+                }) {
                     return Some(Msvc { version, root });
                 }
             }
@@ -171,10 +147,11 @@ fn find_sdk() -> Option<WindowsSdk> {
 }
 
 fn find_ffmpeg() -> Option<PathBuf> {
-    if let Some(dir) = env::var_os("FFMPEG_DIR").map(PathBuf::from)
-        && dir.join("bin").is_dir() {
+    if let Some(dir) = env::var_os("FFMPEG_DIR").map(PathBuf::from) {
+        if dir.join("bin").is_dir() {
             return Some(dir);
         }
+    }
     let packages = PathBuf::from(env::var_os("LOCALAPPDATA")?)
         .join("Microsoft")
         .join("WinGet")

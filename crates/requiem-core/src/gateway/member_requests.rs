@@ -1,18 +1,7 @@
-use std::{
-    collections::{
-        HashMap,
-        HashSet,
-    },
-    sync::{
-        Mutex,
-        PoisonError,
-    },
-};
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
-use serde_json::{
-    Value,
-    json,
-};
+use serde_json::{Value, json};
 
 use super::opcodes;
 
@@ -35,10 +24,7 @@ impl Requester {
         let mut wanted: Vec<u64> = Vec::new();
         for user in users {
             if known(user)
-                || self
-                    .sent
-                    .get(&guild)
-                    .is_some_and(|s| s.contains(&user))
+                || self.sent.get(&guild).is_some_and(|s| s.contains(&user))
                 || wanted.contains(&user)
             {
                 continue;
@@ -46,23 +32,13 @@ impl Requester {
             wanted.push(user);
         }
         for user in &wanted {
-            self.sent
-                .entry(guild)
-                .or_default()
-                .insert(*user);
-            self.unacknowledged
-                .entry(guild)
-                .or_default()
-                .push(*user);
+            self.sent.entry(guild).or_default().insert(*user);
+            self.unacknowledged.entry(guild).or_default().push(*user);
         }
         frames(guild, &wanted)
     }
 
-    pub fn acknowledge(
-        &mut self,
-        guild: u64,
-        users: impl IntoIterator<Item = u64>,
-    ) {
+    pub fn acknowledge(&mut self, guild: u64, users: impl IntoIterator<Item = u64>) {
         if let Some(list) = self.unacknowledged.get_mut(&guild) {
             for user in users {
                 list.retain(|u| *u != user);
@@ -70,21 +46,11 @@ impl Requester {
         }
     }
 
-    pub fn resend_unacknowledged(
-        &mut self,
-        known: impl Fn(u64, u64) -> bool,
-    ) -> Vec<Value> {
+    pub fn resend_unacknowledged(&mut self, known: impl Fn(u64, u64) -> bool) -> Vec<Value> {
         let mut out = Vec::new();
-        let guilds: Vec<u64> = self
-            .unacknowledged
-            .keys()
-            .copied()
-            .collect();
+        let guilds: Vec<u64> = self.unacknowledged.keys().copied().collect();
         for guild in guilds {
-            let list = self
-                .unacknowledged
-                .entry(guild)
-                .or_default();
+            let list = self.unacknowledged.entry(guild).or_default();
             list.retain(|user| !known(guild, *user));
             let users = list.clone();
             out.extend(frames(guild, &users));
@@ -98,10 +64,7 @@ impl Requester {
     }
 }
 
-fn frames(
-    guild: u64,
-    users: &[u64],
-) -> Vec<Value> {
+fn frames(guild: u64, users: &[u64]) -> Vec<Value> {
     users
         .chunks(CHUNK)
         .map(|chunk| json!({ "op": opcodes::REQUEST_GUILD_MEMBERS, "d": { "guild_id": [guild.to_string()], "user_ids": chunk.iter().map(u64::to_string).collect::<Vec<_>>(), "presences": false } }))
@@ -113,23 +76,16 @@ static STATE: Mutex<Option<Requester>> = Mutex::new(None);
 fn with<R>(f: impl FnOnce(&mut Requester) -> R) -> R {
     f(STATE
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(Requester::default))
 }
 
-pub fn request(
-    guild: u64,
-    users: impl IntoIterator<Item = u64>,
-    known: impl Fn(u64) -> bool,
-) {
+pub fn request(guild: u64, users: impl IntoIterator<Item = u64>, known: impl Fn(u64) -> bool) {
     let frames = with(|r| r.request(guild, users, known));
     super::guild_subscriptions::send_frames(frames);
 }
 
-pub fn acknowledge(
-    guild: u64,
-    users: impl IntoIterator<Item = u64>,
-) {
+pub fn acknowledge(guild: u64, users: impl IntoIterator<Item = u64>) {
     with(|r| r.acknowledge(guild, users));
 }
 
@@ -138,10 +94,7 @@ pub fn resend_unacknowledged(known: impl Fn(u64, u64) -> bool) {
     super::guild_subscriptions::send_frames(frames);
 }
 
-pub fn request_query(
-    guild: u64,
-    query: &str,
-) {
+pub fn request_query(guild: u64, query: &str) {
     super::guild_subscriptions::send_frames(vec![
         json!({ "op": opcodes::REQUEST_GUILD_MEMBERS, "d": { "guild_id": [guild.to_string()], "query": query, "limit": 20, "presences": true } }),
     ]);
@@ -158,8 +111,7 @@ mod tests {
     #[test]
     fn the_frame_is_the_one_the_real_client_sent() {
         let mut r = Requester::default();
-        let out =
-            r.request(1527668330054295552, [1527666663510511616], |_| false);
+        let out = r.request(1527668330054295552, [1527666663510511616], |_| false);
         assert_eq!(out.len(), 1);
         assert_eq!(
             out[0].to_string(),
@@ -171,8 +123,7 @@ mod tests {
     fn known_members_and_users_already_asked_for_are_skipped() {
         let mut r = Requester::default();
         assert_eq!(
-            r.request(1, [10, 11, 10], |u| u == 11)
-                .len(),
+            r.request(1, [10, 11, 10], |u| u == 11).len(),
             1,
             "11 is a member, 10 appears once"
         );
@@ -190,10 +141,7 @@ mod tests {
         let out = r.request(1, 1..=250u64, |_| false);
         assert_eq!(
             out.iter()
-                .map(|f| f["d"]["user_ids"]
-                    .as_array()
-                    .unwrap()
-                    .len())
+                .map(|f| f["d"]["user_ids"].as_array().unwrap().len())
                 .collect::<Vec<_>>(),
             [100, 100, 50]
         );

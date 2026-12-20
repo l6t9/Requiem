@@ -1,106 +1,57 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    env,
-    fs,
-    path::Path,
-    rc::Rc,
-    thread,
-    time::Duration,
-};
-
 use requiem::shell;
-use requiem_core::{
-    auth::AuthCoordinator,
-    config::BackendConfig,
-    images::ImageCache,
-    models::{
-        Channel,
-        Guild,
-        Id,
-        Message,
-        User,
-        id::marker::ChannelMarker,
-    },
-    query::QueryClient,
-    rest,
-    rest::{
-        HttpClient,
-        endpoints::favorite_gifs::FavoriteGifs,
-    },
-    state::AppState,
-    ui,
-    ui::{
-        Fonts,
-        RootContext,
-        RootSignals,
-        SettingsUiState,
-        attachments::AttachmentsState,
-        emoji_picker::{
-            EmojiPickerSignals,
-            EmojiPickerState,
-            PickerTab,
-        },
-        gif_picker::{
-            GifPickerSignals,
-            GifPickerState,
-            GifView,
-        },
-        media_viewer::MediaViewerState,
-        profile_popout::{
-            ProfileOverlays,
-            ProfilePopoutState,
-        },
-    },
-    video::VideoCache,
-};
-use requiem_ui::{
-    app,
-    components::toast::ToastState,
-    event::{
-        CursorIcon,
-        MouseButton,
-        UiEvent,
-    },
-    font_system,
-    font_system::TextFonts,
-    layout as requiem_ui_layout,
-    paint,
-    signal as requiem_ui_signal,
-    signal::signal,
-    style::{
-        ComputedStyle,
-        cascade,
-        parser,
-    },
-    text_cache::MeasureCache,
-    theme,
-    timer,
-    widget,
-    widget::{
-        WidgetId,
-        WidgetTree,
-        anim::ToggleState,
-        primitives::BoxWidget,
-    },
-};
-use skia_safe::{
-    font_style::Weight,
-    surfaces,
-};
-use taffy::{
-    AvailableSpace,
-    Size,
-};
-use tokio::{
-    runtime::Runtime,
-    sync::mpsc,
-};
+use requiem_core::rest::HttpClient;
+use requiem_core::rest;
+use requiem_core::video::VideoCache;
+use requiem_ui::app;
+use requiem_ui::components::toast::ToastState;
+use requiem_ui::font_system::TextFonts;
+use requiem_ui::font_system;
+use requiem_ui::layout as requiem_ui_layout;
+use requiem_ui::paint;
+use requiem_ui::signal as requiem_ui_signal;
+use requiem_ui::style::cascade;
+use requiem_ui::style::parser;
+use requiem_ui::text_cache::MeasureCache;
+use requiem_ui::theme;
+use requiem_ui::timer;
+use requiem_ui::widget;
+use skia_safe::font_style::Weight;
+use skia_safe::surfaces;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::env;
+use std::fs;
+use std::path::Path;
+use std::rc::Rc;
+use std::thread;
+use std::time::Duration;
+use tokio::runtime::Runtime;
+use tokio::sync::mpsc;
 
-fn user(
-    id: u64,
-    name: &str,
-) -> User {
+use requiem_core::ui;
+use requiem_core::auth::AuthCoordinator;
+use requiem_core::config::BackendConfig;
+use requiem_core::images::ImageCache;
+use requiem_core::models::id::marker::ChannelMarker;
+use requiem_core::models::{Channel, Guild, Id, Message, User};
+use requiem_core::query::QueryClient;
+use requiem_core::rest::endpoints::favorite_gifs::FavoriteGifs;
+use requiem_core::state::AppState;
+use requiem_core::ui::attachments::AttachmentsState;
+use requiem_core::ui::emoji_picker::{EmojiPickerSignals, EmojiPickerState, PickerTab};
+use requiem_core::ui::gif_picker::{GifPickerSignals, GifPickerState, GifView};
+use requiem_core::ui::media_viewer::MediaViewerState;
+use requiem_core::ui::profile_popout::{ProfileOverlays, ProfilePopoutState};
+use requiem_core::ui::{Fonts, RootContext, RootSignals, SettingsUiState};
+use requiem_ui::event::{CursorIcon, MouseButton, UiEvent};
+use requiem_ui::signal::signal;
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::widget::anim::ToggleState;
+use requiem_ui::widget::primitives::BoxWidget;
+use requiem_ui::widget::{WidgetId, WidgetTree};
+use taffy::{AvailableSpace, Size};
+
+fn user(id: u64, name: &str) -> User {
     User {
         id: Id::new(id),
         username: name.into(),
@@ -114,14 +65,13 @@ fn user(
         bot: false,
         premium_type: None,
         primary_guild: None,
+        avatar_decoration_data: None,
+        collectibles: None,
+        display_name_styles: None,
     }
 }
 
-fn message(
-    id: u64,
-    author: &User,
-    extra: serde_json::Value,
-) -> Message {
+fn message(id: u64, author: &User, extra: serde_json::Value) -> Message {
     let mut value = serde_json::json!({
         "id": id.to_string(), "channel_id": "11", "author": serde_json::to_value(author).unwrap(),
         "content": "", "timestamp": "2026-07-17T13:00:00.000Z", "mentions": [], "mention_everyone": false,
@@ -147,10 +97,7 @@ fn boot(messages: Vec<Message>) -> App {
     let me = user(999, "tester");
     state.users.current.set(Some(me));
     let guild = Guild::new(Id::new(1), "g", None, None);
-    state
-        .guilds
-        .list
-        .set(vec![guild.clone()]);
+    state.guilds.list.set(vec![guild.clone()]);
     state.channels.by_guild.update(|m| {
         m.insert(
             guild.id,
@@ -269,6 +216,7 @@ fn boot(messages: Vec<Message>) -> App {
                 on_open: Rc::new(|| {}),
                 on_save_favorites: Rc::new(|_| {}),
             },
+            stickers: requiem_core::state::StickerStore::new(),
             on_insert: Rc::new(|_| {}),
             on_insert_at: Rc::new(|_, _| {}),
         },
@@ -289,8 +237,7 @@ fn boot(messages: Vec<Message>) -> App {
     };
 
     app::set_window_size(1400.0, 900.0);
-    let mut tree =
-        WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
+    let mut tree = WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
     let effects = shell::mount_root(&mut tree, &state, &ctx, &signals);
     let theme = shell::load_theme();
     let mut app = App {
@@ -317,10 +264,7 @@ impl App {
         );
     }
 
-    fn find_center(
-        &self,
-        pred: impl Fn(&[String]) -> bool,
-    ) -> Option<(f32, f32)> {
+    fn find_center(&self, pred: impl Fn(&[String]) -> bool) -> Option<(f32, f32)> {
         fn walk(
             tree: &WidgetTree,
             rects: &HashMap<WidgetId, widget::AbsoluteRect>,
@@ -349,11 +293,7 @@ impl App {
         found
     }
 
-    fn click(
-        &mut self,
-        x: f32,
-        y: f32,
-    ) {
+    fn click(&mut self, x: f32, y: f32) {
         paint::dispatch_event(&mut self.tree, &UiEvent::MouseMoved { x, y });
         self.layout();
         paint::dispatch_event(
@@ -451,10 +391,7 @@ fn the_release_of_the_opening_click_does_not_zoom() {
     settle(&mut app);
     assert!(app.viewer.is_open());
 
-    paint::dispatch_event(
-        &mut app.tree,
-        &UiEvent::MouseMoved { x: 700.0, y: 450.0 },
-    );
+    paint::dispatch_event(&mut app.tree, &UiEvent::MouseMoved { x: 700.0, y: 450.0 });
     paint::dispatch_event(
         &mut app.tree,
         &UiEvent::MouseUp {
@@ -475,10 +412,7 @@ fn the_release_of_the_opening_click_does_not_zoom() {
     assert!(app.viewer.zoomed.peek(), "a full click on the image zooms");
 }
 
-fn open_by_clicking_class(
-    message: Message,
-    class: &'static str,
-) -> (bool, CursorIcon) {
+fn open_by_clicking_class(message: Message, class: &'static str) -> (bool, CursorIcon) {
     let mut app = boot(vec![message]);
     let (x, y) = app
         .find_center(|c| c.iter().any(|c| c == class))
@@ -509,7 +443,8 @@ fn clicking_an_image_link_embed_opens_the_viewer() {
 #[test]
 fn clicking_a_rich_embed_image_opens_the_viewer() {
     let author = user(100, "alex");
-    let embed = serde_json::json!({ "type": "rich", "title": "t", "image": media("https://x.test/a.png") });
+    let embed =
+        serde_json::json!({ "type": "rich", "title": "t", "image": media("https://x.test/a.png") });
     let (open, cursor) = open_by_clicking_class(
         message(1000, &author, serde_json::json!({ "embeds": [embed] })),
         ui::classes::message_embed::EMBED_IMAGE,
@@ -599,10 +534,7 @@ fn only_the_image_itself_is_clickable() {
         !app.viewer.is_open(),
         "clicking beside the image does nothing"
     );
-    paint::dispatch_event(
-        &mut app.tree,
-        &UiEvent::MouseMoved { x: x + 300.0, y },
-    );
+    paint::dispatch_event(&mut app.tree, &UiEvent::MouseMoved { x: x + 300.0, y });
     app.layout();
     assert_ne!(
         paint::cursor_at(&app.tree, x + 300.0, y),
@@ -622,10 +554,7 @@ fn settle(app: &mut App) {
     }
 }
 
-fn snap(
-    app: &mut App,
-    name: &str,
-) {
+fn snap(app: &mut App, name: &str) {
     if let Ok(dir) = env::var("VIEWER_PREVIEW_DIR") {
         let mut surface = surfaces::raster_n32_premul((1400, 900)).unwrap();
         paint::paint(&mut app.tree, surface.canvas());
@@ -637,11 +566,7 @@ fn snap(
     }
 }
 
-fn hover(
-    app: &mut App,
-    x: f32,
-    y: f32,
-) -> CursorIcon {
+fn hover(app: &mut App, x: f32, y: f32) -> CursorIcon {
     paint::dispatch_event(&mut app.tree, &UiEvent::MouseMoved { x, y });
     app.layout();
     paint::cursor_at(&app.tree, x, y)
@@ -683,14 +608,8 @@ fn viewer_cursors_panning_and_view_details_flip() {
         );
     };
     down(&mut app, 700.0, 450.0);
-    paint::dispatch_event(
-        &mut app.tree,
-        &UiEvent::MouseMoved { x: 640.0, y: 430.0 },
-    );
-    paint::dispatch_event(
-        &mut app.tree,
-        &UiEvent::MouseMoved { x: 700.0, y: 450.0 },
-    );
+    paint::dispatch_event(&mut app.tree, &UiEvent::MouseMoved { x: 640.0, y: 430.0 });
+    paint::dispatch_event(&mut app.tree, &UiEvent::MouseMoved { x: 700.0, y: 450.0 });
     assert_eq!(
         paint::cursor_at(&app.tree, 700.0, 450.0),
         CursorIcon::Grabbing
@@ -772,10 +691,7 @@ fn viewer_cursors_panning_and_view_details_flip() {
         "never moves after appearing"
     );
     let menu = app
-        .find_center(|c| {
-            c.iter()
-                .any(|c| c.contains("media_viewer-menu_"))
-        })
+        .find_center(|c| c.iter().any(|c| c.contains("media_viewer-menu_")))
         .unwrap();
     assert!(
         later.x + later.width < menu.0,

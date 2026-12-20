@@ -1,122 +1,64 @@
-use std::{
-    cell,
-    cell::Cell,
-    cmp,
-    collections,
-    collections::HashMap,
-    env,
-    fs,
-    rc::Rc,
-    time::Duration,
-};
+use crate::models::id;
+use crate::state::RtcState;
+use crate::ui::classes::channel_sidebar;
+use crate::ui::classes::channel_sidebar as cls;
+use crate::ui::context_menu;
+use crate::ui::context_menus;
+use crate::ui::create_channel;
+use crate::ui::invite_modal::location;
+use crate::ui::invite_modal;
+use crate::ui::sidebar_resize;
+use crate::ui::voice_users;
+use crate::ui;
+use crate::utils::time;
+use crate::voice_control;
+use requiem_ui::colors;
+use requiem_ui::components::ButtonVariant;
+use requiem_ui::components::TooltipProps;
+use requiem_ui::components::line_clamp_class;
+use requiem_ui::components::{HeadingLevel, TextVariant};
+use requiem_ui::icon_handle::Icon;
+use requiem_ui::icon_handle::IconSpec;
+use requiem_ui::widget::primitives::corner_radii;
+use requiem_ui::widget::primitives::has_any_corner_radius;
+use requiem_ui::widget::primitives;
+use skia_safe::RRect;
+use skia_safe::Rect;
+use skia_safe::image_filters;
+use std::cell::Cell;
+use std::cell;
+use std::cmp;
+use std::collections::HashMap;
+use std::collections;
+use std::env;
+use std::fs;
+use std::rc::Rc;
+use std::time::Duration;
 
-use requiem_ui::{
-    colors,
-    colors::SPINE_DEFAULT,
-    components::{
-        ButtonProps,
-        ButtonVariant,
-        HeadingLevel,
-        HeadingProps,
-        NumberBadgeProps,
-        Padding,
-        ScrollViewProps,
-        StackProps,
-        TextProps,
-        TextVariant,
-        TooltipProps,
-        div,
-        icon,
-        icon_with_hover,
-        line_clamp_class,
-        number_badge,
-    },
-    icon_handle::{
-        Icon,
-        IconSpec,
-    },
-    icons::{
-        CHEVRON_SMALL_DOWN,
-        CHEVRON_SMALL_UP,
-        GROUP_PLUS,
-        PLUS_SMALL,
-        THREAD_SPINE,
-    },
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-    style::ComputedStyle,
-    timer::{
-        TimeoutHandle,
-        clear_timeout,
-        set_timeout,
-    },
-    widget::{
-        AbsoluteRect,
-        Widget,
-        WidgetId,
-        WidgetTree,
-        primitives,
-        primitives::{
-            ImageWidget,
-            corner_radii,
-            has_any_corner_radius,
-        },
-    },
+use requiem_ui::colors::SPINE_DEFAULT;
+use requiem_ui::components::{
+    ButtonProps, HeadingProps, NumberBadgeProps, Padding, StackProps, TextProps, div, icon,
+    icon_with_hover, number_badge, ScrollViewProps,
 };
-use skia_safe::{
-    Canvas,
-    Color,
-    Paint,
-    Path,
-    PathFillType,
-    RRect,
-    Rect,
-    image_filters,
-};
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Signal, signal};
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::timer::{TimeoutHandle, clear_timeout, set_timeout};
+use requiem_ui::widget::primitives::{ChevronWidget, ImageWidget};
+use requiem_ui::widget::{AbsoluteRect, Widget, WidgetId, WidgetTree};
+use skia_safe::{Canvas, Color, Paint, Path, PathFillType};
 
-use crate::{
-    config::BackendConfig,
-    images::ImageCache,
-    models::{
-        Channel,
-        Guild,
-        Id,
-        Permissions,
-        id,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-        },
-    },
-    query::QueryClient,
-    rest::HttpClient,
-    state::{
-        AppState,
-        RtcState,
-    },
-    ui,
-    ui::{
-        TEXT_MUTED,
-        TEXT_SECONDARY,
-        TEXT_STRONG,
-        TEXT_SUBTLE,
-        classes::{
-            channel_sidebar,
-            channel_sidebar as cls,
-        },
-        context_menu,
-        context_menus,
-        create_channel,
-        invite_modal,
-        invite_modal::location,
-        sidebar_resize,
-        voice_users,
-    },
-    utils::time,
-    voice_control,
+use crate::config::BackendConfig;
+use crate::images::ImageCache;
+use crate::models::id::marker::{ChannelMarker, GuildMarker};
+use crate::models::{Channel, Guild, Id, Permissions};
+use crate::query::QueryClient;
+use crate::rest::HttpClient;
+use crate::state::AppState;
+use crate::ui::{TEXT_MUTED, TEXT_SECONDARY, TEXT_STRONG, TEXT_SUBTLE};
+use requiem_ui::icons::{
+    CHEVRON_SMALL_DOWN, CHEVRON_SMALL_UP, GROUP_PLUS, PLUS_SMALL,
+    THREAD_SPINE,
 };
 
 #[derive(Clone)]
@@ -131,19 +73,28 @@ pub struct SidebarEnv {
     pub fonts: ui::Fonts,
 }
 
-const VERIFIED_GREEN: Color = Color::from_rgb(0x3D, 0x9E, 0x60);
+const VERIFIED_GREEN: Color = Color::from_rgb(0x3d, 0x9e, 0x60);
+
+/// Discord keeps the channel types in fixed sections: regular text-like channels
+/// first, then stages, then voice channels. Position only orders within a section.
+fn channel_kind_group(kind: u8) -> u8 {
+    match kind {
+        13 => 1,
+        2 => 2,
+        _ => 0,
+    }
+}
+
+fn channel_sort_key(channel: &Channel) -> (u8, i32) {
+    (channel_kind_group(channel.kind), channel.position.unwrap_or(0))
+}
 
 struct FlowerBadge {
     color: Color,
 }
 
 impl Widget for FlowerBadge {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
         let Some(mut flower) =
             Path::from_svg(Icon::Named("shape/flower_star").path())
         else {
@@ -162,10 +113,9 @@ impl Widget for FlowerBadge {
     }
 }
 
-#[must_use]
 pub fn verified_badge() -> Node {
-    let check =
-        Path::from_svg(Icon::Named("shape/badge_check").path()).map(|_| {
+    let check = Path::from_svg(Icon::Named("shape/badge_check").path())
+        .map(|_| {
             icon(
                 IconSpec::Path(
                     Icon::Named("shape/badge_check")
@@ -194,12 +144,7 @@ pub fn verified_badge() -> Node {
 struct PartnerMark;
 
 impl Widget for PartnerMark {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
         let scale = rect.width / 16.0;
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
@@ -216,7 +161,6 @@ impl Widget for PartnerMark {
     }
 }
 
-#[must_use]
 pub fn partnered_badge() -> Node {
     div()
         .class(cls::BADGE)
@@ -224,7 +168,7 @@ pub fn partnered_badge() -> Node {
             Node::new(
                 "span",
                 FlowerBadge {
-                    color: Color::from_rgb(0x58, 0x65, 0xF2),
+                    color: Color::from_rgb(0x58, 0x65, 0xf2),
                 },
             )
             .class(cls::BADGE_FLOWER),
@@ -254,23 +198,16 @@ pub fn build(
             state
                 .channels
                 .by_guild
-                .with_untracked(|all| {
-                    all.get(&id)
-                        .cloned()
-                        .map(|channels| (id, channels))
-                })
+                .with_untracked(|all| all.get(&id).cloned().map(|channels| (id, channels)))
         })
         .into_iter()
         .collect();
 
-    let guild =
-        selected_guild.and_then(|id| guilds.iter().find(|g| g.id == id));
+    let guild = selected_guild.and_then(|id| guilds.iter().find(|g| g.id == id));
 
     // A list with an `on_scroll` handler isn't given its offset back after a rebuild, so it is
     // seeded from the saved one; another server's list starts at the top.
-    if LIST_GUILD.with(|last| last.replace(guild.map(|g| g.id)))
-        != guild.map(|g| g.id)
-    {
+    if LIST_GUILD.with(|last| last.replace(guild.map(|g| g.id))) != guild.map(|g| g.id) {
         BANNER_SCROLL.with(|offset| offset.set(0.0));
         BANNER_VISIBLE.with(|visible| visible.set(true));
     }
@@ -284,8 +221,8 @@ pub fn build(
         }
     }
 
-    let has_banner = guild.is_some_and(|guild| guild.banner.is_some())
-        || spoofed_banner().is_some();
+    let has_banner =
+        guild.is_some_and(|guild| guild.banner.is_some()) || spoofed_banner().is_some();
     let mut list = ScrollViewProps::default()
         .initial_offset_y(BANNER_SCROLL.with(Signal::peek))
         .on_scroll(|offset: f32, _max: f32| {
@@ -325,121 +262,20 @@ pub fn build(
 
     let _ = THREAD_RELEVANCE.with(Signal::get);
     let mut relevance_deadlines = Vec::new();
-    if let Some(guild) = guild
-        && let Some(channels) = channels_by_guild.get(&guild.id)
-    {
-        let viewable = |c: &&Channel| state.can(c, Permissions::VIEW_CHANNEL);
-        let can_manage = state
-            .permissions
-            .guild_permissions(guild)
-            .contains(Permissions::MANAGE_CHANNELS);
-        let mut uncategorized: Vec<&Channel> = channels
-            .iter()
-            .filter(|c| c.kind != 4 && !c.is_thread() && c.parent_id.is_none())
-            .filter(viewable)
-            .collect();
-        uncategorized.sort_by_key(|c| c.position.unwrap_or(0));
-        for channel in uncategorized {
-            add_channel_row(
-                tree,
-                list_id,
-                state,
-                guild.id,
-                channel,
-                selected_channel,
-                on_select,
-                env,
-            );
-            add_thread_rows(
-                tree,
-                list_id,
-                state,
-                guild.id,
-                channel,
-                channels,
-                selected_channel,
-                on_select,
-                &mut relevance_deadlines,
-            );
-        }
-
-        let mut categories: Vec<&Channel> = channels
-            .iter()
-            .filter(|c| c.kind == 4)
-            .filter(viewable)
-            .collect();
-        categories.sort_by_key(|c| c.position.unwrap_or(0));
-
-        let mut by_parent: HashMap<Id<ChannelMarker>, Vec<&Channel>> =
-            HashMap::new();
-        for channel in channels
-            .iter()
-            .filter(viewable)
-            .filter(|c| !c.is_thread())
-        {
-            if let Some(parent) = channel.parent_id {
-                by_parent
-                    .entry(parent)
-                    .or_default()
-                    .push(channel);
-            }
-        }
-
-        for category in categories {
-            let mut children: Vec<&Channel> = by_parent
-                .remove(&category.id)
-                .unwrap_or_default();
-
-            if children.is_empty() && !can_manage {
-                continue;
-            }
-            let label = category
-                .name
-                .clone()
-                .unwrap_or_default()
-                .to_uppercase();
-
-            let name_node = HeadingProps::default()
-                .level(HeadingLevel::H5)
-                .variant(TextVariant::TEXT_XS_BOLD)
-                .content(label)
-                .color(TEXT_SUBTLE)
-                .build()
-                .class(line_clamp_class(1))
-                .class(channel_sidebar::CATEGORY_NAME);
-            let mut label_node = div()
-                .class(channel_sidebar::CATEGORY_LABEL)
-                .child(name_node);
-
-            if can_manage {
-                let (guild_id, category_id) = (guild.id, category.id);
-                let add = ButtonProps::default()
-                    .variant(ButtonVariant::Bare)
-                    .extra_classes(vec![
-                        channel_sidebar::CATEGORY_ADD.to_string(),
-                    ])
-                    .on_click(move || {
-                        create_channel::open(guild_id, Some(category_id));
-                    })
-                    .build()
-                    .child(
-                        icon_with_hover(PLUS_SMALL, TEXT_SUBTLE, TEXT_STRONG)
-                            .class(channel_sidebar::CATEGORY_ADD_ICON),
-                    );
-                label_node = label_node.child(add);
-            }
-            let (menu_state, guild_id, category_id) =
-                (state.clone(), guild.id, category.id);
-            label_node = label_node.on_context_menu(move |x, y| {
-                let state = menu_state.clone();
-                context_menu::open(x, y, move || {
-                    context_menus::category_items(&state, guild_id, category_id)
-                });
-            });
-            tree.mount(list_id, label_node);
-
-            children.sort_by_key(|c| c.position.unwrap_or(0));
-            for channel in children {
+    if let Some(guild) = guild {
+        if let Some(channels) = channels_by_guild.get(&guild.id) {
+            let viewable = |c: &&Channel| state.can(c, Permissions::VIEW_CHANNEL);
+            let can_manage = state
+                .permissions
+                .guild_permissions(guild)
+                .contains(Permissions::MANAGE_CHANNELS);
+            let mut uncategorized: Vec<&Channel> = channels
+                .iter()
+                .filter(|c| c.kind != 4 && !c.is_thread() && c.parent_id.is_none())
+                .filter(viewable)
+                .collect();
+            uncategorized.sort_by_key(|c| channel_sort_key(c));
+            for channel in uncategorized {
                 add_channel_row(
                     tree,
                     list_id,
@@ -462,6 +298,121 @@ pub fn build(
                     &mut relevance_deadlines,
                 );
             }
+
+            let mut categories: Vec<&Channel> = channels
+                .iter()
+                .filter(|c| c.kind == 4)
+                .filter(viewable)
+                .collect();
+            categories.sort_by_key(|c| c.position.unwrap_or(0));
+
+            let mut by_parent: HashMap<Id<ChannelMarker>, Vec<&Channel>> =
+                HashMap::new();
+            for channel in channels.iter().filter(viewable).filter(|c| !c.is_thread()) {
+                if let Some(parent) = channel.parent_id {
+                    by_parent.entry(parent).or_default().push(channel);
+                }
+            }
+
+            for category in categories {
+                let mut children: Vec<&Channel> =
+                    by_parent.remove(&category.id).unwrap_or_default();
+
+                if children.is_empty() && !can_manage {
+                    continue;
+                }
+                let label = category.name.clone().unwrap_or_default();
+                let collapsed_key = (guild.id.get(), category.id.get());
+                let collapsed = CATEGORY_COLLAPSED
+                    .with(|all| all.get().contains(&collapsed_key));
+
+                let name_node = HeadingProps::default()
+                    .level(HeadingLevel::H5)
+                    .variant(TextVariant::TEXT_XS_BOLD)
+                    .content(label)
+                    .color(TEXT_SUBTLE)
+                    .build()
+                    .class(line_clamp_class(1))
+                    .class(channel_sidebar::CATEGORY_NAME);
+                let chevron = Node::new("div", ChevronWidget::animated(
+                    CHEVRON_SMALL_DOWN,
+                    TEXT_SUBTLE,
+                    !collapsed,
+                    format!("channel-category-{}-{}", collapsed_key.0, collapsed_key.1),
+                ))
+                .class(channel_sidebar::CATEGORY_CHEVRON);
+                let toggle_key = collapsed_key;
+                let toggle = ButtonProps::default()
+                    .variant(ButtonVariant::Bare)
+                    .extra_classes(vec![channel_sidebar::CATEGORY_TOGGLE.to_string()])
+                    .on_click(move || {
+                        CATEGORY_COLLAPSED.with(|all| {
+                            all.update(|set| {
+                                if !set.remove(&toggle_key) {
+                                    set.insert(toggle_key);
+                                }
+                            });
+                        });
+                    })
+                    .build()
+                    .children([name_node, chevron]);
+                let mut label_node = div()
+                    .class(channel_sidebar::CATEGORY_LABEL)
+                    .child(toggle);
+
+                if can_manage {
+                    let (guild_id, category_id) = (guild.id, category.id);
+                    let add = ButtonProps::default()
+                        .variant(ButtonVariant::Bare)
+                        .extra_classes(vec![
+                            channel_sidebar::CATEGORY_ADD.to_string(),
+                        ])
+                        .on_click(move || {
+                            create_channel::open(guild_id, Some(category_id))
+                        })
+                        .build()
+                        .child(
+                            icon_with_hover(PLUS_SMALL, TEXT_SUBTLE, TEXT_STRONG)
+                                .class(channel_sidebar::CATEGORY_ADD_ICON),
+                        );
+                    label_node = label_node.child(add);
+                }
+                let (menu_state, guild_id, category_id) = (state.clone(), guild.id, category.id);
+                label_node = label_node.on_context_menu(move |x, y| {
+                    let state = menu_state.clone();
+                    context_menu::open(x, y, move || {
+                        context_menus::category_items(&state, guild_id, category_id)
+                    });
+                });
+                tree.mount(list_id, label_node);
+
+                if !collapsed {
+                    children.sort_by_key(|c| channel_sort_key(c));
+                    for channel in children {
+                        add_channel_row(
+                            tree,
+                            list_id,
+                            state,
+                            guild.id,
+                            channel,
+                            selected_channel,
+                            on_select,
+                            env,
+                        );
+                        add_thread_rows(
+                            tree,
+                            list_id,
+                            state,
+                            guild.id,
+                            channel,
+                            channels,
+                            selected_channel,
+                            on_select,
+                            &mut relevance_deadlines,
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -476,39 +427,29 @@ fn spoofed_banner() -> Option<skia_safe::Image> {
     BANNER.with(Clone::clone)
 }
 
-fn guild_header(
-    state: &AppState,
-    guild: Option<&Guild>,
-    env: &SidebarEnv,
-) -> Node {
+fn guild_header(state: &AppState, guild: Option<&Guild>, env: &SidebarEnv) -> Node {
     let Some(guild) = guild else {
-        return div()
-            .class(cls::GUILD_HEADER_WRAP)
-            .child(
-                div().class(cls::GUILD_HEADER).child(
-                    TextProps::styled(
-                        requiem_i18n::t!("channel-sidebar-no-server-selected"),
-                        TextVariant::TEXT_MD_SEMIBOLD,
-                    )
-                    .color(TEXT_STRONG)
-                    .build(),
-                ),
-            );
+        return div().class(cls::GUILD_HEADER_WRAP).child(
+            div().class(cls::GUILD_HEADER).child(
+                TextProps::styled(
+                    requiem_i18n::t!("channel-sidebar-no-server-selected").to_string(),
+                    TextVariant::TEXT_MD_SEMIBOLD,
+                )
+                .color(TEXT_STRONG)
+                .build(),
+            ),
+        );
     };
 
-    let banner = guild
-        .banner
-        .as_deref()
-        .and_then(|hash| {
-            let image = env.images.get_or_decode_image(
-                &env.backend
-                    .guild_banner_url(guild.id, hash),
-            );
-            if image.is_none() {
-                let _ = env.tick.get();
-            }
-            image
-        });
+    let banner = guild.banner.as_deref().and_then(|hash| {
+        let image = env
+            .images
+            .get_or_decode_image(&env.backend.guild_banner_url(guild.id, hash));
+        if image.is_none() {
+            let _ = env.tick.get();
+        }
+        image
+    });
     let banner = banner.or_else(spoofed_banner);
     let has_banner = banner.is_some();
 
@@ -561,8 +502,7 @@ fn guild_header(
     })
     .class(cls::GUILD_CHEVRON_BOX);
 
-    let (menu_state, env_for_menu, guild_id) =
-        (state.clone(), env.clone(), guild.id);
+    let (menu_state, env_for_menu, guild_id) = (state.clone(), env.clone(), guild.id);
     let dropdown = ButtonProps::default()
         .variant(ButtonVariant::Bare)
         .extra_classes(vec![cls::GUILD_DROPDOWN.to_string()])
@@ -585,9 +525,7 @@ fn guild_header(
         .build()
         .children([name_row, chevron]);
 
-    let mut row = div()
-        .class(cls::GUILD_HEADER_CONTENT)
-        .child(dropdown);
+    let mut row = div().class(cls::GUILD_HEADER_CONTENT).child(dropdown);
     // Always there, as in the web client: what it opens depends on whether you can invite, the
     // server has a vanity link, or neither.
     {
@@ -597,12 +535,13 @@ fn guild_header(
                 .variant(ButtonVariant::Bare)
                 .extra_classes(vec![cls::GUILD_INVITE.to_string()])
                 .on_click(move || {
-                    invite_modal::open(invite_guild, location::HEADER_BUTTON);
+                    invite_modal::open(
+                        invite_guild,
+                        location::HEADER_BUTTON,
+                    )
                 })
                 .build()
-                .child(
-                    icon(GROUP_PLUS, TEXT_STRONG).class(cls::GUILD_INVITE_ICON),
-                ),
+                .child(icon(GROUP_PLUS, TEXT_STRONG).class(cls::GUILD_INVITE_ICON)),
         );
     }
     let mut header = Node::new(
@@ -612,7 +551,7 @@ fn guild_header(
                 if hover.peek() != inside {
                     hover.set(inside);
                 }
-            });
+            })
         })),
     )
     .class(cls::GUILD_HEADER);
@@ -631,9 +570,7 @@ fn guild_header(
         // The banner stays where it is. The channel list, whose content has a background,
         // slides over it as it scrolls, and the header layers fade in as it does.
         let anchor = Node::reactive(move || {
-            let progress = (BANNER_SCROLL.with(Signal::get)
-                / BANNER_COLLAPSE_PX)
-                .clamp(0.0, 1.0);
+            let progress = (BANNER_SCROLL.with(Signal::get) / BANNER_COLLAPSE_PX).clamp(0.0, 1.0);
             let hovered = HEADER_HOVER.with(Signal::get);
             // Past the collapse the banner and the header layers are gone altogether.
             if progress >= 1.0 {
@@ -641,8 +578,7 @@ fn guild_header(
             }
             let value = 1.0 - progress;
             let layer = |layer| {
-                Node::new("div", HeaderLayerWidget { layer, value })
-                    .class(cls::GUILD_HEADER_LAYER)
+                Node::new("div", HeaderLayerWidget { layer, value }).class(cls::GUILD_HEADER_LAYER)
             };
             div()
                 .child(
@@ -651,8 +587,7 @@ fn guild_header(
                         .child(
                             Node::new(
                                 "div",
-                                ImageWidget::new(Some(banner.clone()))
-                                    .with_cover_centered(),
+                                ImageWidget::new(Some(banner.clone())).with_cover_centered(),
                             )
                             .class(cls::GUILD_BANNER_PICTURE),
                         )
@@ -681,6 +616,8 @@ fn guild_header(
 
 thread_local! {
     static LIST_GUILD: Cell<Option<Id<GuildMarker>>> = const { Cell::new(None) };
+    /// Categories the user has folded, keyed by guild and category id.
+    static CATEGORY_COLLAPSED: Signal<collections::HashSet<(u64, u64)>> = signal(Default::default());
     /// Whether the pointer is over the header; while the banner shows, that brings the glass in.
     static HEADER_HOVER: Signal<bool> = signal(false);
     /// How far the channel list is scrolled; drives the banner's collapse.
@@ -708,19 +645,11 @@ struct HeaderLayerWidget {
 struct HoverProbeWidget(Box<dyn FnMut(bool)>);
 
 impl Widget for HoverProbeWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         primitives::BoxWidget.paint(canvas, rect, style);
     }
 
-    fn hover_path_changed(
-        &mut self,
-        inside: bool,
-    ) {
+    fn hover_path_changed(&mut self, inside: bool) {
         (self.0)(inside);
     }
 }
@@ -729,21 +658,13 @@ const HEADER_HEIGHT: f32 = 49.0;
 /// How far the list scrolls before the banner is gone.
 const BANNER_COLLAPSE_PX: f32 = 88.0;
 
-fn backdrop_blur(
-    canvas: &Canvas,
-    bounds: Rect,
-    sigma: f32,
-    alpha: f32,
-) {
+fn backdrop_blur(canvas: &Canvas, bounds: Rect, sigma: f32, alpha: f32) {
     if alpha <= 0.0 {
         return;
     }
-    let Some(blur) = image_filters::blur(
-        (sigma, sigma),
-        skia_safe::TileMode::Clamp,
-        None,
-        None,
-    ) else {
+    let Some(blur) =
+        image_filters::blur((sigma, sigma), skia_safe::TileMode::Clamp, None, None)
+    else {
         return;
     };
     let mut paint = Paint::default();
@@ -757,34 +678,20 @@ fn backdrop_blur(
 }
 
 impl Widget for HeaderLayerWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         let value = self.value.clamp(0.0, 1.0);
         let area = Rect::from_xywh(rect.x, rect.y, rect.width, rect.height);
         canvas.save();
         // Round-clipped like the banner, so the sidebar's rounded corner holds.
         if has_any_corner_radius(style) {
-            canvas.clip_rrect(
-                RRect::new_rect_radii(area, &corner_radii(style)),
-                None,
-                true,
-            );
+            canvas.clip_rrect(RRect::new_rect_radii(area, &corner_radii(style)), None, true);
         } else {
             canvas.clip_rect(area, None, true);
         }
         match self.layer {
             HeaderLayer::Backdrop => backdrop_blur(
                 canvas,
-                Rect::from_xywh(
-                    rect.x + 1.0,
-                    rect.y,
-                    rect.width - 2.0,
-                    HEADER_HEIGHT,
-                ),
+                Rect::from_xywh(rect.x + 1.0, rect.y, rect.width - 2.0, HEADER_HEIGHT),
                 2.0,
                 0.5 * value,
             ),
@@ -793,32 +700,18 @@ impl Widget for HeaderLayerWidget {
                 // further the banner has gone, with a hairline under it.
                 let scrolled = ((1.0 - value) * 6.0).clamp(0.0, 1.0);
                 let glass = if hovered { 1.0 } else { scrolled };
-                let glass_area = Rect::from_xywh(
-                    rect.x + 1.0,
-                    rect.y,
-                    rect.width - 1.0,
-                    HEADER_HEIGHT + 1.0,
-                );
+                let glass_area =
+                    Rect::from_xywh(rect.x + 1.0, rect.y, rect.width - 1.0, HEADER_HEIGHT + 1.0);
                 backdrop_blur(canvas, glass_area, 30.0, glass);
-                let dim = 1.0 - 0.25f32.mul_add(value, 0.75);
+                let dim = 1.0 - (0.75 + 0.25 * value);
                 if dim > 0.0 && glass > 0.0 {
                     let mut shade = Paint::default();
-                    shade.set_color(Color::from_argb(
-                        (dim * glass * 255.0) as u8,
-                        0,
-                        0,
-                        0,
-                    ));
+                    shade.set_color(Color::from_argb((dim * glass * 255.0) as u8, 0, 0, 0));
                     canvas.draw_rect(glass_area, &shade);
                 }
                 if glass > 0.0 {
                     let mut line = Paint::default();
-                    line.set_color(Color::from_argb(
-                        (glass * 0.12 * 255.0) as u8,
-                        171,
-                        172,
-                        178,
-                    ));
+                    line.set_color(Color::from_argb((glass * 0.12 * 255.0) as u8, 171, 172, 178));
                     canvas.draw_rect(
                         Rect::from_xywh(
                             glass_area.left,
@@ -854,28 +747,20 @@ fn rfc3339_millis(value: Option<&str>) -> Option<i64> {
 }
 
 fn thread_muted(thread: &Channel) -> bool {
-    thread
-        .member
-        .as_ref()
-        .is_some_and(|member| member.muted)
+    thread.member.as_ref().is_some_and(|member| member.muted)
 }
 
 // Discord's thread relevance deadline: the latest activity plus the
 // auto-archive duration.
-fn relevance_deadline(
-    state: &AppState,
-    thread: &Channel,
-) -> Option<i64> {
+fn relevance_deadline(state: &AppState, thread: &Channel) -> Option<i64> {
     let metadata = thread.thread_metadata.as_ref()?;
     let last_message = state
         .read_states
         .last_message_id(thread.id)
-        .or(thread.last_message_id.map(Id::get))
+        .or(thread.last_message_id.map(|id| id.get()))
         .unwrap_or(thread.id.get());
     let last_activity = ((last_message >> 22) as i64 + id::DISCORD_EPOCH_MS)
-        .max(
-            rfc3339_millis(metadata.archive_timestamp.as_deref()).unwrap_or(0),
-        );
+        .max(rfc3339_millis(metadata.archive_timestamp.as_deref()).unwrap_or(0));
     Some(last_activity + i64::from(metadata.auto_archive_duration) * 60_000)
 }
 
@@ -885,11 +770,7 @@ struct ThreadStatus {
     relevant_until: Option<i64>,
 }
 
-fn thread_status(
-    state: &AppState,
-    thread: &Channel,
-    now: i64,
-) -> ThreadStatus {
+fn thread_status(state: &AppState, thread: &Channel, now: i64) -> ThreadStatus {
     let badge = state.read_states.badge(thread.id).get();
     let mentioned = badge.mentions > 0;
     let unread = badge.unread && !thread_muted(thread);
@@ -899,16 +780,13 @@ fn thread_status(
         .then(|| relevance_deadline(state, thread))
         .flatten()
         .filter(|deadline| *deadline > now);
-    let in_voice = state.voice.rtc.with_untracked(|rtc| {
-        rtc.channel_id == Some(thread.id) && rtc.state.is_connected()
-    });
+    let in_voice = state
+        .voice
+        .rtc
+        .with_untracked(|rtc| rtc.channel_id == Some(thread.id) && rtc.state.is_connected());
     ThreadStatus {
         unread: (active || pinned) && unread || mentioned,
-        relevant: relevant_until.is_some()
-            || pinned
-            || unread
-            || mentioned
-            || in_voice,
+        relevant: relevant_until.is_some() || pinned || unread || mentioned || in_voice,
         relevant_until,
     }
 }
@@ -925,25 +803,20 @@ fn sidebar_threads<'a>(
     selected_channel: Option<Id<ChannelMarker>>,
     relevance_deadlines: &mut Vec<i64>,
 ) -> Vec<&'a Channel> {
-    let selected =
-        selected_channel.and_then(|id| channels.iter().find(|c| c.id == id));
-    let voice_channel = state.voice.rtc.with_untracked(|rtc| {
-        rtc.channel_id
-            .filter(|_| rtc.state.is_connected())
-    });
+    let selected = selected_channel.and_then(|id| channels.iter().find(|c| c.id == id));
+    let voice_channel = state
+        .voice
+        .rtc
+        .with_untracked(|rtc| rtc.channel_id.filter(|_| rtc.state.is_connected()));
     let parent_selected = selected.is_some()
-        && (selected_channel == Some(parent.id)
-            || voice_channel == Some(parent.id));
-    let selected_thread = selected.filter(|channel| {
-        channel.is_thread() && channel.parent_id == Some(parent.id)
-    });
+        && (selected_channel == Some(parent.id) || voice_channel == Some(parent.id));
+    let selected_thread =
+        selected.filter(|channel| channel.is_thread() && channel.parent_id == Some(parent.id));
     let use_relevant = parent_selected
         || selected_thread.is_some()
-        || !state.guild_settings.is_channel_muted(
-            Some(guild_id),
-            parent.id,
-            parent.parent_id,
-        );
+        || !state
+            .guild_settings
+            .is_channel_muted(Some(guild_id), parent.id, parent.parent_id);
 
     let now = time::now_ms() as i64;
     let mut joined: Vec<(&Channel, i64)> = channels
@@ -954,13 +827,7 @@ fn sidebar_threads<'a>(
                 && !channel.is_archived_thread()
         })
         .filter_map(|thread| {
-            let joined_at = rfc3339_millis(
-                thread
-                    .member
-                    .as_ref()?
-                    .join_timestamp
-                    .as_deref(),
-            )?;
+            let joined_at = rfc3339_millis(thread.member.as_ref()?.join_timestamp.as_deref())?;
             let status = thread_status(state, thread, now);
             relevance_deadlines.extend(status.relevant_until);
             let shown = if use_relevant {
@@ -972,35 +839,20 @@ fn sidebar_threads<'a>(
         })
         .collect();
     joined.sort_by_key(|(_, joined_at)| cmp::Reverse(*joined_at));
-    let mut threads: Vec<&Channel> = joined
-        .into_iter()
-        .map(|(thread, _)| thread)
-        .collect();
+    let mut threads: Vec<&Channel> = joined.into_iter().map(|(thread, _)| thread).collect();
 
     if parent_selected {
         return threads;
     }
     if let Some(selected) = selected_thread {
-        if !threads
-            .iter()
-            .any(|thread| thread.id == selected.id)
-        {
+        if !threads.iter().any(|thread| thread.id == selected.id) {
             threads.insert(0, selected);
         }
         return threads;
     }
-    if state
-        .guild_settings
-        .hides_muted_channels(guild_id)
-    {
+    if state.guild_settings.hides_muted_channels(guild_id) {
         threads.retain(|thread| {
-            !thread_muted(thread)
-                || state
-                    .read_states
-                    .badge(thread.id)
-                    .get()
-                    .mentions
-                    > 0
+            !thread_muted(thread) || state.read_states.badge(thread.id).get().mentions > 0
         });
     }
     threads
@@ -1110,27 +962,24 @@ fn thread_row(
         } else {
             TEXT_SUBTLE
         };
-        let name =
-            TextProps::styled(label.clone(), TextVariant::TEXT_SM_MEDIUM)
-                .color(color)
-                .line_clamp(1_u32)
-                .build()
-                .class(cls::CHANNEL_ROW_NAME);
+        let name = TextProps::styled(label.clone(), TextVariant::TEXT_SM_MEDIUM)
+            .color(color)
+            .line_clamp(1_u32)
+            .build()
+            .class(cls::CHANNEL_ROW_NAME);
         inner = inner.child(if muted && !is_selected {
             name.class(cls::CHANNEL_ROW_DIM)
         } else {
             name
         });
         if read.mentions > 0 {
-            inner =
-                inner.child(number_badge(NumberBadgeProps::new(read.mentions)));
+            inner = inner.child(number_badge(NumberBadgeProps::new(read.mentions)));
         }
         inner
     })
     .class(cls::CHANNEL_ROW_REACTIVE);
 
-    let mut classes =
-        vec![cls::CHANNEL_ROW.to_string(), cls::THREAD_ROW.to_string()];
+    let mut classes = vec![cls::CHANNEL_ROW.to_string(), cls::THREAD_ROW.to_string()];
     if is_selected {
         classes.push(cls::CHANNEL_ROW_SELECTED.to_string());
     }
@@ -1169,6 +1018,7 @@ fn add_channel_row(
     env: &SidebarEnv,
 ) {
     let is_selected = selected_channel == Some(channel.id);
+    let hovered = signal(false);
     let channel_id = channel.id;
     let on_select = on_select.clone();
 
@@ -1181,11 +1031,7 @@ fn add_channel_row(
     let settings = state.guild_settings.clone();
     let parent_id = channel.parent_id;
 
-    let label = channel
-        .name
-        .as_deref()
-        .unwrap_or("unknown")
-        .to_string();
+    let label = channel.name.as_deref().unwrap_or("unknown").to_string();
     let glyph = ui::channel_icon(state, channel);
     let is_voice = matches!(channel.kind, 2 | 13);
     let voice_state = state.clone();
@@ -1198,19 +1044,18 @@ fn add_channel_row(
             .and_then(|guild| guild.vanity_url_code)
             .is_some_and(|code| !code.is_empty());
 
+    let content_hover = hovered.clone();
     let content = Node::reactive(move || {
         let read = badge.get();
         let muted =
-            settings.is_channel_muted(Some(guild_id), channel_id, parent_id);
+            settings.is_channel_individually_muted(Some(guild_id), channel_id, parent_id);
         let bright = read.unread && read.important;
+        let is_hovered = content_hover.get();
 
         let (live, connected) = if is_voice {
             let rtc = voice_state.voice.rtc.get();
             (
-                !voice_state
-                    .voice
-                    .in_channel(channel_id)
-                    .is_empty(),
+                !voice_state.voice.in_channel(channel_id).is_empty(),
                 rtc.channel_id == Some(channel_id)
                     && rtc.state != RtcState::Disconnected,
             )
@@ -1219,6 +1064,12 @@ fn add_channel_row(
         };
         let (name_color, icon_color) = if is_selected || connected {
             (TEXT_STRONG, TEXT_STRONG)
+        } else if is_hovered {
+            if muted {
+                (TEXT_SECONDARY, TEXT_SECONDARY)
+            } else {
+                (TEXT_STRONG, TEXT_SECONDARY)
+            }
         } else if muted {
             (TEXT_MUTED, TEXT_MUTED)
         } else if bright {
@@ -1226,7 +1077,7 @@ fn add_channel_row(
         } else {
             (TEXT_SUBTLE, TEXT_SUBTLE)
         };
-        let fade = muted && !is_selected;
+        let fade = muted && !is_selected && !is_hovered;
         let mut inner = div().class(cls::CHANNEL_ROW_INNER);
         if read.unread {
             let dot = div().class(cls::CHANNEL_ROW_UNREAD);
@@ -1250,20 +1101,18 @@ fn add_channel_row(
         } else {
             glyph_node
         });
-        let name =
-            TextProps::styled(label.clone(), TextVariant::TEXT_MD_MEDIUM)
-                .color(name_color)
-                .line_clamp(1_u32)
-                .build()
-                .class(cls::CHANNEL_ROW_NAME);
+        let name = TextProps::styled(label.clone(), TextVariant::TEXT_MD_MEDIUM)
+            .color(name_color)
+            .line_clamp(1_u32)
+            .build()
+            .class(cls::CHANNEL_ROW_NAME);
         inner = inner.child(if fade {
             name.class(cls::CHANNEL_ROW_DIM)
         } else {
             name
         });
         if read.mentions > 0 {
-            inner =
-                inner.child(number_badge(NumberBadgeProps::new(read.mentions)));
+            inner = inner.child(number_badge(NumberBadgeProps::new(read.mentions)));
         }
         if let Some(timer) = is_voice
             .then(|| voice_users::channel_timer(&voice_state, channel_id))
@@ -1278,13 +1127,9 @@ fn add_channel_row(
                     .build(
                         ButtonProps::default()
                             .variant(ButtonVariant::Bare)
-                            .extra_classes(vec![
-                                cls::CHANNEL_ROW_INVITE.to_string(),
-                            ])
+                            .extra_classes(vec![cls::CHANNEL_ROW_INVITE.to_string()])
                             .on_click(move || {
-                                invite_modal::open_channel(
-                                    guild_id, channel_id,
-                                );
+                                invite_modal::open_channel(guild_id, channel_id)
                             })
                             .build()
                             .child(
@@ -1298,10 +1143,12 @@ fn add_channel_row(
     })
     .class(channel_sidebar::CHANNEL_ROW_REACTIVE);
 
+    let hover_for_button = hovered.clone();
     let row = ButtonProps::default()
         .variant(ButtonVariant::Bare)
         .extra_classes(classes)
         .on_click(move || on_select(channel_id))
+        .on_hover_change(move |inside| hover_for_button.set(inside))
         .build()
         .child(content)
         .on_context_menu({
@@ -1309,11 +1156,7 @@ fn add_channel_row(
             move |x, y| {
                 let state = state.clone();
                 context_menu::open(x, y, move || {
-                    context_menus::channel_items(
-                        &state,
-                        Some(guild_id),
-                        channel_id,
-                    )
+                    context_menus::channel_items(&state, Some(guild_id), channel_id)
                 });
             }
         });

@@ -1,14 +1,6 @@
-use std::fmt::Write as _;
-use sha2::{
-    Digest,
-    Sha256,
-};
+use sha2::{Digest, Sha256};
 
-use crate::{
-    Artifact,
-    Error,
-    Result,
-};
+use crate::{Artifact, Error, Result};
 
 pub struct ArtifactCheck {
     expected_size: u64,
@@ -18,7 +10,6 @@ pub struct ArtifactCheck {
 }
 
 impl ArtifactCheck {
-    #[must_use]
     pub fn new(artifact: &Artifact) -> Self {
         Self {
             expected_size: artifact.size,
@@ -28,10 +19,7 @@ impl ArtifactCheck {
         }
     }
 
-    pub fn update(
-        &mut self,
-        chunk: &[u8],
-    ) -> Result<()> {
+    pub fn update(&mut self, chunk: &[u8]) -> Result<()> {
         self.seen += chunk.len() as u64;
         if self.seen > self.expected_size {
             return Err(Error::TooLarge {
@@ -42,8 +30,7 @@ impl ArtifactCheck {
         Ok(())
     }
 
-    #[must_use]
-    pub const fn seen(&self) -> u64 {
+    pub fn seen(&self) -> u64 {
         self.seen
     }
 
@@ -55,14 +42,12 @@ impl ArtifactCheck {
             });
         }
         // The hasher already holds the digest; hex-encode it rather than hashing it again.
-        let digest = {
-            let arr = self.hasher.finalize();
-            let mut buf = String::with_capacity(arr.len() * 2);
-            for b in &arr {
-                write!(buf, "{b:02x}").expect("writing to string cannot fail");
-            }
-            buf
-        };
+        let digest: String = self
+            .hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         if digest != self.expected_sha256 {
             return Err(Error::HashMismatch);
         }

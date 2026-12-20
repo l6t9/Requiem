@@ -1,21 +1,13 @@
-#[cfg(test)]
-use std::env;
-#[cfg(test)]
-use std::process;
-use std::{
-    fs,
-    io,
-    path::{
-        Path,
-        PathBuf,
-    },
-};
+use std::path::{Path, PathBuf};
 
 use semver::Version;
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use std::env;
+use std::fs;
+use std::io;
+#[cfg(test)]
+use std::process;
 
 const MARKER: &str = "ready.json";
 
@@ -30,16 +22,12 @@ pub struct Staged {
 }
 
 impl Staged {
-    #[must_use]
     pub fn version(&self) -> Option<Version> {
         Version::parse(&self.version).ok()
     }
 }
 
-pub fn save(
-    root: &Path,
-    staged: &Staged,
-) -> io::Result<()> {
+pub fn save(root: &Path, staged: &Staged) -> io::Result<()> {
     fs::create_dir_all(root)?;
     let tmp = root.join(format!("{MARKER}.tmp"));
     fs::write(
@@ -49,19 +37,11 @@ pub fn save(
     fs::rename(tmp, root.join(MARKER))
 }
 
-#[must_use]
-pub fn load(
-    root: &Path,
-    current: &Version,
-) -> Option<Staged> {
+pub fn load(root: &Path, current: &Version) -> Option<Staged> {
     let staged: Option<Staged> = fs::read(root.join(MARKER))
         .ok()
         .and_then(|raw| serde_json::from_slice(&raw).ok());
-    let usable = staged.filter(|s| {
-        s.dir.is_dir()
-            && s.version()
-                .is_some_and(|v| v > *current)
-    });
+    let usable = staged.filter(|s| s.dir.is_dir() && s.version().is_some_and(|v| v > *current));
     match &usable {
         Some(staged) => clean(root, Some(&staged.version)),
         None => discard(root),
@@ -69,18 +49,12 @@ pub fn load(
     usable
 }
 
-pub fn clean(
-    root: &Path,
-    keep: Option<&str>,
-) {
+pub fn clean(root: &Path, keep: Option<&str>) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
     for entry in entries.flatten() {
-        let name = entry
-            .file_name()
-            .to_string_lossy()
-            .to_string();
+        let name = entry.file_name().to_string_lossy().to_string();
         let path = entry.path();
         if path.is_dir() {
             if keep != Some(name.as_str()) {
@@ -102,8 +76,7 @@ mod tests {
     use super::*;
 
     fn root(name: &str) -> PathBuf {
-        let d =
-            env::temp_dir().join(format!("staged-{name}-{}", process::id()));
+        let d = env::temp_dir().join(format!("staged-{name}-{}", process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -176,9 +149,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            load(&root, &Version::new(1, 0, 0))
-                .unwrap()
-                .version,
+            load(&root, &Version::new(1, 0, 0)).unwrap().version,
             "1.1.0"
         );
     }

@@ -1,80 +1,38 @@
 pub type FillFn = Box<dyn FnMut(&mut [f32], f64) + Send>;
 
-#[cfg(not(windows))]
-pub use fallback::AudioOut;
 #[cfg(windows)]
 pub use wasapi::AudioOut;
 
+#[cfg(not(windows))]
+pub use fallback::AudioOut;
+
 #[cfg(windows)]
 mod wasapi {
-    use std::{
-        ptr,
-        slice,
-        sync::{
-            Arc,
-            atomic::{
-                AtomicBool,
-                Ordering,
-            },
-            mpsc,
-        },
-        thread::{
-            Builder,
-            JoinHandle,
-        },
-    };
+    use cpal::traits::DeviceTrait;
+    use cpal::traits::HostTrait;
+    use std::ptr;
+    use std::slice;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::thread::Builder;
+    use std::thread::JoinHandle;
+    use windows::core::Error;
+    use windows::core;
 
-    use cpal::traits::{
-        DeviceTrait,
-        HostTrait,
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Media::Audio::{
+        AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, IAudioClient, IAudioClock,
+        IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX,
+        WAVEFORMATEXTENSIBLE, eConsole, eRender,
     };
-    use windows::{
-        Win32::{
-            Foundation::{
-                CloseHandle,
-                HANDLE,
-            },
-            Media::{
-                Audio::{
-                    AUDCLNT_SHAREMODE_SHARED,
-                    AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-                    IAudioClient,
-                    IAudioClock,
-                    IAudioRenderClient,
-                    IMMDeviceEnumerator,
-                    MMDeviceEnumerator,
-                    WAVEFORMATEX,
-                    WAVEFORMATEXTENSIBLE,
-                    eConsole,
-                    eRender,
-                },
-                Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT,
-            },
-            System::{
-                Com::{
-                    CLSCTX_ALL,
-                    COINIT_MULTITHREADED,
-                    CoCreateInstance,
-                    CoInitializeEx,
-                    CoTaskMemFree,
-                    CoUninitialize,
-                },
-                Performance::{
-                    QueryPerformanceCounter,
-                    QueryPerformanceFrequency,
-                },
-                Threading::{
-                    CreateEventA,
-                    WaitForSingleObject,
-                },
-            },
-        },
-        core,
-        core::{
-            Error,
-            PCSTR,
-        },
+    use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+    use windows::Win32::System::Com::{
+        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+        CoUninitialize,
     };
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    use windows::Win32::System::Threading::{CreateEventA, WaitForSingleObject};
+    use windows::core::PCSTR;
 
     use super::FillFn;
 
@@ -144,27 +102,18 @@ mod wasapi {
             self.channels
         }
 
-        pub fn set_playing(
-            &self,
-            playing: bool,
-        ) {
-            self.control
-                .playing
-                .store(playing, Ordering::Release);
+        pub fn set_playing(&self, playing: bool) {
+            self.control.playing.store(playing, Ordering::Release);
         }
 
         pub fn flush(&self) {
-            self.control
-                .flush
-                .store(true, Ordering::Release);
+            self.control.flush.store(true, Ordering::Release);
         }
     }
 
     impl Drop for AudioOut {
         fn drop(&mut self) {
-            self.control
-                .quit
-                .store(true, Ordering::Release);
+            self.control.quit.store(true, Ordering::Release);
             if let Some(thread) = self.thread.take() {
                 let _ = thread.join();
             }
@@ -191,8 +140,7 @@ mod wasapi {
             unsafe {
                 let enumerator: IMMDeviceEnumerator =
                     CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-                let device =
-                    enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
+                let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
                 let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
                 let format = client.GetMixFormat()?;
                 let result = Self::init_with_format(client, format);
@@ -240,8 +188,7 @@ mod wasapi {
             }
             // SAFETY: COM call on the live WASAPI interfaces this renderer owns, with valid locals
             // as arguments.
-            let event =
-                unsafe { CreateEventA(None, false, false, PCSTR::null())? };
+            let event = unsafe { CreateEventA(None, false, false, PCSTR::null())? };
             unsafe { client.SetEventHandle(event)? };
             let buffer_frames = unsafe { client.GetBufferSize()? };
             let render: IAudioRenderClient = unsafe { client.GetService()? };
@@ -249,8 +196,7 @@ mod wasapi {
             let clock_freq = unsafe { clock.GetFrequency()? };
             let mut qpc_freq = 0i64;
             unsafe { QueryPerformanceFrequency(&mut qpc_freq)? };
-            let stream_latency =
-                unsafe { client.GetStreamLatency() }.unwrap_or(0);
+            let stream_latency = unsafe { client.GetStreamLatency() }.unwrap_or(0);
             let (rate, channels) = (base.nSamplesPerSec, base.nChannels);
             let device_name = {
                 cpal::default_host()
@@ -279,10 +225,7 @@ mod wasapi {
             })
         }
 
-        fn device_delay(
-            &self,
-            written_frames: u64,
-        ) -> f64 {
+        fn device_delay(&self, written_frames: u64) -> f64 {
             let (mut position, mut qpc_position) = (0u64, 0u64);
             // SAFETY: `self.clock` is a live IAudioClock and the out-pointers are valid locals.
             if unsafe {
@@ -293,17 +236,13 @@ mod wasapi {
             {
                 return 0.0;
             }
-            let played_frames = (position as u128 * self.rate as u128
-                / self.clock_freq.max(1) as u128)
-                as u64;
-            let mut delay = written_frames.saturating_sub(played_frames) as f64
-                / self.rate as f64;
+            let played_frames =
+                (position as u128 * self.rate as u128 / self.clock_freq.max(1) as u128) as u64;
+            let mut delay = written_frames.saturating_sub(played_frames) as f64 / self.rate as f64;
             let mut now = 0i64;
             // SAFETY: QueryPerformanceCounter writes into a valid local.
             if unsafe { QueryPerformanceCounter(&mut now) }.is_ok() {
-                let now_hns = (now as i128 * 10_000_000
-                    / self.qpc_freq.max(1) as i128)
-                    as i64;
+                let now_hns = (now as i128 * 10_000_000 / self.qpc_freq.max(1) as i128) as i64;
                 let age_hns = now_hns - qpc_position as i64;
 
                 if (0..10 * 10_000_000).contains(&age_hns) {
@@ -324,9 +263,7 @@ mod wasapi {
             // in `init_with_format`), valid until ReleaseBuffer.
             unsafe {
                 let padding = self.client.GetCurrentPadding()?;
-                let available = self
-                    .buffer_frames
-                    .saturating_sub(padding);
+                let available = self.buffer_frames.saturating_sub(padding);
                 if available == 0 {
                     return Ok(());
                 }
@@ -342,18 +279,13 @@ mod wasapi {
                     available as usize * self.channels as usize,
                 );
                 fill(samples, delay);
-                self.render
-                    .ReleaseBuffer(available, 0)?;
+                self.render.ReleaseBuffer(available, 0)?;
                 *written_frames += available as u64;
             }
             Ok(())
         }
 
-        fn run(
-            self,
-            control: &Control,
-            mut fill: FillFn,
-        ) {
+        fn run(self, control: &Control, mut fill: FillFn) {
             let mut started = false;
             let mut written_frames: u64 = 0;
             let result = (|| -> core::Result<()> {
@@ -363,10 +295,7 @@ mod wasapi {
                     if control.quit.load(Ordering::Acquire) {
                         return Ok(());
                     }
-                    if control
-                        .flush
-                        .swap(false, Ordering::AcqRel)
-                    {
+                    if control.flush.swap(false, Ordering::AcqRel) {
                         // SAFETY: COM call on the live WASAPI interfaces this renderer owns, with
                         // valid locals as arguments.
                         unsafe {
@@ -381,11 +310,7 @@ mod wasapi {
                     }
                     let want = control.playing.load(Ordering::Acquire);
                     if want && !started {
-                        self.fill_available(
-                            &mut fill,
-                            &mut written_frames,
-                            false,
-                        )?;
+                        self.fill_available(&mut fill, &mut written_frames, false)?;
                         // SAFETY: COM call on the live WASAPI interfaces this renderer owns, with
                         // valid locals as arguments.
                         unsafe { self.client.Start()? };
@@ -399,11 +324,7 @@ mod wasapi {
                         started = false;
                     }
                     if started {
-                        self.fill_available(
-                            &mut fill,
-                            &mut written_frames,
-                            true,
-                        )?;
+                        self.fill_available(&mut fill, &mut written_frames, true)?;
                     }
                 }
             })();
@@ -422,22 +343,10 @@ mod wasapi {
 
 #[cfg(not(windows))]
 mod fallback {
-    use std::{
-        cell::{
-            Cell,
-            RefCell,
-        },
-        sync::{
-            Arc,
-            Mutex,
-        },
-    };
+    use std::cell::{Cell, RefCell};
+    use std::sync::{Arc, Mutex};
 
-    use cpal::traits::{
-        DeviceTrait,
-        HostTrait,
-        StreamTrait,
-    };
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
     use super::FillFn;
 
@@ -454,9 +363,7 @@ mod fallback {
             let device = cpal::default_host().default_output_device()?;
             let config = device.default_output_config().ok()?;
             if config.sample_format() != cpal::SampleFormat::F32 {
-                log::warn!(
-                    "default audio output isn't f32 — video will play silently"
-                );
+                log::warn!("default audio output isn't f32 — video will play silently");
                 return None;
             }
             let config: cpal::StreamConfig = config.into();
@@ -471,18 +378,15 @@ mod fallback {
             })
         }
 
-        pub const fn rate(&self) -> u32 {
+        pub fn rate(&self) -> u32 {
             self.config.sample_rate.0
         }
 
-        pub const fn channels(&self) -> u16 {
+        pub fn channels(&self) -> u16 {
             self.config.channels
         }
 
-        pub fn set_playing(
-            &self,
-            playing: bool,
-        ) {
+        pub fn set_playing(&self, playing: bool) {
             self.playing.set(playing);
             let stream = self.stream.borrow();
             if playing {
@@ -493,9 +397,7 @@ mod fallback {
         }
 
         pub fn flush(&self) {
-            if let Some(fresh) =
-                build_stream(&self.device, &self.config, &self.fill)
-            {
+            if let Some(fresh) = build_stream(&self.device, &self.config, &self.fill) {
                 *self.stream.borrow_mut() = fresh;
                 self.set_playing(self.playing.get());
             }

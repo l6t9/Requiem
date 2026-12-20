@@ -1,30 +1,18 @@
+use crate::classes::form_item as classes_form_item;
+use crate::classes::form_item as cls;
+use crate::colors::{TEXT_CRITICAL, TEXT_STRONG};
+use crate::font_system::TextFonts;
+use crate::font_system;
+use crate::icon_handle;
+use crate::icons;
 use skia_safe::font_style::Weight;
 
-use super::{
-    container::div,
-    icon::icon,
-    text::{
-        TextProps,
-        text,
-    },
-};
-use crate::{
-    classes::{
-        form_item as classes_form_item,
-        form_item as cls,
-    },
-    colors::{
-        TEXT_CRITICAL,
-        TEXT_STRONG,
-    },
-    font_system,
-    font_system::TextFonts,
-    icon_handle,
-    icons,
-    node::Node,
-};
+use crate::node::Node;
 
-#[must_use]
+use super::container::div;
+use super::icon::icon;
+use super::text::{TextProps, text};
+
 pub fn field_error(message: String) -> Node {
     let fonts = font_system::resolve(None);
     div()
@@ -95,10 +83,7 @@ crate::builder_fields!(FormItemProps {
 });
 
 impl FormItemProps {
-    pub fn new(
-        title: impl Into<String>,
-        children: Node,
-    ) -> Self {
+    pub fn new(title: impl Into<String>, children: Node) -> Self {
         Self {
             title: Some(title.into()),
             children,
@@ -106,13 +91,11 @@ impl FormItemProps {
         }
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         form_item(self)
     }
 }
 
-#[must_use]
 pub fn form_item(props: FormItemProps) -> Node {
     let FormItemProps {
         title,
@@ -142,8 +125,7 @@ pub fn form_item(props: FormItemProps) -> Node {
         let fonts = font_system::resolve(fonts.clone());
         let mut title_row = div().class(cls::TITLE_ROW);
         if let Some(path) = title_icon {
-            title_row = title_row
-                .child(icon(&path, TEXT_STRONG).class(cls::TITLE_ICON));
+            title_row = title_row.child(icon(&path, TEXT_STRONG).class(cls::TITLE_ICON));
         }
         let mut title = TextProps {
             content: title,

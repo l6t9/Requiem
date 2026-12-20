@@ -1,42 +1,18 @@
-use std::{
-    sync::{
-        OnceLock,
-        atomic::{
-            AtomicBool,
-            AtomicU32,
-            AtomicU64,
-            Ordering,
-        },
-    },
-    thread,
-    thread::Builder,
-    time::{
-        Duration,
-        Instant,
-    },
-};
-
-use sonora::config::{
-    AdaptiveDigital,
-    EchoCanceller,
-    GainController2,
-    HighPassFilter,
-    NoiseSuppression,
-};
+use sonora::config::AdaptiveDigital;
+use sonora::config::EchoCanceller;
+use sonora::config::GainController2;
+use sonora::config::HighPassFilter;
+use sonora::config::NoiseSuppression;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::thread::Builder;
+use std::thread;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::error::TryRecvError;
 
-use super::{
-    audio::{
-        AudioInput,
-        AudioOutput,
-    },
-    opus::FRAME_SAMPLES,
-};
-use crate::utils::voice_settings::{
-    self,
-    InputMode,
-    VoiceSettings,
-};
+use super::audio::{AudioInput, AudioOutput};
+use super::opus::FRAME_SAMPLES;
+use crate::utils::voice_settings::{self, InputMode, VoiceSettings};
 
 const HALF: usize = FRAME_SAMPLES / 2;
 
@@ -51,10 +27,7 @@ pub mod meter {
     static SPEAKING: AtomicBool = AtomicBool::new(false);
     static AT: AtomicU64 = AtomicU64::new(0);
 
-    pub(super) fn publish(
-        level_db: f32,
-        speaking: bool,
-    ) {
+    pub(super) fn publish(level_db: f32, speaking: bool) {
         LEVEL.store(level_db.to_bits(), Ordering::Relaxed);
         SPEAKING.store(speaking, Ordering::Relaxed);
         AT.store(now_ms(), Ordering::Relaxed);
@@ -80,10 +53,8 @@ fn now_ms() -> u64 {
     epoch().elapsed().as_millis() as u64
 }
 
-#[must_use]
 pub fn level_db(frame: &[f32]) -> f32 {
-    let energy =
-        frame.iter().map(|s| s * s).sum::<f32>() / frame.len().max(1) as f32;
+    let energy = frame.iter().map(|s| s * s).sum::<f32>() / frame.len().max(1) as f32;
     if energy <= 1e-10 {
         return SILENCE_DB;
     }
@@ -99,18 +70,12 @@ fn apm_config(settings: &VoiceSettings) -> Option<sonora::Config> {
     }
     Some(sonora::Config {
         high_pass_filter: Some(HighPassFilter::default()),
-        echo_canceller: settings
-            .echo_cancellation
-            .then(EchoCanceller::default),
-        noise_suppression: settings
-            .noise_suppression
-            .then(NoiseSuppression::default),
-        gain_controller2: settings
-            .automatic_gain_control
-            .then(|| GainController2 {
-                adaptive_digital: Some(AdaptiveDigital::default()),
-                ..GainController2::default()
-            }),
+        echo_canceller: settings.echo_cancellation.then(EchoCanceller::default),
+        noise_suppression: settings.noise_suppression.then(NoiseSuppression::default),
+        gain_controller2: settings.automatic_gain_control.then(|| GainController2 {
+            adaptive_digital: Some(AdaptiveDigital::default()),
+            ..GainController2::default()
+        }),
         ..sonora::Config::default()
     })
 }
@@ -143,7 +108,6 @@ impl Default for CapturePipeline {
 }
 
 impl CapturePipeline {
-    #[must_use]
     pub fn new() -> Self {
         let mut pipeline = Self {
             settings: VoiceSettings::default(),
@@ -193,14 +157,11 @@ impl CapturePipeline {
         self.settings = settings;
     }
 
-    pub const fn settings(&self) -> &VoiceSettings {
+    pub fn settings(&self) -> &VoiceSettings {
         &self.settings
     }
 
-    pub fn render(
-        &mut self,
-        stereo: &[f32],
-    ) {
+    pub fn render(&mut self, stereo: &[f32]) {
         let Some(apm) = self
             .apm
             .as_mut()
@@ -215,19 +176,13 @@ impl CapturePipeline {
                 .map(|frame| (frame[0] + frame[1]) * 0.5),
         );
         while self.render_carry.len() >= HALF {
-            let chunk: Vec<f32> = self
-                .render_carry
-                .drain(..HALF)
-                .collect();
+            let chunk: Vec<f32> = self.render_carry.drain(..HALF).collect();
             let mut out = vec![0.0f32; HALF];
             let _ = apm.process_render_f32(&[&chunk], &mut [&mut out]);
         }
     }
 
-    pub fn process(
-        &mut self,
-        frame: &mut [f32],
-    ) -> Processed {
+    pub fn process(&mut self, frame: &mut [f32]) -> Processed {
         self.refresh();
         let gain = self.settings.input_volume / 100.0;
         if (gain - 1.0).abs() > f32::EPSILON {
@@ -253,15 +208,11 @@ impl CapturePipeline {
         }
     }
 
-    fn detect(
-        &mut self,
-        frame: &[f32],
-        level: f32,
-    ) -> bool {
+    fn detect(&mut self, frame: &[f32], level: f32) -> bool {
         let options = &self.settings.mode_options;
         let voiced = if options.auto_threshold {
             if level < self.floor_db {
-                self.floor_db = level.mul_add(0.2, self.floor_db * 0.8);
+                self.floor_db = self.floor_db * 0.8 + level * 0.2;
             } else {
                 self.floor_db = (self.floor_db + 0.03).min(level);
             }
@@ -273,14 +224,9 @@ impl CapturePipeline {
                 };
                 let mut probability = 0.0f32;
                 for half in frame.chunks(HALF) {
-                    let scaled: Vec<f32> = half
-                        .iter()
-                        .map(|s| s * 32767.0)
-                        .collect();
-                    probability = probability.max(
-                        self.denoise
-                            .process_frame(&mut self.denoise_out, &scaled),
-                    );
+                    let scaled: Vec<f32> = half.iter().map(|s| s * 32767.0).collect();
+                    probability =
+                        probability.max(self.denoise.process_frame(&mut self.denoise_out, &scaled));
                 }
                 probability > threshold && level > SILENCE_DB + 30.0
             } else {
@@ -339,8 +285,7 @@ pub fn loopback() -> bool {
 }
 
 pub fn measuring() -> bool {
-    MONITOR_RUNNING.load(Ordering::Acquire)
-        || CONNECTION_CAPTURING.load(Ordering::Acquire)
+    MONITOR_RUNNING.load(Ordering::Acquire) || CONNECTION_CAPTURING.load(Ordering::Acquire)
 }
 
 pub(super) fn set_connection_capturing(on: bool) {
@@ -348,7 +293,7 @@ pub(super) fn set_connection_capturing(on: bool) {
 }
 
 fn device_key(
-    settings: &VoiceSettings
+    settings: &VoiceSettings,
 ) -> (
     Option<String>,
     Option<String>,
@@ -366,7 +311,7 @@ fn wants_standing_output(
         Option<String>,
         Option<String>,
         voice_settings::AudioSubsystem,
-    )
+    ),
 ) -> bool {
     key.2 == voice_settings::AudioSubsystem::Asio
 }
@@ -376,7 +321,7 @@ fn open_output(
         Option<String>,
         Option<String>,
         voice_settings::AudioSubsystem,
-    )
+    ),
 ) -> Option<AudioOutput> {
     AudioOutput::start(key.1.as_deref())
         .map_err(|err| log::warn!("voice monitor: no output: {err}"))
@@ -427,13 +372,9 @@ fn run_monitor() {
             if let Some(output) = &output {
                 output.set_gain(settings.output_volume / 100.0);
 
-                let audible = processed.speaking
-                    || matches!(settings.mode, InputMode::PushToTalk);
+                let audible = processed.speaking || matches!(settings.mode, InputMode::PushToTalk);
                 let stereo: Vec<f32> = if audible {
-                    frame
-                        .iter()
-                        .flat_map(|s| [*s, *s])
-                        .collect()
+                    frame.iter().flat_map(|s| [*s, *s]).collect()
                 } else {
                     vec![0.0; frame.len() * 2]
                 };

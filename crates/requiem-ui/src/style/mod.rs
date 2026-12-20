@@ -7,10 +7,9 @@ pub mod transform;
 pub mod transition;
 pub mod values;
 
+use crate::event;
 use skia_safe::Color;
 use taffy::style::Style as TaffyStyle;
-
-use crate::event;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ScrollbarKind {
@@ -84,7 +83,12 @@ pub struct ComputedStyle {
 
     pub text_layout: TextLayoutStyle,
 
+    /// The node itself is under the pointer.
     pub is_hovered: bool,
+
+    /// An ancestor is under the pointer. Needed by overlays with
+    /// `pointer-events: none` that still want to animate with their parent.
+    pub is_ancestor_hovered: bool,
 
     pub transitions: Vec<transition::TransitionSpec>,
 
@@ -96,7 +100,6 @@ pub struct ComputedStyle {
 }
 
 impl ComputedStyle {
-    #[must_use]
     pub fn to_taffy(&self) -> TaffyStyle {
         self.layout.clone()
     }
@@ -130,7 +133,6 @@ pub enum BlendMode {
 
 impl BlendMode {
     /// `normal` is the absence of a blend mode, so it isn't one of these.
-    #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         Some(match value.trim() {
             "multiply" => Self::Multiply,
@@ -148,8 +150,7 @@ impl BlendMode {
         })
     }
 
-    #[must_use]
-    pub const fn to_skia(self) -> skia_safe::BlendMode {
+    pub fn to_skia(self) -> skia_safe::BlendMode {
         match self {
             Self::Multiply => skia_safe::BlendMode::Multiply,
             Self::Screen => skia_safe::BlendMode::Screen,
@@ -200,10 +201,7 @@ mod blend_mode_tests {
     #[test]
     fn the_css_names_map_and_normal_is_no_blend_mode() {
         assert_eq!(BlendMode::parse("multiply"), Some(BlendMode::Multiply));
-        assert_eq!(
-            BlendMode::parse(" hard-light "),
-            Some(BlendMode::HardLight)
-        );
+        assert_eq!(BlendMode::parse(" hard-light "), Some(BlendMode::HardLight));
         assert_eq!(BlendMode::parse("normal"), None);
         assert_eq!(BlendMode::parse("plus-lighter"), None);
     }

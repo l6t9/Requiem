@@ -1,12 +1,6 @@
-use requiem_ui::signal::{
-    Signal,
-    signal,
-};
+use requiem_ui::signal::{Signal, signal};
 
-use super::{
-    Action,
-    Store,
-};
+use super::{Action, Store};
 
 #[derive(Clone)]
 pub struct ConnectionStore {
@@ -22,7 +16,6 @@ impl Default for ConnectionStore {
 }
 
 impl ConnectionStore {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             ready: signal(false),
@@ -32,17 +25,13 @@ impl ConnectionStore {
 }
 
 impl Store for ConnectionStore {
-    fn handle(
-        &self,
-        action: &Action,
-    ) {
+    fn handle(&self, action: &Action) {
         match action {
             Action::ConnectionOpen {
                 auth_session_id_hash,
                 ..
             } => {
-                self.auth_session_id_hash
-                    .set(auth_session_id_hash.clone());
+                self.auth_session_id_hash.set(auth_session_id_hash.clone());
                 self.ready.set(true);
             }
 

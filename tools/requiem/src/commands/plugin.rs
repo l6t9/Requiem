@@ -1,45 +1,23 @@
-use std::{
-    env,
-    fs,
-    path::{
-        Path,
-        PathBuf,
-    },
-    process,
-    process::Stdio,
-    sync::Arc,
-};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use anyhow::{
-    Context,
-    Result,
-    bail,
-};
-use requiem_plugin_host::{
-    LogLevel,
-    Manifest,
-    PluginHost,
-};
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
-use tokio::process::Command;
 
-use crate::{
-    env::BuildEnv,
-    util::{
-        hint,
-        ok,
-        step,
-        warn,
-    },
-};
+use crate::env::BuildEnv;
+use crate::util::{hint, ok, step, warn};
+use requiem_plugin_host::LogLevel;
+use requiem_plugin_host::Manifest;
+use requiem_plugin_host::PluginHost;
+use std::env;
+use std::fs;
+use std::process;
+use std::process::Stdio;
+use tokio::process::Command;
 
 const TARGET: &str = "wasm32-wasip2";
 
-pub async fn build(
-    root: &Path,
-    dir: Option<PathBuf>,
-    debug: bool,
-) -> Result<i32> {
+pub async fn build(root: &Path, dir: Option<PathBuf>, debug: bool) -> Result<i32> {
     let dir = fs::canonicalize(dir.unwrap_or_else(|| PathBuf::from(".")))
         .context("finding the plugin folder")?;
     let manifest_text = fs::read_to_string(dir.join("plugin.toml"))
@@ -66,10 +44,7 @@ pub async fn build(
     for (name, value) in BuildEnv::discover().vars() {
         command.env(name, value);
     }
-    let output = command
-        .output()
-        .await
-        .context("starting cargo")?;
+    let output = command.output().await.context("starting cargo")?;
     if !output.status.success() {
         bail!("cargo build failed");
     }
@@ -86,9 +61,7 @@ pub async fn build(
             m["reason"] == "compiler-artifact"
                 && m["manifest_path"]
                     .as_str()
-                    .is_some_and(|path| {
-                        same_file(Path::new(path), &crate_manifest)
-                    })
+                    .is_some_and(|path| same_file(Path::new(path), &crate_manifest))
         })
         .and_then(|m| m["package_id"].as_str())
         .context("cargo reported nothing for the plugin crate")?;
@@ -118,13 +91,10 @@ pub async fn build(
 
     let target_dir = wasm
         .ancestors()
-        .find(|p| {
-            p.file_name()
-                .is_some_and(|n| n == "target")
-        }).map_or_else(|| dir.join("target"), Path::to_path_buf);
-    let package = target_dir
-        .join("drplugin")
-        .join(&manifest.id);
+        .find(|p| p.file_name().is_some_and(|n| n == "target"))
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| dir.join("target"));
+    let package = target_dir.join("drplugin").join(&manifest.id);
     let _ = fs::remove_dir_all(&package);
     fs::create_dir_all(&package)?;
     fs::copy(dir.join("plugin.toml"), package.join("plugin.toml"))?;
@@ -152,53 +122,26 @@ pub async fn build(
     Ok(0)
 }
 
-fn check(
-    package: &Path,
-    id: &str,
-) -> Result<()> {
+fn check(package: &Path, id: &str) -> Result<()> {
     struct Quiet;
     impl requiem_plugin_host::HostServices for Quiet {
-        fn log(
-            &self,
-            _: &str,
-            level: LogLevel,
-            message: &str,
-        ) {
+        fn log(&self, _: &str, level: LogLevel, message: &str) {
             if matches!(level, LogLevel::Warn | LogLevel::Error) {
                 warn(&format!("plugin: {message}"));
             }
         }
-        fn overlay(
-            &self,
-            _: &str,
-            _: requiem_plugin_host::OverlayUpdate,
-        ) {
-        }
-        fn secret_get(
-            &self,
-            _: &str,
-            _: &str,
-        ) -> requiem_plugin_host::HostResult<Option<String>> {
+        fn overlay(&self, _: &str, _: requiem_plugin_host::OverlayUpdate) {}
+        fn secret_get(&self, _: &str, _: &str) -> requiem_plugin_host::HostResult<Option<String>> {
             Ok(None)
         }
-        fn secret_set(
-            &self,
-            _: &str,
-            _: &str,
-            _: &str,
-        ) -> requiem_plugin_host::HostResult<()> {
+        fn secret_set(&self, _: &str, _: &str, _: &str) -> requiem_plugin_host::HostResult<()> {
             Ok(())
         }
-        fn secret_delete(
-            &self,
-            _: &str,
-            _: &str,
-        ) -> requiem_plugin_host::HostResult<()> {
+        fn secret_delete(&self, _: &str, _: &str) -> requiem_plugin_host::HostResult<()> {
             Ok(())
         }
     }
-    let scratch =
-        env::temp_dir().join(format!("requiem-plugin-check-{}", process::id()));
+    let scratch = env::temp_dir().join(format!("requiem-plugin-check-{}", process::id()));
     let _ = fs::remove_dir_all(&scratch);
     let result = (|| -> Result<()> {
         let host = PluginHost::new(&scratch, Arc::new(Quiet))?;
@@ -225,22 +168,14 @@ fn check(
     result.context("the built plugin doesn't load")
 }
 
-fn same_file(
-    a: &Path,
-    b: &Path,
-) -> bool {
+fn same_file(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
 }
 
-pub fn new(
-    root: &Path,
-    name: &str,
-    id: Option<String>,
-    dir: Option<PathBuf>,
-) -> Result<i32> {
+pub fn new(root: &Path, name: &str, id: Option<String>, dir: Option<PathBuf>) -> Result<i32> {
     let slug: String = name
         .to_lowercase()
         .chars()
@@ -252,9 +187,7 @@ pub fn new(
         bail!("the name needs at least one letter or digit");
     }
     let id = id.unwrap_or_else(|| format!("dev.example.{slug}"));
-    let target = dir
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(&slug);
+    let target = dir.unwrap_or_else(|| PathBuf::from(".")).join(&slug);
     if target.exists() {
         bail!("{} already exists", target.display());
     }
@@ -267,9 +200,8 @@ pub fn new(
         .to_string_lossy()
         .replace('\\', "/");
     let crate_name = slug.replace('-', "_");
-    let in_sdk_workspace = target_abs.starts_with(
-        fs::canonicalize(sdk.join("examples")).unwrap_or_default(),
-    );
+    let in_sdk_workspace =
+        target_abs.starts_with(fs::canonicalize(sdk.join("examples")).unwrap_or_default());
 
     let files: Vec<(&str, String)> = vec![
         (
@@ -389,10 +321,7 @@ export_plugin!({type_name});
     Ok(0)
 }
 
-fn relative(
-    from: &Path,
-    to: &Path,
-) -> Option<PathBuf> {
+fn relative(from: &Path, to: &Path) -> Option<PathBuf> {
     let to = fs::canonicalize(to).ok()?;
     let from: Vec<_> = from.components().collect();
     let to_parts: Vec<_> = to.components().collect();

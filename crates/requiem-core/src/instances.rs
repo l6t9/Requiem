@@ -1,23 +1,13 @@
-use std::{
-    fs,
-    iter,
-    path,
-    path::PathBuf,
-};
+use crate::utils::time;
+use requiem_db::paths;
+use std::fs;
+use std::iter;
+use std::path::PathBuf;
+use std::path;
 
-use requiem_db::{
-    Db,
-    paths,
-};
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
-use crate::{
-    config::BackendConfig,
-    utils::time,
-};
+use crate::config::BackendConfig;
 
 const API_PATH: &str = "/api/v9";
 
@@ -57,11 +47,7 @@ fn parse_base(base_url: &str) -> Option<ParsedBase> {
     } else {
         (true, trimmed)
     };
-    let authority = rest
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or("")
-        .trim();
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("").trim();
     if authority.is_empty() || authority.contains(char::is_whitespace) {
         return None;
     }
@@ -71,7 +57,6 @@ fn parse_base(base_url: &str) -> Option<ParsedBase> {
     })
 }
 
-#[must_use]
 pub fn derived_urls(base_url: &str) -> Option<InstanceOverrides> {
     let base = parse_base(base_url)?;
     let (http, ws) = if base.secure {
@@ -86,13 +71,11 @@ pub fn derived_urls(base_url: &str) -> Option<InstanceOverrides> {
     })
 }
 
-#[must_use]
 pub fn is_valid_base_url(base_url: &str) -> bool {
     parse_base(base_url).is_some()
 }
 
 impl Instance {
-    #[must_use]
     pub fn official() -> Self {
         Self {
             id: OFFICIAL_ID.to_string(),
@@ -109,18 +92,14 @@ impl Instance {
         }
     }
 
-    #[must_use]
     pub fn is_official(&self) -> bool {
         self.id == OFFICIAL_ID
     }
 
-    #[must_use]
     pub fn backend(&self) -> Option<BackendConfig> {
         let derived = derived_urls(&self.base_url).unwrap_or_default();
         let pick = |over: &Option<String>, derived: Option<String>| {
-            over.clone()
-                .filter(|s| !s.trim().is_empty())
-                .or(derived)
+            over.clone().filter(|s| !s.trim().is_empty()).or(derived)
         };
         Some(BackendConfig {
             rest_base_url: pick(&self.overrides.api, derived.api)?,
@@ -129,14 +108,14 @@ impl Instance {
         })
     }
 
-    #[must_use]
     pub fn token_account(&self) -> String {
         format!("instance:{}", self.id)
     }
 
-    #[must_use]
     pub fn display_host(&self) -> String {
-        parse_base(&self.base_url).map_or_else(|| self.base_url.clone(), |b| b.authority)
+        parse_base(&self.base_url)
+            .map(|b| b.authority)
+            .unwrap_or_else(|| self.base_url.clone())
     }
 }
 
@@ -150,7 +129,7 @@ struct StoredInstances {
 
 #[derive(Clone, Debug)]
 pub struct InstanceStore {
-    db: Option<Db>,
+    db: Option<requiem_db::Db>,
     pub custom: Vec<Instance>,
     pub selected: String,
 
@@ -158,38 +137,29 @@ pub struct InstanceStore {
 }
 
 impl InstanceStore {
-    #[must_use]
     pub fn default_path() -> Option<PathBuf> {
         paths::data_root().map(|dir| dir.join("instances.json"))
     }
 
     pub fn load(path: Option<PathBuf>) -> Self {
-        let db = path
-            .as_deref()
-            .and_then(database_beside);
+        let db = path.as_deref().and_then(database_beside);
         if let (Some(db), Some(path)) = (&db, &path) {
             db.import_once("instances.json", |db| import_legacy(db, path));
         }
-        let (rows, selected) = db
-            .as_ref()
-            .map_or_default(Db::instances);
+        let (rows, selected) = db.as_ref().map(|db| db.instances()).unwrap_or_default();
         let existed = !rows.is_empty() || selected.is_some();
-        let custom: Vec<Instance> =
-            rows.into_iter()
-                .map(|row| Instance {
-                    overrides: serde_json::from_str(&row.overrides)
-                        .unwrap_or_else(|err| {
-                            log::warn!(
-                                "ignoring unreadable overrides of {}: {err}",
-                                row.id
-                            );
-                            InstanceOverrides::default()
-                        }),
-                    id: row.id,
-                    name: row.name,
-                    base_url: row.base_url,
-                })
-                .collect();
+        let custom: Vec<Instance> = rows
+            .into_iter()
+            .map(|row| Instance {
+                overrides: serde_json::from_str(&row.overrides).unwrap_or_else(|err| {
+                    log::warn!("ignoring unreadable overrides of {}: {err}", row.id);
+                    InstanceOverrides::default()
+                }),
+                id: row.id,
+                name: row.name,
+                base_url: row.base_url,
+            })
+            .collect();
         let mut store = Self {
             db,
             custom,
@@ -202,30 +172,21 @@ impl InstanceStore {
         store
     }
 
-    #[must_use]
     pub fn all(&self) -> Vec<Instance> {
         iter::once(Instance::official())
             .chain(self.custom.iter().cloned())
             .collect()
     }
 
-    #[must_use]
-    pub fn get(
-        &self,
-        id: &str,
-    ) -> Option<Instance> {
+    pub fn get(&self, id: &str) -> Option<Instance> {
         if id == OFFICIAL_ID {
             return Some(Instance::official());
         }
-        self.custom
-            .iter()
-            .find(|i| i.id == id)
-            .cloned()
+        self.custom.iter().find(|i| i.id == id).cloned()
     }
 
     pub fn selected_instance(&self) -> Instance {
-        self.get(&self.selected)
-            .unwrap_or_else(Instance::official)
+        self.get(&self.selected).unwrap_or_else(Instance::official)
     }
 
     pub fn add(
@@ -247,10 +208,7 @@ impl InstanceStore {
         instance
     }
 
-    pub fn select(
-        &mut self,
-        id: &str,
-    ) {
+    pub fn select(&mut self, id: &str) {
         if self.get(id).is_some() {
             self.selected = id.to_string();
             self.save();
@@ -266,8 +224,7 @@ impl InstanceStore {
                 id: i.id.clone(),
                 name: i.name.clone(),
                 base_url: i.base_url.clone(),
-                overrides: serde_json::to_string(&i.overrides)
-                    .unwrap_or_else(|_| "{}".into()),
+                overrides: serde_json::to_string(&i.overrides).unwrap_or_else(|_| "{}".into()),
             })
             .collect();
         if let Err(err) = db.set_instances(&rows, &self.selected) {
@@ -276,24 +233,20 @@ impl InstanceStore {
     }
 }
 
-fn database_beside(legacy: &path::Path) -> Option<Db> {
+fn database_beside(legacy: &path::Path) -> Option<requiem_db::Db> {
     if InstanceStore::default_path().as_deref() == Some(legacy) {
-        return Some(Db::shared().clone());
+        return Some(requiem_db::Db::shared().clone());
     }
-    Db::open(&legacy.parent()?.join("app.db"))
+    requiem_db::Db::open(&legacy.parent()?.join("app.db"))
         .map_err(|err| log::warn!("could not open the app database: {err}"))
         .ok()
 }
 
-fn import_legacy(
-    db: &Db,
-    path: &path::Path,
-) -> Result<(), String> {
+fn import_legacy(db: &requiem_db::Db, path: &path::Path) -> Result<(), String> {
     let Ok(raw) = fs::read_to_string(path) else {
         return Ok(());
     };
-    let stored: StoredInstances =
-        serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let stored: StoredInstances = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
     let rows: Vec<requiem_db::InstanceRow> = stored
         .instances
         .iter()
@@ -301,18 +254,11 @@ fn import_legacy(
             id: i.id.clone(),
             name: i.name.clone(),
             base_url: i.base_url.clone(),
-            overrides: serde_json::to_string(&i.overrides)
-                .unwrap_or_else(|_| "{}".into()),
+            overrides: serde_json::to_string(&i.overrides).unwrap_or_else(|_| "{}".into()),
         })
         .collect();
-    db.set_instances(
-        &rows,
-        stored
-            .selected
-            .as_deref()
-            .unwrap_or(OFFICIAL_ID),
-    )
-    .map_err(|e| e.to_string())?;
+    db.set_instances(&rows, stored.selected.as_deref().unwrap_or(OFFICIAL_ID))
+        .map_err(|e| e.to_string())?;
     let _ = fs::rename(path, path.with_extension("json.imported"));
     Ok(())
 }
@@ -342,10 +288,7 @@ mod tests {
     fn keeps_port_and_plain_http() {
         let urls = derived_urls("http://localhost:8080/app").unwrap();
         assert_eq!(urls.api.as_deref(), Some("http://localhost:8080/api/v9"));
-        assert_eq!(
-            urls.gateway.as_deref(),
-            Some("ws://gateway.localhost:8080")
-        );
+        assert_eq!(urls.gateway.as_deref(), Some("ws://gateway.localhost:8080"));
     }
 
     #[test]

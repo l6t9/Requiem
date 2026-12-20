@@ -1,29 +1,16 @@
 use std::path::Path;
 
-#[must_use]
-pub fn same_dir(
-    a: &str,
-    b: &str,
-) -> bool {
+pub fn same_dir(a: &str, b: &str) -> bool {
     fn norm(s: &str) -> String {
-        s.replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_lowercase()
+        s.replace('/', "\\").trim_end_matches('\\').to_lowercase()
     }
     norm(a) == norm(b)
 }
 
-pub const fn sync_version(
-    install: &Path,
-    version: &str,
-) {
+pub fn sync_version(install: &Path, version: &str) {
     #[cfg(windows)]
     {
-        let changed = imp::sync_in(
-            imp::UNINSTALL_ROOT,
-            &install.to_string_lossy(),
-            version,
-        );
+        let changed = imp::sync_in(imp::UNINSTALL_ROOT, &install.to_string_lossy(), version);
         if changed > 0 {
             log::info!("Apps & features now shows version {version}");
         }
@@ -34,59 +21,34 @@ pub const fn sync_version(
 
 #[cfg(windows)]
 mod imp {
-    use std::ptr::{
-        null,
-        null_mut,
+    use std::ptr::{null, null_mut};
+
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
+        RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     };
 
-    use windows_sys::Win32::{
-        Foundation::ERROR_SUCCESS,
-        System::Registry::{
-            HKEY,
-            HKEY_CURRENT_USER,
-            KEY_ENUMERATE_SUB_KEYS,
-            KEY_QUERY_VALUE,
-            KEY_SET_VALUE,
-            REG_SZ,
-            RegCloseKey,
-            RegEnumKeyExW,
-            RegOpenKeyExW,
-            RegQueryValueExW,
-            RegSetValueExW,
-        },
-    };
-
-    pub const UNINSTALL_ROOT: &str =
-        r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+    pub const UNINSTALL_ROOT: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 
     fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16()
-            .chain(Some(0))
-            .collect()
+        s.encode_utf16().chain(Some(0)).collect()
     }
 
     struct Key(HKEY);
 
     impl Key {
-        fn open(
-            parent: HKEY,
-            path: &str,
-            access: u32,
-        ) -> Option<Key> {
+        fn open(parent: HKEY, path: &str, access: u32) -> Option<Key> {
             let mut key: HKEY = null_mut();
 
             // SAFETY: `parent` is a valid open key, the path is a NUL-terminated UTF-16 buffer that
             // outlives the call, and `key` is a valid out-pointer.
-            (unsafe {
-                RegOpenKeyExW(parent, wide(path).as_ptr(), 0, access, &mut key)
-            } == ERROR_SUCCESS)
+            (unsafe { RegOpenKeyExW(parent, wide(path).as_ptr(), 0, access, &mut key) }
+                == ERROR_SUCCESS)
                 .then_some(Key(key))
         }
 
-        fn string(
-            &self,
-            name: &str,
-        ) -> Option<String> {
+        fn string(&self, name: &str) -> Option<String> {
             let name = wide(name);
             let (mut kind, mut bytes) = (0u32, 0u32);
 
@@ -123,18 +85,11 @@ mod imp {
             {
                 return None;
             }
-            let len = buf
-                .iter()
-                .position(|&c| c == 0)
-                .unwrap_or(buf.len());
+            let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
             Some(String::from_utf16_lossy(&buf[..len]))
         }
 
-        fn set_string(
-            &self,
-            name: &str,
-            value: &str,
-        ) -> bool {
+        fn set_string(&self, name: &str, value: &str) -> bool {
             let value = wide(value);
 
             // SAFETY: `self.0` is an open key, `name` is NUL-terminated, and the data pointer and
@@ -187,14 +142,8 @@ mod imp {
         names
     }
 
-    pub fn sync_in(
-        root: &str,
-        install: &str,
-        version: &str,
-    ) -> usize {
-        let Some(root_key) =
-            Key::open(HKEY_CURRENT_USER, root, KEY_ENUMERATE_SUB_KEYS)
-        else {
+    pub fn sync_in(root: &str, install: &str, version: &str) -> usize {
+        let Some(root_key) = Key::open(HKEY_CURRENT_USER, root, KEY_ENUMERATE_SUB_KEYS) else {
             return 0;
         };
         let mut changed = 0;
@@ -210,10 +159,7 @@ mod imp {
                 continue;
             };
             if super::same_dir(&location, install)
-                && entry
-                    .string("DisplayVersion")
-                    .as_deref()
-                    != Some(version)
+                && entry.string("DisplayVersion").as_deref() != Some(version)
                 && entry.set_string("DisplayVersion", version)
             {
                 changed += 1;
@@ -225,19 +171,11 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use std::process;
-
-        use windows_sys::Win32::System::Registry::{
-            RegCreateKeyW,
-            RegDeleteTreeW,
-        };
+        use windows_sys::Win32::System::Registry::{RegCreateKeyW, RegDeleteTreeW};
 
         use super::*;
 
-        fn create(
-            root: &str,
-            name: &str,
-            values: &[(&str, &str)],
-        ) {
+        fn create(root: &str, name: &str, values: &[(&str, &str)]) {
             let mut key: HKEY = null_mut();
 
             assert_eq!(
@@ -258,10 +196,7 @@ mod imp {
             }
         }
 
-        fn version(
-            root: &str,
-            name: &str,
-        ) -> Option<String> {
+        fn version(root: &str, name: &str) -> Option<String> {
             Key::open(
                 HKEY_CURRENT_USER,
                 &format!(r"{root}\{name}"),
@@ -271,10 +206,8 @@ mod imp {
         }
 
         #[test]
-        fn only_the_entry_of_this_install_is_updated_and_only_when_it_differs()
-        {
-            let root =
-                format!(r"Software\requiem-uninstall-test-{}", process::id());
+        fn only_the_entry_of_this_install_is_updated_and_only_when_it_differs() {
+            let root = format!(r"Software\requiem-uninstall-test-{}", process::id());
             create(
                 &root,
                 "ours",
@@ -294,10 +227,7 @@ mod imp {
             create(&root, "no-location", &[("DisplayVersion", "1.0.0")]);
 
             assert_eq!(sync_in(&root, r"c:/apps/client", "2.0.0-alpha.1"), 1);
-            assert_eq!(
-                version(&root, "ours").as_deref(),
-                Some("2.0.0-alpha.1")
-            );
+            assert_eq!(version(&root, "ours").as_deref(), Some("2.0.0-alpha.1"));
             assert_eq!(version(&root, "elsewhere").as_deref(), Some("1.0.0"));
             assert_eq!(version(&root, "no-location").as_deref(), Some("1.0.0"));
             assert_eq!(
@@ -306,11 +236,7 @@ mod imp {
                 "already current"
             );
             assert_eq!(
-                sync_in(
-                    &format!(r"{root}\missing"),
-                    r"C:\Apps\Client",
-                    "3.0.0"
-                ),
+                sync_in(&format!(r"{root}\missing"), r"C:\Apps\Client", "3.0.0"),
                 0,
                 "no such root"
             );
@@ -327,8 +253,7 @@ mod tests {
     use super::same_dir;
 
     #[test]
-    fn folders_compare_without_regard_to_case_slashes_or_a_trailing_separator()
-    {
+    fn folders_compare_without_regard_to_case_slashes_or_a_trailing_separator() {
         assert!(same_dir(r"C:\Users\Me\App", "c:/users/me/app/"));
         assert!(same_dir(r"C:\Users\Me\App\", r"C:\Users\Me\App"));
         assert!(!same_dir(r"C:\Users\Me\App", r"C:\Users\Me\App2"));

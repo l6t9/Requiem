@@ -1,55 +1,22 @@
-use std::{
-    cell,
-    collections::{
-        HashMap,
-        HashSet,
-    },
-    rc::Rc,
-};
+use crate::models;
+use crate::plugins;
+use crate::state::member_list::MemberListRow;
+use crate::ui::context_menu;
+use requiem_ui::widget::primitives::PresenceStatus;
+use std::cell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
-use requiem_ui::{
-    signal::{
-        Signal,
-        signal,
-    },
-    widget::{
-        anim::ToggleState,
-        primitives::PresenceStatus,
-    },
-};
+use requiem_ui::signal::{Signal, signal};
 
-use super::{
-    Action,
-    AppState,
-    GuildData,
-    Store,
+use super::{Action, AppState, GuildData, Store};
+use crate::models::id::marker::{ChannelMarker, GuildMarker, MessageMarker};
+use crate::models::{Channel, Guild, Id, Role};
+use crate::plugins::{
+    ByPlugin, GuildSnapshot, IncomingOutcome, PluginEvent, PluginInfo, Registrations,
+    SurfaceRequest,
 };
-use crate::{
-    models,
-    models::{
-        Channel,
-        Guild,
-        Id,
-        Role,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-            MessageMarker,
-        },
-    },
-    plugins,
-    plugins::{
-        ByPlugin,
-        GuildSnapshot,
-        IncomingOutcome,
-        PluginEvent,
-        PluginInfo,
-        Registrations,
-        SurfaceRequest,
-    },
-    state::member_list::MemberListRow,
-    ui::context_menu,
-};
+use requiem_ui::widget::anim::ToggleState;
 
 #[derive(Clone, Debug)]
 pub struct PluginSurface {
@@ -78,8 +45,7 @@ pub struct PluginStore {
     pub show_original: Signal<HashSet<Id<MessageMarker>>>,
     pub list: Signal<Vec<PluginInfo>>,
 
-    pub settings_views:
-        Signal<HashMap<String, Result<plugins::ViewTree, String>>>,
+    pub settings_views: Signal<HashMap<String, Result<plugins::ViewTree, String>>>,
 
     pub styles_revision: Signal<u64>,
 
@@ -96,10 +62,10 @@ impl Default for PluginStore {
 }
 
 impl PluginStore {
-    #[must_use]
     pub fn new() -> Self {
         let list = plugins::host()
-            .map_or_default(|host| host.list());
+            .map(|host| host.list())
+            .unwrap_or_default();
         Self {
             overlays: signal(Rc::new(HashMap::new())),
             show_original: signal(HashSet::new()),
@@ -112,17 +78,9 @@ impl PluginStore {
         }
     }
 
-    #[must_use]
-    pub fn name_of(
-        &self,
-        id: &str,
-    ) -> String {
+    pub fn name_of(&self, id: &str) -> String {
         self.list
-            .with_untracked(|list| {
-                list.iter()
-                    .find(|p| p.id == id)
-                    .map(|p| p.name.clone())
-            })
+            .with_untracked(|list| list.iter().find(|p| p.id == id).map(|p| p.name.clone()))
             .unwrap_or_else(|| id.to_string())
     }
 
@@ -138,24 +96,20 @@ impl PluginStore {
             .collect();
 
         let stale = self.overlays.with_untracked(|o| {
-            o.values().any(|outcome| {
-                plugins_of(outcome).any(|id| !enabled.contains(id))
-            })
+            o.values()
+                .any(|outcome| plugins_of(outcome).any(|id| !enabled.contains(id)))
         });
         if stale {
             self.overlays.update(|overlays| {
                 let overlays = Rc::make_mut(overlays);
                 overlays
                     .values_mut()
-                    .for_each(|outcome| {
-                        retain_plugins(outcome, |id| enabled.contains(id));
-                    });
+                    .for_each(|outcome| retain_plugins(outcome, |id| enabled.contains(id)));
                 overlays.retain(|_, outcome| !outcome.is_unchanged());
             });
         }
         self.list.set(list);
-        self.registrations
-            .set(Rc::new(host.registrations()));
+        self.registrations.set(Rc::new(host.registrations()));
         let stylesheet = host.stylesheet();
         if *self.last_stylesheet.borrow() != stylesheet {
             *self.last_stylesheet.borrow_mut() = stylesheet;
@@ -163,11 +117,7 @@ impl PluginStore {
         }
     }
 
-    pub fn close_surface(
-        &self,
-        plugin: &str,
-        view_id: &str,
-    ) {
+    pub fn close_surface(&self, plugin: &str, view_id: &str) {
         self.surfaces.update(|surfaces| {
             if let Some(surface) = surfaces
                 .iter_mut()
@@ -178,17 +128,14 @@ impl PluginStore {
         });
     }
 
-    #[must_use]
     pub fn close_top_surface(&self) -> bool {
-        let top = self
-            .surfaces
-            .with_untracked(|surfaces| {
-                surfaces
-                    .iter()
-                    .rev()
-                    .find(|s| s.open.on)
-                    .map(|s| (s.plugin.clone(), s.view_id.clone()))
-            });
+        let top = self.surfaces.with_untracked(|surfaces| {
+            surfaces
+                .iter()
+                .rev()
+                .find(|s| s.open.on)
+                .map(|s| (s.plugin.clone(), s.view_id.clone()))
+        });
         match top {
             Some((plugin, view_id)) => {
                 self.close_surface(&plugin, &view_id);
@@ -198,10 +145,7 @@ impl PluginStore {
         }
     }
 
-    pub fn toggle_original(
-        &self,
-        message_id: Id<MessageMarker>,
-    ) {
+    pub fn toggle_original(&self, message_id: Id<MessageMarker>) {
         self.show_original.update(|shown| {
             if !shown.remove(&message_id) {
                 shown.insert(message_id);
@@ -209,10 +153,7 @@ impl PluginStore {
         });
     }
 
-    pub fn apply_events(
-        &self,
-        events: Vec<PluginEvent>,
-    ) -> Vec<ComposerRestore> {
+    pub fn apply_events(&self, events: Vec<PluginEvent>) -> Vec<ComposerRestore> {
         let mut restores = Vec::new();
         for event in events {
             match event {
@@ -234,14 +175,14 @@ impl PluginStore {
                             let outcome = overlays.entry(id).or_default();
                             match content {
                                 Some(value) => {
-                                    outcome.display_content = Some(ByPlugin { plugin, value });
+                                    outcome.display_content = Some(ByPlugin { plugin, value })
                                 }
                                 None if outcome
                                     .display_content
                                     .as_ref()
                                     .is_some_and(|d| d.plugin == plugin) =>
                                 {
-                                    outcome.display_content = None;
+                                    outcome.display_content = None
                                 }
                                 None => {}
                             }
@@ -254,13 +195,9 @@ impl PluginStore {
                         } => {
                             let id = Id::new(message_id.get());
                             let outcome = overlays.entry(id).or_default();
-                            outcome
-                                .annotations
-                                .retain(|a| a.plugin != plugin);
+                            outcome.annotations.retain(|a| a.plugin != plugin);
                             if let Some(value) = text {
-                                outcome
-                                    .annotations
-                                    .push(ByPlugin { plugin, value });
+                                outcome.annotations.push(ByPlugin { plugin, value });
                             }
                             if outcome.is_unchanged() {
                                 overlays.remove(&id);
@@ -276,11 +213,7 @@ impl PluginStore {
                                     plugin,
                                     value: String::new(),
                                 });
-                            } else if outcome
-                                .hidden
-                                .as_ref()
-                                .is_some_and(|h| h.plugin == plugin)
-                            {
+                            } else if outcome.hidden.as_ref().is_some_and(|h| h.plugin == plugin) {
                                 outcome.hidden = None;
                             }
                             if outcome.is_unchanged() {
@@ -350,7 +283,7 @@ impl PluginStore {
                     plugins::render_view(&plugin, &view_id, MODAL_CONTEXT);
                 }
                 PluginEvent::Surface(SurfaceRequest::CloseModal { plugin, view_id }) => {
-                    self.close_surface(&plugin, &view_id);
+                    self.close_surface(&plugin, &view_id)
                 }
                 PluginEvent::ViewRendered {
                     plugin,
@@ -364,27 +297,27 @@ impl PluginStore {
                         surface.view = Some(view);
                     }
                 }),
-                PluginEvent::OpenMedia { url } => (context_menu::actions().open_media)(url),
+                PluginEvent::OpenMedia { url } => {
+                    (context_menu::actions().open_media)(url)
+                }
                 PluginEvent::OpenGuild { guild_id } => {
                     self.close_top_surface();
                     (context_menu::actions().open_guild)(Id::new(guild_id));
                 }
 
-                PluginEvent::OpenProfile { user_id, guild_id } => (context_menu::actions()
-                    .open_profile)(
-                    Id::new(user_id),
-                    guild_id.map(Id::new),
-                    false,
-                ),
+                PluginEvent::OpenProfile { user_id, guild_id } => {
+                    (context_menu::actions().open_profile)(
+                        Id::new(user_id),
+                        guild_id.map(Id::new),
+                        false,
+                    )
+                }
                 PluginEvent::RefreshView { plugin, view_id } => {
-                    if self
-                        .surfaces
-                        .with_untracked(|surfaces| {
-                            surfaces
-                                .iter()
-                                .any(|s| s.plugin == plugin && s.view_id == view_id && s.open.on)
-                        })
-                    {
+                    if self.surfaces.with_untracked(|surfaces| {
+                        surfaces
+                            .iter()
+                            .any(|s| s.plugin == plugin && s.view_id == view_id && s.open.on)
+                    }) {
                         plugins::render_view(&plugin, &view_id, MODAL_CONTEXT);
                     }
                 }
@@ -405,10 +338,7 @@ impl PluginStore {
     }
 }
 
-pub fn user_data(
-    user: &models::User,
-    cdn: &str,
-) -> requiem_plugin_host::UserData {
+pub fn user_data(user: &models::User, cdn: &str) -> requiem_plugin_host::UserData {
     requiem_plugin_host::UserData {
         id: requiem_plugin_host::UserId::new(user.id.get()),
         username: user.username.clone(),
@@ -425,7 +355,7 @@ pub fn user_data(
     }
 }
 
-const fn channel_kind(kind: u8) -> &'static str {
+fn channel_kind(kind: u8) -> &'static str {
     match kind {
         0 => "text",
         1 => "dm",
@@ -473,10 +403,7 @@ pub fn snapshot(
             member_count: counts.0,
             online_count: counts.1,
             features: guild.features.clone(),
-            description: guild
-                .description
-                .clone()
-                .filter(|d| !d.trim().is_empty()),
+            description: guild.description.clone().filter(|d| !d.trim().is_empty()),
             boost_tier: guild.premium_tier as u32,
             boost_count: guild.premium_subscription_count,
             splash_url: guild
@@ -488,9 +415,7 @@ pub fn snapshot(
                 .discovery_splash
                 .as_ref()
                 .filter(|hash| !hash.is_empty())
-                .map(|hash| {
-                    format!("{cdn}/discovery-splashes/{}/{hash}.png", guild.id)
-                }),
+                .map(|hash| format!("{cdn}/discovery-splashes/{}/{hash}.png", guild.id)),
             emojis: emojis
                 .iter()
                 .map(|e| (e.name.clone(), format!("{cdn}/emojis/{}.png", e.id)))
@@ -534,38 +459,23 @@ pub fn snapshot(
     }
 }
 
-pub fn refresh_guild(
-    state: &AppState,
-    guild_id: Id<GuildMarker>,
-) {
+pub fn refresh_guild(state: &AppState, guild_id: Id<GuildMarker>) {
     let Some(guild) = state.guilds.find(guild_id) else {
         return;
     };
     let channels = state
         .channels
         .by_guild
-        .with_untracked(|by_guild| {
-            by_guild
-                .get(&guild_id)
-                .cloned()
-                .unwrap_or_default()
-        });
+        .with_untracked(|by_guild| by_guild.get(&guild_id).cloned().unwrap_or_default());
     let roles = state.permissions.guild_roles(guild_id);
     let emojis = state
         .emojis
         .by_guild
-        .with_untracked(|by_guild| {
-            by_guild
-                .get(&guild_id)
-                .cloned()
-                .unwrap_or_default()
-        });
+        .with_untracked(|by_guild| by_guild.get(&guild_id).cloned().unwrap_or_default());
     let list = state.members.active_list(guild_id);
     let counts = (
-        list.as_ref()
-            .map(|l| l.member_count as u32),
-        list.as_ref()
-            .map(|l| l.online_count as u32),
+        list.as_ref().map(|l| l.member_count as u32),
+        list.as_ref().map(|l| l.online_count as u32),
     );
     let cdn = plugins::cdn_base();
     let mut users = Vec::new();
@@ -594,39 +504,34 @@ pub fn refresh_guild(
         })
         .collect();
 
-    let relationships = state
-        .relationships
-        .list
-        .with_untracked(|list| {
-            list.iter()
-                .map(|r| requiem_plugin_host::RelationshipData {
-                    user: user_data(&r.user, &cdn),
-                    kind: if r.is_friend() {
-                        "friend"
-                    } else if r.is_blocked() {
-                        "blocked"
-                    } else if r.is_incoming() {
-                        "incoming-request"
-                    } else if r.is_outgoing() {
-                        "outgoing-request"
-                    } else {
-                        "other"
-                    }
-                    .to_string(),
-                    nickname: r.nickname.clone(),
-                    since: None,
-                })
-                .collect::<Vec<_>>()
-        });
+    let relationships = state.relationships.list.with_untracked(|list| {
+        list.iter()
+            .map(|r| requiem_plugin_host::RelationshipData {
+                user: user_data(&r.user, &cdn),
+                kind: if r.is_friend() {
+                    "friend"
+                } else if r.is_blocked() {
+                    "blocked"
+                } else if r.is_incoming() {
+                    "incoming-request"
+                } else if r.is_outgoing() {
+                    "outgoing-request"
+                } else {
+                    "other"
+                }
+                .to_string(),
+                nickname: r.nickname.clone(),
+                since: None,
+            })
+            .collect::<Vec<_>>()
+    });
     let presences: Vec<requiem_plugin_host::PresenceData> = list
         .iter()
         .flat_map(|l| l.loaded_rows())
         .filter_map(|row| match row {
             MemberListRow::Member(m) => {
                 Some(requiem_plugin_host::PresenceData {
-                    user_id: requiem_plugin_host::UserId::new(
-                        m.member.user.id.get(),
-                    ),
+                    user_id: requiem_plugin_host::UserId::new(m.member.user.id.get()),
                     status: match m.status {
                         PresenceStatus::Online => "online",
                         PresenceStatus::Idle => "idle",
@@ -653,29 +558,12 @@ fn plugins_of(outcome: &IncomingOutcome) -> impl Iterator<Item = &str> {
         .hidden
         .iter()
         .map(|h| h.plugin.as_str())
-        .chain(
-            outcome
-                .display_content
-                .iter()
-                .map(|d| d.plugin.as_str()),
-        )
-        .chain(
-            outcome
-                .annotations
-                .iter()
-                .map(|a| a.plugin.as_str()),
-        )
+        .chain(outcome.display_content.iter().map(|d| d.plugin.as_str()))
+        .chain(outcome.annotations.iter().map(|a| a.plugin.as_str()))
 }
 
-fn retain_plugins(
-    outcome: &mut IncomingOutcome,
-    keep: impl Fn(&str) -> bool,
-) {
-    if outcome
-        .hidden
-        .as_ref()
-        .is_some_and(|h| !keep(&h.plugin))
-    {
+fn retain_plugins(outcome: &mut IncomingOutcome, keep: impl Fn(&str) -> bool) {
+    if outcome.hidden.as_ref().is_some_and(|h| !keep(&h.plugin)) {
         outcome.hidden = None;
     }
     if outcome
@@ -685,15 +573,10 @@ fn retain_plugins(
     {
         outcome.display_content = None;
     }
-    outcome
-        .annotations
-        .retain(|a| keep(&a.plugin));
+    outcome.annotations.retain(|a| keep(&a.plugin));
 }
 
-fn remember_guild(
-    guild: &GuildData,
-    channel_guilds: &mut HashMap<u64, u64>,
-) {
+fn remember_guild(guild: &GuildData, channel_guilds: &mut HashMap<u64, u64>) {
     let guild_id = guild.guild.id.get();
     for channel in &guild.channels {
         channel_guilds.insert(channel.id.get(), guild_id);
@@ -718,10 +601,7 @@ fn remember_snapshot(data: &GuildData) {
 }
 
 impl Store for PluginStore {
-    fn handle(
-        &self,
-        action: &Action,
-    ) {
+    fn handle(&self, action: &Action) {
         match action {
             Action::ConnectionOpen { user, guilds, .. } => {
                 plugins::update_context(|me, channel_guilds| {
@@ -731,17 +611,12 @@ impl Store for PluginStore {
                         .iter()
                         .for_each(|g| remember_guild(g, channel_guilds));
                 });
-                plugins::remember_users([user_data(
-                    user,
-                    &plugins::cdn_base(),
-                )]);
-                guilds
-                    .iter()
-                    .for_each(remember_snapshot);
+                plugins::remember_users([user_data(user, &plugins::cdn_base())]);
+                guilds.iter().for_each(remember_snapshot);
             }
             Action::GuildCreate(guild) => {
                 plugins::update_context(|_, channel_guilds| {
-                    remember_guild(guild, channel_guilds);
+                    remember_guild(guild, channel_guilds)
                 });
                 remember_snapshot(guild);
             }
@@ -759,8 +634,7 @@ impl Store for PluginStore {
     }
 
     fn reset(&self) {
-        self.overlays
-            .set(Rc::new(HashMap::new()));
+        self.overlays.set(Rc::new(HashMap::new()));
         self.show_original.set(HashSet::new());
         plugins::update_context(|me, channel_guilds| {
             *me = None;

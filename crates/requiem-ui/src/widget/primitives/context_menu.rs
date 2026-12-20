@@ -1,34 +1,18 @@
-use std::{
-    cell::Cell,
-    rc::Rc,
-};
+use crate::app;
+use crate::paint as crate_paint;
+use std::cell::Cell;
+use std::rc::Rc;
 
 use skia_safe::Canvas;
 
-use crate::{
-    app,
-    event::{
-        EventResult,
-        MouseButton,
-        UiEvent,
-    },
-    paint as crate_paint,
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        primitives::PopoverPanelWidget,
-    },
-};
+use crate::event::{EventResult, MouseButton, UiEvent};
+use crate::style::ComputedStyle;
+use crate::widget::primitives::PopoverPanelWidget;
+use crate::widget::{AbsoluteRect, Widget};
 
 const EDGE_MARGIN: f32 = 8.0;
 
-#[must_use]
-pub fn place_menu(
-    anchor: (f32, f32),
-    size: (f32, f32),
-    window: (f32, f32),
-) -> (f32, f32) {
+pub fn place_menu(anchor: (f32, f32), size: (f32, f32), window: (f32, f32)) -> (f32, f32) {
     let x = if anchor.0 + size.0 > window.0 - EDGE_MARGIN {
         (anchor.0 - size.0).max(EDGE_MARGIN)
     } else {
@@ -63,11 +47,7 @@ impl Widget for ContextBackdropWidget {
         true
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         match *event {
             UiEvent::MouseDown {
                 button: MouseButton::Left,
@@ -102,7 +82,6 @@ pub struct ContextPanelWidget {
 }
 
 impl ContextPanelWidget {
-    #[must_use]
     pub fn new(anchor: (f32, f32)) -> Self {
         Self {
             anchor,
@@ -112,11 +91,7 @@ impl ContextPanelWidget {
         }
     }
 
-    #[must_use]
-    pub const fn above(
-        mut self,
-        above: bool,
-    ) -> Self {
+    pub fn above(mut self, above: bool) -> Self {
         self.above = above;
         self
     }
@@ -144,15 +119,9 @@ impl Widget for ContextPanelWidget {
         Some((x, y - app::current_top_inset()))
     }
 
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         if self.size.get() != Some((rect.width, rect.height)) {
-            self.size
-                .set(Some((rect.width, rect.height)));
+            self.size.set(Some((rect.width, rect.height)));
             crate_paint::request_repaint();
         }
         self.popover.paint(canvas, rect, style);
@@ -165,26 +134,17 @@ impl Widget for ContextPanelWidget {
         self.popover.paint_group_transform()
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         match event {
-            UiEvent::MouseDown { .. }
-            | UiEvent::MouseUp { .. }
-            | UiEvent::Scroll { .. } => EventResult::Handled,
+            UiEvent::MouseDown { .. } | UiEvent::MouseUp { .. } | UiEvent::Scroll { .. } => {
+                EventResult::Handled
+            }
             _ => EventResult::Ignored,
         }
     }
 }
 
-#[must_use]
-pub fn place_submenu(
-    host: AbsoluteRect,
-    size: (f32, f32),
-    window: (f32, f32),
-) -> (f32, f32) {
+pub fn place_submenu(host: AbsoluteRect, size: (f32, f32), window: (f32, f32)) -> (f32, f32) {
     let right = host.x + host.width + 12.0;
     let x = if right + size.0 > window.0 - EDGE_MARGIN {
         (host.x - 12.0 - size.0).max(EDGE_MARGIN)
@@ -206,10 +166,7 @@ pub struct SubmenuHostWidget {
 }
 
 impl SubmenuHostWidget {
-    pub fn new(
-        rect: Rc<Cell<Option<AbsoluteRect>>>,
-        on_hover: impl FnMut(bool) + 'static,
-    ) -> Self {
+    pub fn new(rect: Rc<Cell<Option<AbsoluteRect>>>, on_hover: impl FnMut(bool) + 'static) -> Self {
         Self {
             rect,
             on_hover: Box::new(on_hover),
@@ -218,19 +175,11 @@ impl SubmenuHostWidget {
 }
 
 impl Widget for SubmenuHostWidget {
-    fn paint(
-        &self,
-        _canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
+    fn paint(&self, _canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
         self.rect.set(Some(rect));
     }
 
-    fn hover_path_changed(
-        &mut self,
-        inside: bool,
-    ) {
+    fn hover_path_changed(&mut self, inside: bool) {
         (self.on_hover)(inside);
     }
 }
@@ -263,21 +212,15 @@ impl Widget for SubmenuPanelWidget {
         let (width, height) = self.size.get().unwrap_or((0.0, 0.0));
         let (x, y) = place_submenu(
             host,
-            (2.0f32.mul_add(-SUBMENU_BRIDGE, width).max(0.0), height),
+            ((width - 2.0 * SUBMENU_BRIDGE).max(0.0), height),
             app::current_window_size(),
         );
         Some((x - SUBMENU_BRIDGE - host.x, y - host.y))
     }
 
-    fn paint(
-        &self,
-        _canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
+    fn paint(&self, _canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
         if self.size.get() != Some((rect.width, rect.height)) {
-            self.size
-                .set(Some((rect.width, rect.height)));
+            self.size.set(Some((rect.width, rect.height)));
             crate_paint::request_repaint();
         }
     }
@@ -289,15 +232,11 @@ impl Widget for SubmenuPanelWidget {
         self.popover.paint_group_transform()
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         match event {
-            UiEvent::MouseDown { .. }
-            | UiEvent::MouseUp { .. }
-            | UiEvent::Scroll { .. } => EventResult::Handled,
+            UiEvent::MouseDown { .. } | UiEvent::MouseUp { .. } | UiEvent::Scroll { .. } => {
+                EventResult::Handled
+            }
             _ => EventResult::Ignored,
         }
     }

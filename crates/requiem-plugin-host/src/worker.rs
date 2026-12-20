@@ -1,60 +1,25 @@
-use std::{
-    collections::{
-        BTreeSet,
-        hash_map::DefaultHasher,
-    },
-    fmt::Write as _,
-    fs,
-    hash::{
-        Hash,
-        Hasher,
-    },
-    path::PathBuf,
-    sync::{
-        Arc,
-        RwLock,
-        Weak,
-        atomic::Ordering,
-        mpsc,
-    },
-    thread::Builder,
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use crate::runtime;
+use std::collections::BTreeSet;
+use std::collections::hash_map::DefaultHasher;
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
+use std::sync::{Arc, RwLock, Weak};
+use std::thread::Builder;
+use std::time::Duration;
+use std::time::Instant;
 
-use sha2::{
-    Digest,
-    Sha256,
-};
-use wasmtime::{
-    Engine,
-    Store,
-    StoreLimitsBuilder,
-    component::{
-        Component,
-        Linker,
-        ResourceTable,
-    },
-};
+use sha2::{Digest, Sha256};
+use wasmtime::component::{Component, Linker, ResourceTable};
+use wasmtime::{Engine, Store, StoreLimitsBuilder};
 
-use crate::{
-    Error,
-    HostServices,
-    manifest::Manifest,
-    runtime,
-    runtime::{
-        EPOCH_TICK,
-        PluginShared,
-        State,
-        bindings::{
-            Plugin,
-            PluginPre,
-        },
-    },
-    storage::KvStore,
-};
+use crate::manifest::Manifest;
+use crate::runtime::bindings::{Plugin, PluginPre};
+use crate::runtime::{EPOCH_TICK, PluginShared, State};
+use crate::storage::KvStore;
+use crate::{Error, HostServices};
 
 pub(crate) type Job = Box<dyn FnOnce(&mut Worker) + Send>;
 
@@ -136,12 +101,8 @@ impl Worker {
         f: impl FnOnce(&mut Store<State>, &Plugin) -> wasmtime::Result<R>,
     ) -> Result<R, Error> {
         self.start()?;
-        let live = self
-            .live
-            .as_mut()
-            .expect("started above");
-        live.store
-            .set_epoch_deadline(ticks(budget));
+        let live = self.live.as_mut().expect("started above");
+        live.store.set_epoch_deadline(ticks(budget));
         match f(&mut live.store, &live.plugin) {
             Ok(value) => Ok(value),
             Err(err) => {
@@ -156,13 +117,9 @@ impl Worker {
         budget: Duration,
         f: impl FnOnce(&mut Store<State>, &Plugin) -> wasmtime::Result<R>,
     ) -> Result<R, Error> {
-        self.shared
-            .gesture
-            .store(true, Ordering::Release);
+        self.shared.gesture.store(true, Ordering::Release);
         let result = self.call(budget, f);
-        self.shared
-            .gesture
-            .store(false, Ordering::Release);
+        self.shared.gesture.store(false, Ordering::Release);
         result
     }
 
@@ -176,10 +133,8 @@ impl Worker {
                 .linker
                 .instantiate_pre(&component)
                 .map_err(|err| Error::Wasm(format!("{err:#}")))?;
-            self.pre = Some(
-                PluginPre::new(instance_pre)
-                    .map_err(|err| Error::Wasm(format!("{err:#}")))?,
-            );
+            self.pre =
+                Some(PluginPre::new(instance_pre).map_err(|err| Error::Wasm(format!("{err:#}")))?);
         }
         let pre = self.pre.as_ref().expect("set above");
         let limits = StoreLimitsBuilder::new()
@@ -222,8 +177,7 @@ impl Worker {
         let result = plugin
             .requiem_plugin_lifecycle()
             .call_init(&mut store, previous.as_deref());
-        self.services
-            .status_changed(&self.manifest.id);
+        self.services.status_changed(&self.manifest.id);
         match result {
             Ok(Ok(())) => {}
             Ok(Err(err)) => {
@@ -265,9 +219,8 @@ impl Worker {
 
     fn load_component(&self) -> Result<Component, Error> {
         let wasm_path = self.package_dir.join("plugin.wasm");
-        let wasm = fs::read(&wasm_path).map_err(|err| {
-            Error::Io(format!("{}: {err}", wasm_path.display()))
-        })?;
+        let wasm = fs::read(&wasm_path)
+            .map_err(|err| Error::Io(format!("{}: {err}", wasm_path.display())))?;
         let mut engine_hash = DefaultHasher::new();
         self.engine
             .precompile_compatibility_hash()
@@ -282,17 +235,16 @@ impl Worker {
             // SAFETY: the cache file is only written below, from `Component::serialize` for this
             // engine, and its name embeds the wasm hash and the engine compatibility hash, so the
             // bytes are a trusted precompiled artifact for this configuration.
-            match unsafe { Component::deserialize_file(&self.engine, &cached) }
-            {
+            match unsafe { Component::deserialize_file(&self.engine, &cached) } {
                 Ok(component) => return Ok(component),
                 Err(err) => {
-                    log::warn!(target: "plugin", "[{}] ignoring a bad compile cache: {err:#}", self.manifest.id);
+                    log::warn!(target: "plugin", "[{}] ignoring a bad compile cache: {err:#}", self.manifest.id)
                 }
             }
         }
         let started = Instant::now();
-        let component = Component::new(&self.engine, &wasm)
-            .map_err(|err| Error::Wasm(format!("{err:#}")))?;
+        let component =
+            Component::new(&self.engine, &wasm).map_err(|err| Error::Wasm(format!("{err:#}")))?;
         log::info!(target: "plugin", "[{}] compiled in {:?}", self.manifest.id, started.elapsed());
         match component.serialize() {
             Ok(bytes) => {
@@ -302,7 +254,7 @@ impl Worker {
                 }
             }
             Err(err) => {
-                log::warn!(target: "plugin", "[{}] couldn't serialize the compile: {err:#}", self.manifest.id);
+                log::warn!(target: "plugin", "[{}] couldn't serialize the compile: {err:#}", self.manifest.id)
             }
         }
         Ok(component)
@@ -313,10 +265,7 @@ fn ticks(budget: Duration) -> u64 {
     (budget.as_millis() / EPOCH_TICK.as_millis()).max(1) as u64 + 1
 }
 
-fn trap_error(
-    err: wasmtime::Error,
-    budget: Duration,
-) -> Error {
+fn trap_error(err: wasmtime::Error, budget: Duration) -> Error {
     match err.downcast_ref::<wasmtime::Trap>() {
         Some(wasmtime::Trap::Interrupt) => Error::Timeout(budget),
         _ => Error::Trap(format!("{err:#}")),
@@ -324,9 +273,5 @@ fn trap_error(
 }
 
 fn hex(bytes: &[u8]) -> String {
-    let mut buf = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        write!(buf, "{b:02x}").expect("writing to string cannot fail");
-    }
-    buf
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

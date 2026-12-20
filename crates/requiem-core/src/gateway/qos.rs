@@ -1,28 +1,15 @@
-use std::{
-    sync::{
-        Mutex,
-        PoisonError,
-        atomic::{
-            AtomicBool,
-            Ordering,
-        },
-    },
-    time,
-    time::{
-        Duration,
-        Instant,
-        SystemTime,
-    },
-};
-
-use serde_json::{
-    Value,
-    json,
-};
+use crate::utils::prefs;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use std::time::Instant;
+use std::time::SystemTime;
+use std::time;
 use tokio::sync::Notify;
 
+use serde_json::{Value, json};
+
 use super::opcodes;
-use crate::utils::prefs;
 
 pub const QOS_VERSION: u32 = 31;
 
@@ -37,7 +24,6 @@ pub struct Qos {
 }
 
 impl Qos {
-    #[must_use]
     pub fn for_foreground(foregrounded: bool) -> Self {
         let reasons: Vec<String> = if foregrounded {
             vec!["foregrounded".to_string()]
@@ -62,18 +48,10 @@ pub struct QosState {
 }
 
 impl QosState {
-    pub fn handle_active_state_change(
-        &mut self,
-        change: Qos,
-    ) -> bool {
-        let was_inactive = !self
-            .current
-            .as_ref()
-            .is_some_and(|c| c.active);
+    pub fn handle_active_state_change(&mut self, change: Qos) -> bool {
+        let was_inactive = !self.current.as_ref().is_some_and(|c| c.active);
         let send_now = change.active && was_inactive;
-        let current = self
-            .current
-            .get_or_insert_with(|| change.clone());
+        let current = self.current.get_or_insert_with(|| change.clone());
         if change.active {
             current.active = true;
             let mut reasons: Vec<String> = current
@@ -99,10 +77,7 @@ impl QosState {
     }
 }
 
-pub fn heartbeat(
-    seq: Option<u64>,
-    qos: Option<&Qos>,
-) -> Value {
+pub fn heartbeat(seq: Option<u64>, qos: Option<&Qos>) -> Value {
     json!({ "op": opcodes::QOS_HEARTBEAT, "d": { "seq": seq, "qos": qos.map(Qos::to_json) } })
 }
 
@@ -131,18 +106,11 @@ pub struct ClientSession {
 }
 
 impl ClientSession {
-    const fn expired(
-        &self,
-        now_ms: u64,
-    ) -> bool {
+    fn expired(&self, now_ms: u64) -> bool {
         SESSION_LIFETIME_MS + self.last_used_ms <= now_ms
     }
 
-    #[must_use]
-    pub fn announcement(
-        &self,
-        client_launch_id: &str,
-    ) -> Value {
+    pub fn announcement(&self, client_launch_id: &str) -> Value {
         json!({ "op": opcodes::UPDATE_TIME_SPENT_SESSION_ID, "d": { "initialization_timestamp": self.created_ms, "session_id": self.uuid, "client_launch_id": client_launch_id } })
     }
 }
@@ -162,9 +130,7 @@ impl ClientSessions {
         new_uuid: impl FnOnce() -> String,
     ) -> (Option<ClientSession>, bool, bool) {
         let previous = if self.loaded {
-            self.session
-                .as_ref()
-                .map(|s| s.uuid.clone())
+            self.session.as_ref().map(|s| s.uuid.clone())
         } else {
             None
         };
@@ -175,10 +141,7 @@ impl ClientSessions {
         };
         let mut write = false;
         if active {
-            if session
-                .as_ref()
-                .is_none_or(|s| s.expired(now_ms))
-            {
+            if session.as_ref().is_none_or(|s| s.expired(now_ms)) {
                 session = Some(ClientSession {
                     uuid: new_uuid(),
                     created_ms: now_ms,
@@ -189,10 +152,7 @@ impl ClientSessions {
                 s.last_used_ms = now_ms;
             }
             write = true;
-        } else if session
-            .as_ref()
-            .is_some_and(|s| s.expired(now_ms))
-        {
+        } else if session.as_ref().is_some_and(|s| s.expired(now_ms)) {
             session = None;
         }
         self.loaded = true;
@@ -210,26 +170,25 @@ static LAST_WRITE: Mutex<Option<Instant>> = Mutex::new(None);
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 pub fn touch_session(active: bool) -> (Option<ClientSession>, bool) {
-    let mut guard = SESSIONS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let mut guard = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
     let sessions = guard.get_or_insert_with(ClientSessions::default);
     let stored = if sessions.loaded {
         None
     } else {
         prefs::load().client_heartbeat_session
     };
-    let (session, write, changed) =
-        sessions.touch(stored, active, now_ms(), || {
-            uuid::Uuid::new_v4().to_string()
-        });
+    let (session, write, changed) = sessions.touch(stored, active, now_ms(), || {
+        uuid::Uuid::new_v4().to_string()
+    });
     let due = LAST_WRITE
         .lock()
-        .map_or(true, |last| last.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)));
+        .map(|last| last.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)))
+        .unwrap_or(true);
     if write && due {
         let mut prefs = prefs::load();
         prefs.client_heartbeat_session = session.clone();
@@ -241,10 +200,11 @@ pub fn touch_session(active: bool) -> (Option<ClientSession>, bool) {
     (session, changed)
 }
 
-#[must_use]
 pub fn session_id() -> String {
     touch_session(true)
-        .0.map_or_else(|| uuid::Uuid::new_v4().to_string(), |s| s.uuid)
+        .0
+        .map(|s| s.uuid)
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
 }
 
 #[cfg(test)]
@@ -313,15 +273,13 @@ mod tests {
     #[test]
     fn a_session_lives_thirty_minutes_after_its_last_use() {
         let mut sessions = ClientSessions::default();
-        let (first, write, changed) =
-            sessions.touch(None, true, 1_000, || "a".into());
+        let (first, write, changed) = sessions.touch(None, true, 1_000, || "a".into());
         assert_eq!(
             (first.as_ref().map(|s| s.uuid.as_str()), write, changed),
             (Some("a"), true, true),
             "the first use announces a new session"
         );
-        let (same, _, changed) =
-            sessions.touch(None, true, 1_000 + 10 * 60 * 1000, || "b".into());
+        let (same, _, changed) = sessions.touch(None, true, 1_000 + 10 * 60 * 1000, || "b".into());
         assert_eq!((same.unwrap().uuid, changed), ("a".to_string(), false));
         let (renewed, _, changed) = sessions.touch(
             None,
@@ -337,28 +295,23 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_session_from_the_last_launch_is_reused_if_young_and_dropped_if_not()
-     {
+    fn a_stored_session_from_the_last_launch_is_reused_if_young_and_dropped_if_not() {
         let stored = ClientSession {
             uuid: "old".into(),
             created_ms: 0,
             last_used_ms: 5_000,
         };
         let mut young = ClientSessions::default();
-        let (session, _, _) =
-            young.touch(Some(stored.clone()), false, 6_000, || "new".into());
+        let (session, _, _) = young.touch(Some(stored.clone()), false, 6_000, || "new".into());
         assert_eq!(
             session.map(|s| s.uuid),
             Some("old".to_string()),
             "backgrounded: it keeps what it had"
         );
         let mut stale = ClientSessions::default();
-        let (session, _, _) = stale.touch(
-            Some(stored),
-            false,
-            5_000 + SESSION_LIFETIME_MS,
-            || "new".into(),
-        );
+        let (session, _, _) = stale.touch(Some(stored), false, 5_000 + SESSION_LIFETIME_MS, || {
+            "new".into()
+        });
         assert_eq!(session, None, "backgrounded and expired: none");
     }
 
@@ -370,9 +323,7 @@ mod tests {
             last_used_ms: 9,
         };
         assert_eq!(
-            session
-                .announcement("launch")
-                .to_string(),
+            session.announcement("launch").to_string(),
             r#"{"op":41,"d":{"initialization_timestamp":7,"session_id":"u","client_launch_id":"launch"}}"#
         );
     }

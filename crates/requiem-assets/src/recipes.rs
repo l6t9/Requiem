@@ -1,43 +1,25 @@
-use std::string::ToString;
-
 use crate::resolve::Recipe;
 
-fn icon(
-    name: &str,
-    export: &str,
-) -> Recipe {
+
+fn icon(name: &str, export: &str) -> Recipe {
     Recipe::SvgComponent {
         name: name.into(),
         export: export.into(),
     }
 }
-fn by_path(
-    name: &str,
-    d_prefix: &str,
-) -> Recipe {
+fn by_path(name: &str, d_prefix: &str) -> Recipe {
     Recipe::SvgByPath {
         name: name.into(),
         d_prefix: d_prefix.into(),
     }
 }
-fn by_markup(
-    name: &str,
-    needles: &[&str],
-) -> Recipe {
+fn by_markup(name: &str, needles: &[&str]) -> Recipe {
     Recipe::SvgByMarkup {
         name: name.into(),
-        needles: needles
-            .iter()
-            .map(ToString::to_string)
-            .collect(),
+        needles: needles.iter().map(|n| n.to_string()).collect(),
     }
 }
-fn font(
-    name: &str,
-    family: &str,
-    weight: u16,
-    italic: bool,
-) -> Recipe {
+fn font(name: &str, family: &str, weight: u16, italic: bool) -> Recipe {
     Recipe::FontFace {
         name: name.into(),
         family: family.into(),
@@ -45,62 +27,43 @@ fn font(
         italic,
     }
 }
-fn lottie(
-    name: &str,
-    nm: &str,
-) -> Recipe {
+fn lottie(name: &str, nm: &str) -> Recipe {
     Recipe::LottieJson {
         name: name.into(),
         nm: nm.into(),
     }
 }
-fn context_file(
-    name: &str,
-    file: &str,
-) -> Recipe {
+fn context_file(name: &str, file: &str) -> Recipe {
     Recipe::ContextFile {
         name: name.into(),
         file: file.into(),
     }
 }
-fn path_literal(
-    name: &str,
-    d_prefix: &str,
-) -> Recipe {
+fn path_literal(name: &str, d_prefix: &str) -> Recipe {
     Recipe::PathLiteral {
         name: name.into(),
         d_prefix: d_prefix.into(),
     }
 }
-fn content_url(
-    name: &str,
-    hash_prefix: &str,
-) -> Recipe {
+fn content_url(name: &str, hash_prefix: &str) -> Recipe {
     Recipe::ContentUrl {
         name: name.into(),
         hash_prefix: hash_prefix.into(),
     }
 }
-fn defaulted(
-    name: &str,
-    key: &str,
-) -> Recipe {
+fn defaulted(name: &str, key: &str) -> Recipe {
     Recipe::DefaultedAsset {
         name: name.into(),
         key: key.into(),
     }
 }
-fn pinned(
-    name: &str,
-    file: &str,
-) -> Recipe {
+fn pinned(name: &str, file: &str) -> Recipe {
     Recipe::AssetFile {
         name: name.into(),
         file: file.into(),
     }
 }
 
-#[must_use]
 pub fn icons() -> Vec<Recipe> {
     vec![
         icon("icon/AccessibilityIcon", "AccessibilityIcon"),
@@ -324,7 +287,6 @@ pub fn icons() -> Vec<Recipe> {
     ]
 }
 
-#[must_use]
 pub fn fonts() -> Vec<Recipe> {
     vec![
         font("font/ggsans", "gg sans", 400, false),
@@ -342,12 +304,12 @@ pub fn fonts() -> Vec<Recipe> {
     ]
 }
 
-#[must_use]
 pub fn lottie_animations() -> Vec<Recipe> {
     vec![
         lottie("lottie/mic", "Lottie_HoverOnOff_Microphone"),
         lottie("lottie/deafen", "Lottie_HoverOnOff_Deafen"),
         lottie("lottie/gif_button", "Lottie_HoverOn_GIF"),
+        lottie("lottie/sticker_button", "Lottie_HoverOn_Sticker"),
         lottie(
             "lottie/noise_suppression",
             "Lottie_HoverOnOff_NoiseSuppression",
@@ -360,7 +322,6 @@ pub fn lottie_animations() -> Vec<Recipe> {
     ]
 }
 
-#[must_use]
 pub fn file_icons() -> Vec<Recipe> {
     vec![
         context_file("file_icon/acrobat", "icon-file-acrobat.svg"),
@@ -380,7 +341,6 @@ pub fn file_icons() -> Vec<Recipe> {
     ]
 }
 
-#[must_use]
 pub fn sounds() -> Vec<Recipe> {
     vec![
         context_file("sound/message1", "message1.mp3"),
@@ -412,7 +372,6 @@ pub fn sounds() -> Vec<Recipe> {
     ]
 }
 
-#[must_use]
 pub fn pinned_files() -> Vec<Recipe> {
     vec![
         pinned("connection_icon/steam", "b68f2f4df4af9085.png"),
@@ -546,12 +505,10 @@ fn shapes() -> Vec<Recipe> {
     ]
 }
 
-#[must_use]
 pub fn videos() -> Vec<Recipe> {
     vec![defaulted("video/app_spinner", "webmDark")]
 }
 
-#[must_use]
 pub fn all() -> Vec<Recipe> {
     let mut all = icons();
     all.extend(videos());
@@ -583,3 +540,4 @@ pub const NOT_FROM_DISCORD: &[&str] = &[
     "send",
     "status",
 ];
+

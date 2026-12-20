@@ -1,20 +1,9 @@
-use std::{
-    time,
-    time::SystemTime,
-};
-
-use requiem_update::{
-    Artifact,
-    Decision,
-    Policy,
-    UpdateManifest,
-};
+use requiem_update::{Artifact, Decision, Policy, UpdateManifest};
 use semver::Version;
 
-use crate::sources::{
-    self,
-    Source,
-};
+use crate::sources::{self, Source};
+use std::time;
+use std::time::SystemTime;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -48,7 +37,8 @@ fn serial_key(base: &str) -> String {
 fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 pub async fn check(
@@ -71,13 +61,8 @@ pub async fn check_at(
     let mut best: Option<Offer> = None;
     let mut any_valid = false;
     for source in sources {
-        let Some(payload) = sources::fetch_one(
-            client,
-            source,
-            &path,
-            requiem_update::KIND_UPDATE,
-        )
-        .await
+        let Some(payload) =
+            sources::fetch_one(client, source, &path, requiem_update::KIND_UPDATE).await
         else {
             continue;
         };
@@ -103,16 +88,10 @@ pub async fn check_at(
             Ok(decision) => {
                 any_valid = true;
                 if manifest.serial > last_serial {
-                    let _ = db.set_meta(
-                        &serial_key(&source.base),
-                        &manifest.serial.to_string(),
-                    );
+                    let _ = db.set_meta(&serial_key(&source.base), &manifest.serial.to_string());
                 }
-                if let Decision::Update { version, artifact } = decision
-                    && best
-                        .as_ref()
-                        .is_none_or(|b| version > b.version)
-                    {
+                if let Decision::Update { version, artifact } = decision {
+                    if best.as_ref().is_none_or(|b| version > b.version) {
                         best = Some(Offer {
                             version,
                             artifact: artifact.clone(),
@@ -120,10 +99,9 @@ pub async fn check_at(
                             source: source.base.clone(),
                         });
                     }
+                }
             }
-            Err(err) => {
-                log::warn!("{}: update feed rejected: {err}", source.base);
-            }
+            Err(err) => log::warn!("{}: update feed rejected: {err}", source.base),
         }
     }
     match best {

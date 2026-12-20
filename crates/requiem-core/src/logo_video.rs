@@ -1,20 +1,13 @@
+use ffmpeg_next::codec::context::Context;
+use ffmpeg_next::decoder;
+use ffmpeg_next::format::Pixel;
+use ffmpeg_next::format;
+use ffmpeg_next::frame::Video;
+use ffmpeg_next::media::Type;
+use ffmpeg_next::software::scaling::Context as ScalingContext;
+use ffmpeg_next::software::scaling::flag::Flags;
+use ffmpeg_next::software::scaling;
 use std::path::Path;
-
-use ffmpeg_next::{
-    codec::context::Context,
-    decoder,
-    format,
-    format::Pixel,
-    frame::Video,
-    media::Type,
-    software::{
-        scaling,
-        scaling::{
-            Context as ScalingContext,
-            flag::Flags,
-        },
-    },
-};
 
 pub struct LogoFrames {
     pub width: u32,
@@ -24,10 +17,8 @@ pub struct LogoFrames {
     pub frames: Vec<Vec<u8>>,
 }
 
-pub fn decode_logo_video(
-    path: &Path,
-    size: u32,
-) -> Result<LogoFrames, String> {
+pub fn decode_logo_video(path: &Path, size: u32) -> Result<LogoFrames, String> {
+
     ffmpeg_next::init().map_err(|e| e.to_string())?;
     let mut input = format::input(path).map_err(|e| format!("open: {e}"))?;
     let stream = input
@@ -58,45 +49,41 @@ pub fn decode_logo_video(
 
     let mut scaler: Option<scaling::Context> = None;
     let mut frames = Vec::new();
-    let mut drain = |decoder: &mut decoder::Video,
-                     frames: &mut Vec<Vec<u8>>|
-     -> Result<(), String> {
-        let mut decoded = Video::empty();
-        while decoder
-            .receive_frame(&mut decoded)
-            .is_ok()
-        {
-            if scaler.is_none() {
-                scaler = Some(
-                    ScalingContext::get(
-                        decoded.format(),
-                        decoded.width(),
-                        decoded.height(),
-                        Pixel::RGBA,
-                        size,
-                        size,
-                        Flags::BILINEAR,
-                    )
-                    .map_err(|e| format!("scaler: {e}"))?,
-                );
-            }
-            let mut rgba = Video::empty();
-            scaler
-                .as_mut()
-                .expect("just built")
-                .run(&decoded, &mut rgba)
-                .map_err(|e| format!("scale: {e}"))?;
+    let mut drain =
+        |decoder: &mut decoder::Video, frames: &mut Vec<Vec<u8>>| -> Result<(), String> {
+            let mut decoded = Video::empty();
+            while decoder.receive_frame(&mut decoded).is_ok() {
+                if scaler.is_none() {
+                    scaler = Some(
+                        ScalingContext::get(
+                            decoded.format(),
+                            decoded.width(),
+                            decoded.height(),
+                            Pixel::RGBA,
+                            size,
+                            size,
+                            Flags::BILINEAR,
+                        )
+                        .map_err(|e| format!("scaler: {e}"))?,
+                    );
+                }
+                let mut rgba = Video::empty();
+                scaler
+                    .as_mut()
+                    .expect("just built")
+                    .run(&decoded, &mut rgba)
+                    .map_err(|e| format!("scale: {e}"))?;
 
-            let (stride, row) = (rgba.stride(0), size as usize * 4);
-            let data = rgba.data(0);
-            let mut packed = Vec::with_capacity(row * size as usize);
-            for y in 0..size as usize {
-                packed.extend_from_slice(&data[y * stride..y * stride + row]);
+                let (stride, row) = (rgba.stride(0), size as usize * 4);
+                let data = rgba.data(0);
+                let mut packed = Vec::with_capacity(row * size as usize);
+                for y in 0..size as usize {
+                    packed.extend_from_slice(&data[y * stride..y * stride + row]);
+                }
+                frames.push(packed);
             }
-            frames.push(packed);
-        }
-        Ok(())
-    };
+            Ok(())
+        };
 
     for (stream, packet) in input.packets() {
         if stream.index() == index && decoder.send_packet(&packet).is_ok() {
@@ -120,7 +107,6 @@ pub fn decode_logo_video(
 #[cfg(test)]
 mod tests {
     use std::env;
-
     use super::*;
 
     #[test]
@@ -129,21 +115,10 @@ mod tests {
             return;
         };
         let logo = decode_logo_video(Path::new(&path), 256).unwrap();
-        assert_eq!(
-            (logo.frames.len(), logo.width, logo.height),
-            (64, 256, 256)
-        );
+        assert_eq!((logo.frames.len(), logo.width, logo.height), (64, 256, 256));
         assert!((logo.fps - 60.0).abs() < 0.01);
-        let alpha: Vec<u8> = logo.frames[20]
-            .iter()
-            .skip(3)
-            .step_by(4)
-            .copied()
-            .collect();
-        let transparent = alpha
-            .iter()
-            .filter(|a| **a == 0)
-            .count();
+        let alpha: Vec<u8> = logo.frames[20].iter().skip(3).step_by(4).copied().collect();
+        let transparent = alpha.iter().filter(|a| **a == 0).count();
 
         assert!(
             transparent > alpha.len() / 2,

@@ -1,29 +1,12 @@
+use crate::icon_handle::IconPath;
+use crate::icon_handle;
+use crate::svg_icon;
+use skia_safe::surfaces;
+use skia_safe::{Canvas, ClipOp, Color, Font, Image, Matrix, Paint, RRect, Rect, Typeface};
 use std::rc;
 
-use skia_safe::{
-    Canvas,
-    ClipOp,
-    Color,
-    Font,
-    Image,
-    Matrix,
-    Paint,
-    RRect,
-    Rect,
-    Typeface,
-    surfaces,
-};
-
-use crate::{
-    icon_handle,
-    icon_handle::IconPath,
-    style::ComputedStyle,
-    svg_icon,
-    widget::{
-        AbsoluteRect,
-        Widget,
-    },
-};
+use crate::style::ComputedStyle;
+use crate::widget::{AbsoluteRect, Widget};
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum AvatarShape {
@@ -57,8 +40,8 @@ pub fn draw_fallback_icon(
     let scale = rect.width * width_fraction / glyph.width();
     let (cx, cy) = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
     let mut matrix = Matrix::translate((
-        glyph.center_x().mul_add(-scale, cx),
-        glyph.center_y().mul_add(-scale, cy),
+        cx - glyph.center_x() * scale,
+        cy - glyph.center_y() * scale,
     ));
     matrix.pre_scale((scale, scale), None);
     canvas.save();
@@ -68,12 +51,7 @@ pub fn draw_fallback_icon(
 }
 
 /// A square avatar image: `icon` on `background`, with the same drawing the widget uses.
-#[must_use]
-pub fn render_fallback_avatar(
-    background: Color,
-    icon: FallbackIcon,
-    size: i32,
-) -> Option<Image> {
+pub fn render_fallback_avatar(background: Color, icon: FallbackIcon, size: i32) -> Option<Image> {
     let mut surface = surfaces::raster_n32_premul((size, size))?;
     let canvas = surface.canvas();
     canvas.clear(background);
@@ -100,7 +78,7 @@ pub struct AvatarWidget {
     typeface: Typeface,
     shape: AvatarShape,
     status_cutout: Option<StatusCutout>,
-    fallback_icon: Option<(rc::Rc<svg_icon::ParsedSvg>, f32)>,
+    fallback_icon: Option<(Option<&'static str>, rc::Rc<svg_icon::ParsedSvg>, f32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -167,78 +145,51 @@ impl AvatarWidget {
         }
     }
 
-    #[must_use]
-    pub fn with_fallback_icon(
-        mut self,
-        icon: Option<FallbackIcon>,
-    ) -> Self {
+    pub fn with_fallback_icon(mut self, icon: Option<FallbackIcon>) -> Self {
         self.fallback_icon = icon.and_then(|icon| {
-            IconPath::art(&icon.path).map(|art| (art, icon.width_fraction))
+            let art = icon
+                .path
+                .vector_art()
+                .or_else(|| icon.path.art())?;
+            Some((icon.path.raster_name(), art, icon.width_fraction))
         });
         self
     }
 
-    #[must_use]
-    pub const fn with_status_cutout(
-        mut self,
-        cutout: Option<StatusCutout>,
-    ) -> Self {
+    pub fn with_status_cutout(mut self, cutout: Option<StatusCutout>) -> Self {
         self.status_cutout = cutout;
         self
     }
 
-    pub fn set_image(
-        &mut self,
-        image: Image,
-    ) {
+    pub fn set_image(&mut self, image: Image) {
         self.image = Some(image);
     }
 }
 
 impl Widget for AvatarWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, _style: &ComputedStyle) {
         let bounds = Rect::from_xywh(rect.x, rect.y, rect.width, rect.height);
         let radius = match self.shape {
             AvatarShape::Circle => rect.width.min(rect.height) / 2.0,
-            AvatarShape::RoundedSquare(fraction) => {
-                rect.width.min(rect.height) * fraction
-            }
+            AvatarShape::RoundedSquare(fraction) => rect.width.min(rect.height) * fraction,
             AvatarShape::Squircle => 0.0,
         };
 
         canvas.save();
         if self.shape == AvatarShape::Squircle {
-            canvas.clip_path(
-                &super::container::squircle_path(bounds),
-                None,
-                true,
-            );
+            canvas.clip_path(&super::container::squircle_path(bounds), None, true);
         } else {
-            canvas.clip_rrect(
-                RRect::new_rect_xy(bounds, radius, radius),
-                None,
-                true,
-            );
+            canvas.clip_rrect(RRect::new_rect_xy(bounds, radius, radius), None, true);
         }
         if let Some(cut) = self.status_cutout {
             let size = rect.width.min(rect.height);
             let (cx, cy, r) = (
-                rect.width.mul_add(cut.cx, rect.x),
-                rect.height.mul_add(cut.cy, rect.y),
+                rect.x + rect.width * cut.cx,
+                rect.y + rect.height * cut.cy,
                 size * cut.r,
             );
             canvas.clip_rrect(
-                RRect::new_oval(Rect::from_xywh(
-                    cx - r,
-                    cy - r,
-                    r * 2.0,
-                    r * 2.0,
-                )),
+                RRect::new_oval(Rect::from_xywh(cx - r, cy - r, r * 2.0, r * 2.0)),
                 ClipOp::Difference,
                 true,
             );
@@ -257,8 +208,11 @@ impl Widget for AvatarWidget {
                 bg_paint.set_anti_alias(true);
                 canvas.draw_rect(bounds, &bg_paint);
 
-                if let Some((art, width_fraction)) = &self.fallback_icon {
-                    draw_fallback_icon(canvas, art, rect, *width_fraction);
+                if let Some((raster_name, art, width_fraction)) = &self.fallback_icon {
+                    let art = raster_name
+                        .and_then(icon_handle::resolve_raster)
+                        .unwrap_or_else(|| art.clone());
+                    draw_fallback_icon(canvas, &art, rect, *width_fraction);
                     canvas.restore();
                     return;
                 }
@@ -269,17 +223,11 @@ impl Widget for AvatarWidget {
                 text_paint.set_color(Color::WHITE);
                 text_paint.set_anti_alias(true);
 
-                let (text_width, _) =
-                    font.measure_str(&self.fallback_initial, Some(&text_paint));
+                let (text_width, _) = font.measure_str(&self.fallback_initial, Some(&text_paint));
                 let x = rect.x + (rect.width - text_width) / 2.0;
 
-                let y = font_size.mul_add(0.35, rect.y + rect.height / 2.0);
-                canvas.draw_str(
-                    &self.fallback_initial,
-                    (x, y),
-                    &font,
-                    &text_paint,
-                );
+                let y = rect.y + rect.height / 2.0 + font_size * 0.35;
+                canvas.draw_str(&self.fallback_initial, (x, y), &font, &text_paint);
             }
         }
 

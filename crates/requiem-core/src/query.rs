@@ -1,19 +1,10 @@
-use std::{
-    any,
-    any::Any,
-    collections::HashMap,
-    fmt,
-    future::Future,
-    pin::Pin,
-    sync::{
-        Arc,
-        Mutex,
-    },
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use std::any::Any;
+use std::any;
+use std::collections::HashMap;
+use std::fmt;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use tokio::runtime::Handle;
 
@@ -39,8 +30,7 @@ pub struct QueryResult<T> {
 }
 
 impl<T> QueryResult<T> {
-    #[must_use]
-    pub const fn is_hard_error(&self) -> bool {
+    pub fn is_hard_error(&self) -> bool {
         self.data.is_none() && self.error.is_some()
     }
 }
@@ -53,10 +43,7 @@ pub struct QueryClient {
 }
 
 impl QueryClient {
-    pub fn new(
-        runtime: Handle,
-        on_change: impl Fn() + Send + Sync + 'static,
-    ) -> Self {
+    pub fn new(runtime: Handle, on_change: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             entries: Arc::new(Mutex::new(HashMap::new())),
             runtime,
@@ -75,19 +62,14 @@ impl QueryClient {
         E: fmt::Display,
         Fut: Future<Output = Result<T, E>> + Send + 'static,
     {
-        let mut entries = self
-            .entries
-            .lock()
-            .expect("query cache mutex poisoned");
-        let entry = entries
-            .entry(key.to_string())
-            .or_insert_with(|| Entry {
-                data: None,
-                error: None,
-                updated_at: None,
-                fetching: false,
-                type_name: any::type_name::<T>(),
-            });
+        let mut entries = self.entries.lock().expect("query cache mutex poisoned");
+        let entry = entries.entry(key.to_string()).or_insert_with(|| Entry {
+            data: None,
+            error: None,
+            updated_at: None,
+            fetching: false,
+            type_name: any::type_name::<T>(),
+        });
 
         assert!(
             entry.type_name == any::type_name::<T>(),
@@ -116,10 +98,7 @@ impl QueryClient {
             self.spawn_fetch(key.to_string(), fetch);
         }
 
-        let data = data.map(|any| {
-            any.downcast::<T>()
-                .expect("query entry type checked above")
-        });
+        let data = data.map(|any| any.downcast::<T>().expect("query entry type checked above"));
 
         QueryResult {
             data,
@@ -149,14 +128,8 @@ impl QueryClient {
             .clear();
     }
 
-    pub fn invalidate(
-        &self,
-        key: &str,
-    ) {
-        let mut entries = self
-            .entries
-            .lock()
-            .expect("query cache mutex poisoned");
+    pub fn invalidate(&self, key: &str) {
+        let mut entries = self.entries.lock().expect("query cache mutex poisoned");
         if let Some(entry) = entries.get_mut(key) {
             entry.updated_at = None;
         }
@@ -164,10 +137,7 @@ impl QueryClient {
         (self.on_change)();
     }
 
-    pub fn remove(
-        &self,
-        key: &str,
-    ) {
+    pub fn remove(&self, key: &str) {
         self.entries
             .lock()
             .expect("query cache mutex poisoned")
@@ -175,38 +145,22 @@ impl QueryClient {
         (self.on_change)();
     }
 
-    #[must_use]
-    pub fn peek<T: Send + Sync + 'static>(
-        &self,
-        key: &str,
-    ) -> Option<Arc<T>> {
-        let entries = self
-            .entries
-            .lock()
-            .expect("query cache mutex poisoned");
+    pub fn peek<T: Send + Sync + 'static>(&self, key: &str) -> Option<Arc<T>> {
+        let entries = self.entries.lock().expect("query cache mutex poisoned");
         let entry = entries.get(key)?;
 
         entry.data.clone()?.downcast::<T>().ok()
     }
 
-    pub fn set_data<T: Send + Sync + 'static>(
-        &self,
-        key: &str,
-        value: T,
-    ) {
-        let mut entries = self
-            .entries
-            .lock()
-            .expect("query cache mutex poisoned");
-        let entry = entries
-            .entry(key.to_string())
-            .or_insert_with(|| Entry {
-                data: None,
-                error: None,
-                updated_at: None,
-                fetching: false,
-                type_name: any::type_name::<T>(),
-            });
+    pub fn set_data<T: Send + Sync + 'static>(&self, key: &str, value: T) {
+        let mut entries = self.entries.lock().expect("query cache mutex poisoned");
+        let entry = entries.entry(key.to_string()).or_insert_with(|| Entry {
+            data: None,
+            error: None,
+            updated_at: None,
+            fetching: false,
+            type_name: any::type_name::<T>(),
+        });
         assert!(
             entry.type_name == any::type_name::<T>(),
             "query key {key:?} holds {} but is being set as {} — one key must always map to one type",
@@ -231,14 +185,12 @@ impl QueryClient {
         let entries = self.entries.clone();
         let on_change = self.on_change.clone();
 
-        self.spawn_boxed(async move {
+        self.runtime.spawn(async move {
             if let Err(err) = mutation().await {
                 log::warn!("mutation failed: {err}");
             }
             {
-                let mut entries = entries
-                    .lock()
-                    .expect("query cache mutex poisoned");
+                let mut entries = entries.lock().expect("query cache mutex poisoned");
                 for key in &invalidates {
                     if let Some(entry) = entries.get_mut(key) {
                         entry.updated_at = None;
@@ -249,20 +201,8 @@ impl QueryClient {
         });
     }
 
-    /// improve compile times by avoiding the monomorphization of [`Handle::spawn`] for every query
-    fn spawn_boxed(
-        &self,
-        task: impl Future<Output = ()> + Send + 'static,
-    ) {
-        let task: Pin<Box<dyn Future<Output = ()> + Send>> = Box::pin(task);
-        self.runtime.spawn(task);
-    }
-
-    fn spawn_fetch<T, Fut, E>(
-        &self,
-        key: String,
-        fetch: impl FnOnce() -> Fut + Send + 'static,
-    ) where
+    fn spawn_fetch<T, Fut, E>(&self, key: String, fetch: impl FnOnce() -> Fut + Send + 'static)
+    where
         T: Send + Sync + 'static,
         E: fmt::Display,
         Fut: Future<Output = Result<T, E>> + Send + 'static,
@@ -270,22 +210,18 @@ impl QueryClient {
         let entries = self.entries.clone();
         let on_change = self.on_change.clone();
 
-        self.spawn_boxed(async move {
+        self.runtime.spawn(async move {
             let outcome = fetch().await;
 
             {
-                let mut entries = entries
-                    .lock()
-                    .expect("query cache mutex poisoned");
-                let entry = entries
-                    .entry(key.clone())
-                    .or_insert_with(|| Entry {
-                        data: None,
-                        error: None,
-                        updated_at: None,
-                        fetching: false,
-                        type_name: any::type_name::<T>(),
-                    });
+                let mut entries = entries.lock().expect("query cache mutex poisoned");
+                let entry = entries.entry(key.clone()).or_insert_with(|| Entry {
+                    data: None,
+                    error: None,
+                    updated_at: None,
+                    fetching: false,
+                    type_name: any::type_name::<T>(),
+                });
                 entry.fetching = false;
 
                 entry.updated_at = Some(Instant::now());
@@ -309,14 +245,10 @@ impl QueryClient {
 #[cfg(test)]
 mod tests {
     use std::thread;
-
-    use tokio::{
-        runtime,
-        runtime::Builder,
-        time,
-    };
-
     use super::*;
+    use tokio::runtime::Builder;
+    use tokio::runtime;
+    use tokio::time;
 
     fn client() -> (runtime::Runtime, QueryClient) {
         let runtime = Builder::new_multi_thread()
@@ -328,20 +260,12 @@ mod tests {
         (runtime, client)
     }
 
-    fn settled(
-        client: &QueryClient,
-        key: &str,
-    ) -> bool {
+    fn settled(client: &QueryClient, key: &str) -> bool {
         let entries = client.entries.lock().expect("mutex");
-        entries
-            .get(key)
-            .is_some_and(|e| !e.fetching)
+        entries.get(key).is_some_and(|e| !e.fetching)
     }
 
-    fn wait_settled(
-        client: &QueryClient,
-        key: &str,
-    ) {
+    fn wait_settled(client: &QueryClient, key: &str) {
         for _ in 0..200 {
             if settled(client, key) {
                 return;
@@ -363,21 +287,13 @@ mod tests {
             }
         };
 
-        let first = client.query::<u32, _, String>(
-            "k",
-            DEFAULT_STALE_TIME,
-            spawn(calls.clone()),
-        );
+        let first = client.query::<u32, _, String>("k", DEFAULT_STALE_TIME, spawn(calls.clone()));
         assert!(first.is_loading, "first read has no data yet");
         assert!(first.data.is_none());
 
         wait_settled(&client, "k");
 
-        let second = client.query::<u32, _, String>(
-            "k",
-            DEFAULT_STALE_TIME,
-            spawn(calls.clone()),
-        );
+        let second = client.query::<u32, _, String>("k", DEFAULT_STALE_TIME, spawn(calls.clone()));
         assert_eq!(second.data.as_deref(), Some(&7));
         assert!(!second.is_loading);
         assert!(!second.is_fetching, "fresh data must not trigger a refetch");
@@ -395,15 +311,11 @@ mod tests {
 
         for _ in 0..25 {
             let calls = calls.clone();
-            let _ = client.query::<u32, _, String>(
-                "k",
-                DEFAULT_STALE_TIME,
-                move || async move {
-                    time::sleep(Duration::from_millis(60)).await;
-                    *calls.lock().expect("mutex") += 1;
-                    Ok::<_, String>(1_u32)
-                },
-            );
+            let _ = client.query::<u32, _, String>("k", DEFAULT_STALE_TIME, move || async move {
+                time::sleep(Duration::from_millis(60)).await;
+                *calls.lock().expect("mutex") += 1;
+                Ok::<_, String>(1_u32)
+            });
         }
         wait_settled(&client, "k");
         assert_eq!(
@@ -424,18 +336,10 @@ mod tests {
             }
         };
 
-        let _ = client.query::<u32, _, String>(
-            "k",
-            Duration::ZERO,
-            spawn(calls.clone()),
-        );
+        let _ = client.query::<u32, _, String>("k", Duration::ZERO, spawn(calls.clone()));
         wait_settled(&client, "k");
 
-        let again = client.query::<u32, _, String>(
-            "k",
-            Duration::ZERO,
-            spawn(calls.clone()),
-        );
+        let again = client.query::<u32, _, String>("k", Duration::ZERO, spawn(calls.clone()));
         assert_eq!(
             again.data.as_deref(),
             Some(&9),
@@ -461,18 +365,10 @@ mod tests {
             }
         };
 
-        let _ = client.query::<u32, _, String>(
-            "k",
-            DEFAULT_STALE_TIME,
-            spawn(calls.clone()),
-        );
+        let _ = client.query::<u32, _, String>("k", DEFAULT_STALE_TIME, spawn(calls.clone()));
         wait_settled(&client, "k");
 
-        let result = client.query::<u32, _, String>(
-            "k",
-            DEFAULT_STALE_TIME,
-            spawn(calls.clone()),
-        );
+        let result = client.query::<u32, _, String>("k", DEFAULT_STALE_TIME, spawn(calls.clone()));
         assert_eq!(result.error.as_deref(), Some("boom"));
         assert!(result.is_hard_error(), "no cached value to fall back on");
         assert!(
@@ -495,19 +391,11 @@ mod tests {
             }
         };
 
-        let _ = client.query::<u32, _, String>(
-            "k",
-            DEFAULT_STALE_TIME,
-            spawn(next.clone()),
-        );
+        let _ = client.query::<u32, _, String>("k", DEFAULT_STALE_TIME, spawn(next.clone()));
         wait_settled(&client, "k");
         client.invalidate("k");
 
-        let during = client.query::<u32, _, String>(
-            "k",
-            DEFAULT_STALE_TIME,
-            spawn(next.clone()),
-        );
+        let during = client.query::<u32, _, String>("k", DEFAULT_STALE_TIME, spawn(next.clone()));
         assert_eq!(
             during.data.as_deref(),
             Some(&1),
@@ -515,11 +403,7 @@ mod tests {
         );
         wait_settled(&client, "k");
 
-        let after = client.query::<u32, _, String>(
-            "k",
-            DEFAULT_STALE_TIME,
-            spawn(next),
-        );
+        let after = client.query::<u32, _, String>("k", DEFAULT_STALE_TIME, spawn(next.clone()));
         assert_eq!(
             after.data.as_deref(),
             Some(&2),
@@ -530,17 +414,13 @@ mod tests {
     #[test]
     fn remove_clears_cached_data_entirely() {
         let (_rt, client) = client();
-        let _ =
-            client.query::<u32, _, String>("k", DEFAULT_STALE_TIME, || async {
-                Ok::<_, String>(5_u32)
-            });
+        let _ = client
+            .query::<u32, _, String>("k", DEFAULT_STALE_TIME, || async { Ok::<_, String>(5_u32) });
         wait_settled(&client, "k");
         client.remove("k");
 
-        let after =
-            client.query::<u32, _, String>("k", DEFAULT_STALE_TIME, || async {
-                Ok::<_, String>(5_u32)
-            });
+        let after = client
+            .query::<u32, _, String>("k", DEFAULT_STALE_TIME, || async { Ok::<_, String>(5_u32) });
         assert!(
             after.data.is_none(),
             "remove drops the value, unlike invalidate"

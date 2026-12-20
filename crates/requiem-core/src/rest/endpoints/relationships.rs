@@ -1,12 +1,7 @@
-use super::super::{
-    HttpClient,
-    RequestExtras,
-    RestError,
-};
-use crate::models::{
-    Id,
-    id::marker::UserMarker,
-};
+use crate::models::Id;
+use crate::models::id::marker::UserMarker;
+
+use super::super::{HttpClient, RequestExtras, RestError};
 
 pub const FRIEND: u8 = 1;
 pub const BLOCKED: u8 = 2;
@@ -27,8 +22,7 @@ pub mod location {
 
     pub const GROUP_DM_USER_CONTEXT_MENU: &str = "GroupDMUserContextMenu";
 
-    pub const GUILD_CHANNEL_USER_CONTEXT_MENU: &str =
-        "GuildChannelUserContextMenu";
+    pub const GUILD_CHANNEL_USER_CONTEXT_MENU: &str = "GuildChannelUserContextMenu";
 
     pub const PROFILE_POPOUT: &str = "user profile popout";
 
@@ -51,7 +45,8 @@ pub async fn send_friend_request_by_username(
     http: &HttpClient,
     username: &str,
 ) -> Result<(), String> {
-    let body = serde_json::json!({ "username": username, "discriminator": serde_json::Value::Null });
+    let body =
+        serde_json::json!({ "username": username, "discriminator": serde_json::Value::Null });
     let extras = RequestExtras::context(location::ADD_FRIEND);
     match http
         .request_with(

@@ -1,12 +1,7 @@
-use std::{
-    collections,
-    collections::HashMap,
-};
+use std::collections::HashMap;
 
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
+use std::collections;
 
 pub const SCHEMA: u32 = 2;
 
@@ -40,11 +35,7 @@ pub struct BuildRef {
 }
 
 impl BuildRef {
-    #[must_use]
-    pub fn new(
-        build_id: &str,
-        build_number: Option<u64>,
-    ) -> Self {
+    pub fn new(build_id: &str, build_number: Option<u64>) -> Self {
         Self {
             build_id: build_id.to_string(),
             build_number,
@@ -52,14 +43,14 @@ impl BuildRef {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChunkRef {
     pub url: String,
     pub sha256: String,
     pub size: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub name: String,
 
@@ -68,7 +59,7 @@ pub struct Entry {
     pub kind: EntryKind,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EntryKind {
     File {
@@ -92,22 +83,12 @@ pub enum EntryKind {
 }
 
 impl Manifest {
-    #[must_use]
-    pub fn entry(
-        &self,
-        name: &str,
-    ) -> Option<&Entry> {
-        self.entries
-            .iter()
-            .find(|e| e.name == name)
+    pub fn entry(&self, name: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.name == name)
     }
 
-    #[must_use]
-    pub fn compose(
-        base: &Self,
-        overlay: &Self,
-    ) -> Self {
-        let mut out = Self {
+    pub fn compose(base: &Manifest, overlay: &Manifest) -> Manifest {
+        let mut out = Manifest {
             schema: SCHEMA,
             client: overlay.client.clone(),
             asset_base: overlay.asset_base.clone(),
@@ -117,31 +98,23 @@ impl Manifest {
         };
         let mut builds: HashMap<String, u32> = HashMap::new();
         let mut chunks: HashMap<String, u32> = HashMap::new();
-        let overridden: collections::HashSet<&str> = overlay
-            .entries
-            .iter()
-            .map(|e| e.name.as_str())
-            .collect();
+        let overridden: collections::HashSet<&str> =
+            overlay.entries.iter().map(|e| e.name.as_str()).collect();
 
-        let mut add = |source: &Self, entry: &Entry, out: &mut Self| {
+        let mut add = |source: &Manifest, entry: &Entry, out: &mut Manifest| {
             let build = &source.builds[entry.build as usize];
-            let build_index = *builds
-                .entry(build.build_id.clone())
-                .or_insert_with(|| {
-                    out.builds.push(build.clone());
-                    (out.builds.len() - 1) as u32
-                });
+            let build_index = *builds.entry(build.build_id.clone()).or_insert_with(|| {
+                out.builds.push(build.clone());
+                (out.builds.len() - 1) as u32
+            });
             let mut kind = entry.kind.clone();
-            if let EntryKind::SvgComponent { chunk, .. }
-            | EntryKind::Text { chunk, .. } = &mut kind
+            if let EntryKind::SvgComponent { chunk, .. } | EntryKind::Text { chunk, .. } = &mut kind
             {
                 let source_chunk = &source.chunks[*chunk as usize];
-                *chunk = *chunks
-                    .entry(source_chunk.url.clone())
-                    .or_insert_with(|| {
-                        out.chunks.push(source_chunk.clone());
-                        (out.chunks.len() - 1) as u32
-                    });
+                *chunk = *chunks.entry(source_chunk.url.clone()).or_insert_with(|| {
+                    out.chunks.push(source_chunk.clone());
+                    (out.chunks.len() - 1) as u32
+                });
             }
             out.entries.push(Entry {
                 name: entry.name.clone(),
@@ -167,10 +140,7 @@ impl Manifest {
 mod tests {
     use super::*;
 
-    fn manifest(
-        build: &str,
-        entries: &[(&str, u32)],
-    ) -> Manifest {
+    fn manifest(build: &str, entries: &[(&str, u32)]) -> Manifest {
         Manifest {
             schema: SCHEMA,
             client: ClientInfo {
@@ -222,11 +192,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["old", "new"]
         );
-        let names: Vec<_> = merged
-            .entries
-            .iter()
-            .map(|e| e.name.as_str())
-            .collect();
+        let names: Vec<_> = merged.entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["a", "b", "c"]);
 
         let a = merged.entry("a").unwrap();
@@ -246,9 +212,7 @@ mod tests {
             1
         );
         let chunk_of = |n: &str| match merged.entry(n).unwrap().kind {
-            EntryKind::Text { chunk, .. } => merged.chunks[chunk as usize]
-                .url
-                .clone(),
+            EntryKind::Text { chunk, .. } => merged.chunks[chunk as usize].url.clone(),
             _ => unreachable!(),
         };
         assert_eq!(chunk_of("c"), "https://d/assets/shared.js");

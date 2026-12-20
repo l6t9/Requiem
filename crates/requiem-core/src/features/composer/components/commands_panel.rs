@@ -1,33 +1,30 @@
-use std::cell::{
-    Cell,
-    RefCell,
-};
+use crate::ui::built_in_commands;
+use crate::ui::classes::commands_panel as cls;
+use crate::ui::command_composer;
+use crate::ui::slash_commands;
+use requiem_ui::colors;
+use requiem_ui::components::AvatarProps;
+use requiem_ui::components;
+use requiem_ui::widget::primitives::AvatarShape;
+use requiem_ui::widget;
+use std::cell::Cell;
+use std::cell::RefCell;
 
-use requiem_ui::{
-    colors::{self, TEXT_DEFAULT, TEXT_STRONG, TEXT_SUBTLE}, components::{self, Anchor, AvatarProps, ButtonProps, ButtonVariant, PopoverAlign, PopoverProps, PopoverSide, ScrollViewProps, TextProps, TextVariant, div}, event::NamedKey, icons::ANGLE_BRACKETS, node::Node, signal::{
-        Signal, signal,
-    }, widget::{self, primitives::AvatarShape},
+use requiem_ui::colors::{TEXT_DEFAULT, TEXT_STRONG, TEXT_SUBTLE};
+use requiem_ui::components::{
+    Anchor, ButtonProps, ButtonVariant, PopoverAlign, PopoverProps, PopoverSide, ScrollViewProps,
+    TextProps, TextVariant, div,
 };
+use requiem_ui::event::NamedKey;
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Signal, signal};
 
-use crate::{
-    models::{
-        Channel,
-        Id,
-        application_command::{
-            CommandApp,
-            CommandEntry,
-        },
-        id::marker::ChannelMarker,
-    },
-    ui::{
-        Fonts,
-        built_in_commands,
-        classes::commands_panel as cls,
-        command_composer,
-        context_menus::MenuEnv,
-        slash_commands,
-    },
-};
+use crate::models::application_command::{CommandApp, CommandEntry};
+use crate::models::id::marker::ChannelMarker;
+use crate::models::{Channel, Id};
+use crate::ui::Fonts;
+use crate::ui::context_menus::MenuEnv;
+use requiem_ui::icons::ANGLE_BRACKETS;
 
 const ROW_HEIGHT: f32 = 56.0;
 const HEADER_HEIGHT: f32 = 32.0;
@@ -67,10 +64,7 @@ thread_local! {
     static SHOWN: RefCell<Vec<Row>> = const { RefCell::new(Vec::new()) };
 }
 
-pub fn set_text(
-    channel: Id<ChannelMarker>,
-    text: &str,
-) {
+pub fn set_text(channel: Id<ChannelMarker>, text: &str) {
     let next = text
         .strip_prefix('/')
         .map(|rest| (channel, rest.to_string()));
@@ -84,24 +78,18 @@ pub fn set_text(
 }
 
 pub fn dismiss() {
-    if QUERY.with(Signal::peek).is_some() {
+    if QUERY.with(|q| q.peek()).is_some() {
         QUERY.with(|q| q.set(None));
     }
 }
 
-fn sections(
-    env: &MenuEnv,
-    channel: &Channel,
-    query: &str,
-) -> Vec<Section> {
+fn sections(env: &MenuEnv, channel: &Channel, query: &str) -> Vec<Section> {
     let query = query.to_lowercase();
 
     let matches = |name: &str| {
         let name = name.to_lowercase();
         name.starts_with(&query)
-            || name
-                .split(' ')
-                .any(|word| word.starts_with(&query))
+            || name.split(' ').any(|word| word.starts_with(&query))
             || name.contains(&format!(" {query}"))
     };
     let mut sections: Vec<Section> = Vec::new();
@@ -112,10 +100,7 @@ fn sections(
             let mut entries: Vec<CommandEntry> = index
                 .entries()
                 .into_iter()
-                .filter(|entry| {
-                    entry.command.application_id == app.id
-                        && matches(&entry.display())
-                })
+                .filter(|entry| entry.command.application_id == app.id && matches(&entry.display()))
                 .collect();
             entries.sort_by_key(|entry| entry.display().to_lowercase());
             let rows: Vec<Row> = entries
@@ -127,17 +112,13 @@ fn sections(
                     required: entry
                         .options
                         .iter()
-                        .filter(|o| {
-                            o.required && !slash_commands::is_structural(o)
-                        })
+                        .filter(|o| o.required && !slash_commands::is_structural(o))
                         .map(|o| o.name.clone())
                         .collect(),
                     optional: entry
                         .options
                         .iter()
-                        .filter(|o| {
-                            !o.required && !slash_commands::is_structural(o)
-                        })
+                        .filter(|o| !o.required && !slash_commands::is_structural(o))
                         .count(),
                     action: Action::Begin(Box::new(entry), Some(app.clone())),
                 })
@@ -159,24 +140,20 @@ fn sections(
         .map(|entry| Row {
             title: format!("/{}", entry.display()),
             description: entry.description.clone(),
-            source: requiem_i18n::t!("commands-panel-built-in"),
+            source: requiem_i18n::t!("commands-panel-built-in").to_string(),
             required: entry
                 .options
                 .iter()
                 .filter(|o| o.required)
                 .map(|o| o.name.clone())
                 .collect(),
-            optional: entry
-                .options
-                .iter()
-                .filter(|o| !o.required)
-                .count(),
+            optional: entry.options.iter().filter(|o| !o.required).count(),
             action: Action::Begin(Box::new(entry), None),
         })
         .collect();
     if !built_in.is_empty() {
         sections.push(Section {
-            name: requiem_i18n::t!("commands-panel-built-in"),
+            name: requiem_i18n::t!("commands-panel-built-in").to_string(),
             app: None,
             rows: built_in,
         });
@@ -184,11 +161,7 @@ fn sections(
     sections
 }
 
-fn choose(
-    env: &MenuEnv,
-    channel: &Channel,
-    row: &Row,
-) {
+fn choose(env: &MenuEnv, channel: &Channel, row: &Row) {
     QUERY.with(|q| q.set(None));
     match &row.action {
         Action::Begin(entry, app) => {
@@ -198,15 +171,9 @@ fn choose(
     }
 }
 
-#[must_use]
-pub fn handle_key(
-    env: &MenuEnv,
-    channel: &Channel,
-    key: NamedKey,
-    shift: bool,
-) -> bool {
+pub fn handle_key(env: &MenuEnv, channel: &Channel, key: NamedKey, shift: bool) -> bool {
     if QUERY
-        .with(Signal::peek)
+        .with(|q| q.peek())
         .is_none_or(|(id, _)| id != channel.id)
     {
         return false;
@@ -215,13 +182,11 @@ pub fn handle_key(
     if rows.is_empty() {
         return false;
     }
-    let selected = SELECTED
-        .with(Signal::peek)
-        .min(rows.len() - 1);
+    let selected = SELECTED.with(|s| s.peek()).min(rows.len() - 1);
     let move_to = |index: usize| {
         SELECTED.with(|s| s.set(index));
         let top = row_top(&rows_by_section(&rows), index);
-        let current = SCROLL_NOW.with(Cell::get);
+        let current = SCROLL_NOW.with(|s| s.get());
         let wanted = if top < current {
             Some(top)
         } else if top + ROW_HEIGHT > current + VIEWPORT {
@@ -268,18 +233,15 @@ fn rows_by_section(rows: &[Row]) -> Vec<usize> {
     sizes
 }
 
-fn row_top(
-    sizes: &[usize],
-    index: usize,
-) -> f32 {
+fn row_top(sizes: &[usize], index: usize) -> f32 {
     let mut remaining = index;
     let mut top = 0.0;
     for size in sizes {
         top += HEADER_HEIGHT;
         if remaining < *size {
-            return (remaining as f32).mul_add(ROW_HEIGHT, top);
+            return top + remaining as f32 * ROW_HEIGHT;
         }
-        top += (*size as f32).mul_add(ROW_HEIGHT, SECTION_GAP);
+        top += *size as f32 * ROW_HEIGHT + SECTION_GAP;
         remaining -= *size;
     }
     top
@@ -289,15 +251,13 @@ fn slash_glyph(class: &'static str) -> Node {
     components::icon(ANGLE_BRACKETS, TEXT_DEFAULT).class(class)
 }
 
-#[must_use]
 pub fn panel(
     env: &MenuEnv,
     channel: &Channel,
     fonts: &Fonts,
     frame: Signal<widget::AbsoluteRect>,
 ) -> Node {
-    let (env, channel, fonts) =
-        (env.clone(), channel.clone(), fonts.typeface.clone());
+    let (env, channel, fonts) = (env.clone(), channel.clone(), fonts.typeface.clone());
     Node::reactive(move || {
         let Some((id, query)) = QUERY.with(Signal::get) else {
             return div();
@@ -314,9 +274,7 @@ pub fn panel(
         if flat.is_empty() {
             return div();
         }
-        let selected = SELECTED
-            .with(Signal::get)
-            .min(flat.len() - 1);
+        let selected = SELECTED.with(Signal::get).min(flat.len() - 1);
         let scroll = SCROLL.with(Signal::get);
 
         let icon_of = |app: &Option<CommandApp>, class: &'static str| -> Node {
@@ -327,10 +285,10 @@ pub fn panel(
             if let Some(image) = app
                 .as_ref()
                 .and_then(|app| {
-                    Some(env.backend.app_icon_url(
-                        &app.id.to_string(),
-                        app.icon.as_deref()?,
-                    ))
+                    Some(
+                        env.backend
+                            .app_icon_url(&app.id.to_string(), app.icon.as_deref()?),
+                    )
                 })
                 .and_then(|url| env.images.get_or_decode_image(&url))
             {
@@ -344,8 +302,7 @@ pub fn panel(
         let mut index = 0;
         let mut first_in_section = Vec::new();
         for (section_index, section) in sections.iter().enumerate() {
-            let owns_selection =
-                (index..index + section.rows.len()).contains(&selected);
+            let owns_selection = (index..index + section.rows.len()).contains(&selected);
             first_in_section.push(index);
             if section_index > 0 && section.app.is_none() {
                 rail = rail.child(div().class(cls::CMD_RAIL_DIVIDER));
@@ -354,9 +311,7 @@ pub fn panel(
                 Some(_) => icon_of(&section.app, cls::CMD_RAIL_ICON),
                 None => slash_glyph(cls::CMD_RAIL_GLYPH),
             };
-            let mut item = div()
-                .class(cls::CMD_RAIL_ITEM)
-                .child(glyph);
+            let mut item = div().class(cls::CMD_RAIL_ITEM).child(glyph);
             if owns_selection {
                 item = item.class(cls::CMD_RAIL_ITEM_SELECTED);
             }
@@ -377,53 +332,39 @@ pub fn panel(
                 None => slash_glyph(cls::CMD_SECTION_ICON),
             };
             let mut block = div().class(cls::CMD_SECTION).child(
-                div()
-                    .class(cls::CMD_SECTION_HEADER)
-                    .children([
-                        header_icon,
-                        TextProps::styled(
-                            section.name.clone(),
-                            TextVariant::TEXT_SM_SEMIBOLD,
-                        )
+                div().class(cls::CMD_SECTION_HEADER).children([
+                    header_icon,
+                    TextProps::styled(section.name.clone(), TextVariant::TEXT_SM_SEMIBOLD)
                         .line_height(18.0_f32)
                         .color(TEXT_DEFAULT)
                         .line_clamp(1_u32)
                         .build(),
-                    ]),
+                ]),
             );
             for row in &section.rows {
                 let is_selected = index == selected;
                 let mut usage = div().class(cls::CMD_ROW_USAGE).child(
-                    TextProps::styled(
-                        row.title.clone(),
-                        TextVariant::TEXT_MD_MEDIUM,
-                    )
-                    .line_height(20.0_f32)
-                    .color(TEXT_STRONG)
-                    .build(),
+                    TextProps::styled(row.title.clone(), TextVariant::TEXT_MD_MEDIUM)
+                        .line_height(20.0_f32)
+                        .color(TEXT_STRONG)
+                        .build(),
                 );
                 if is_selected {
                     for name in &row.required {
                         usage = usage.child(
                             div().class(cls::CMD_ROW_OPTION).child(
-                                TextProps::styled(
-                                    name.clone(),
-                                    TextVariant::TEXT_SM_NORMAL,
-                                )
-                                .line_height(18.0_f32)
-                                .color(TEXT_STRONG)
-                                .build(),
+                                TextProps::styled(name.clone(), TextVariant::TEXT_SM_NORMAL)
+                                    .line_height(18.0_f32)
+                                    .color(TEXT_STRONG)
+                                    .build(),
                             ),
                         );
                     }
                     if row.optional > 0 {
                         usage = usage.child(
                             TextProps::styled(
-                                requiem_i18n::t!(
-                                    "commands-panel-optional",
-                                    count = row.optional
-                                )
-                                ,
+                                requiem_i18n::t!("commands-panel-optional", count = row.optional)
+                                    .to_string(),
                                 TextVariant::TEXT_SM_NORMAL,
                             )
                             .line_height(18.0_f32)
@@ -433,37 +374,27 @@ pub fn panel(
                         );
                     }
                 }
-                let info = div()
-                    .class(cls::CMD_ROW_INFO)
-                    .children([
-                        usage,
-                        TextProps::styled(
-                            row.description.clone(),
-                            TextVariant::TEXT_XS_NORMAL,
-                        )
+                let info = div().class(cls::CMD_ROW_INFO).children([
+                    usage,
+                    TextProps::styled(row.description.clone(), TextVariant::TEXT_XS_NORMAL)
                         .line_height(16.0_f32)
                         .color(TEXT_SUBTLE)
                         .line_clamp(1_u32)
                         .build()
                         .class(cls::CMD_ROW_DESCRIPTION),
-                    ]);
-                let source = TextProps::styled(
-                    row.source.clone(),
-                    TextVariant::TEXT_XS_NORMAL,
-                )
-                .line_height(16.0_f32)
-                .color(TEXT_SUBTLE)
-                .line_clamp(1_u32)
-                .build()
-                .class(cls::CMD_ROW_SOURCE);
+                ]);
+                let source = TextProps::styled(row.source.clone(), TextVariant::TEXT_XS_NORMAL)
+                    .line_height(16.0_f32)
+                    .color(TEXT_SUBTLE)
+                    .line_clamp(1_u32)
+                    .build()
+                    .class(cls::CMD_ROW_SOURCE);
                 let (pick_env, pick_channel, pick_row) =
                     (env.clone(), channel.clone(), row.clone());
                 let mut button = ButtonProps::default()
                     .variant(ButtonVariant::Bare)
                     .extra_classes(vec![cls::CMD_ROW.to_string()])
-                    .on_click(move || {
-                        choose(&pick_env, &pick_channel, &pick_row);
-                    })
+                    .on_click(move || choose(&pick_env, &pick_channel, &pick_row))
                     .build()
                     .children([info, source]);
                 if is_selected {
@@ -494,9 +425,7 @@ pub fn panel(
             .style(format!("width: {}px", target.width));
         let scroller = ScrollViewProps::default()
             .initial_offset_y(scroll)
-            .on_scroll(|offset: f32, _max: f32| {
-                SCROLL_NOW.with(|s| s.set(offset));
-            })
+            .on_scroll(|offset: f32, _max: f32| SCROLL_NOW.with(|s| s.set(offset)))
             .build()
             .class(cls::CMD_SCROLLER)
             .child(list);

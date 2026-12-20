@@ -1,20 +1,12 @@
-use std::{
-    env,
-    fs,
-    path::PathBuf,
-    process,
-    sync::OnceLock,
-};
+use requiem_ui::icon_handle;
+use requiem_ui::icons;
+use std::env;
+use std::fs;
+use std::path::PathBuf;
+use std::process;
+use std::sync::OnceLock;
 
-use requiem_asset_store::{
-    AssetStore,
-    Manifest,
-    ManifestSource,
-};
-use requiem_ui::{
-    icon_handle,
-    icons,
-};
+use requiem_asset_store::{AssetStore, Manifest, ManifestSource};
 
 const MANIFEST: &str = include_str!("../../../assets/manifest.json");
 
@@ -22,11 +14,11 @@ pub fn install() -> bool {
     static INSTALLED: OnceLock<bool> = OnceLock::new();
     *INSTALLED.get_or_init(|| {
         build()
-            .is_some_and(|store| requiem_asset_store::install(store).is_ok())
+            .map(|store| requiem_asset_store::install(store).is_ok())
+            .unwrap_or(false)
             && {
                 icons::install_resolver(|name| {
-                    requiem_asset_store::get()
-                        .and_then(|store| store.text(name))
+                    requiem_asset_store::get().and_then(|store| store.text(name))
                 });
                 icon_handle::install_svg_resolver(|name| {
                     requiem_asset_store::get().and_then(|store| store.svg(name))
@@ -37,10 +29,11 @@ pub fn install() -> bool {
 }
 
 fn build() -> Option<AssetStore> {
-    let cache = env::var_os("REQUIEM_BUILD_CACHE").map_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.cache/discord-builds")
-        }, PathBuf::from);
+    let cache = env::var_os("REQUIEM_BUILD_CACHE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.cache/discord-builds")
+        });
     let files = cache.join("files");
     if !files.is_dir() {
         return None;
@@ -52,8 +45,7 @@ fn build() -> Option<AssetStore> {
         .map(|c| fs::read(files.join(c.url.rsplit('/').next()?)).ok())
         .collect::<Option<_>>()?;
 
-    let dir =
-        env::temp_dir().join(format!("requiem-test-assets-{}", process::id()));
+    let dir = env::temp_dir().join(format!("requiem-test-assets-{}", process::id()));
     fs::create_dir_all(dir.join("files")).ok()?;
     for entry in &manifest.entries {
         if let requiem_asset_store::EntryKind::File {
@@ -67,6 +59,5 @@ fn build() -> Option<AssetStore> {
             );
         }
     }
-    AssetStore::from_chunks(manifest, ManifestSource::Embedded, &chunks, dir)
-        .ok()
+    AssetStore::from_chunks(manifest, ManifestSource::Embedded, &chunks, dir).ok()
 }

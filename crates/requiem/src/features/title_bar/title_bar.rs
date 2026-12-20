@@ -1,103 +1,45 @@
-use std::{
-    cell::Cell,
-    rc::Rc,
-    time::{
-        Duration,
-        Instant,
-    },
-};
-
-use requiem_core::{
-    config::BackendConfig,
-    images::ImageCache,
-    models::{
-        Id,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-        },
-    },
-    state::AppState,
-    ui::{
-        Fonts,
-        TEXT_DEFAULT,
-        devtools,
-        inbox,
-    },
-    utils::guild,
-};
-use requiem_ui::{
-    app::{
-        WindowAction,
-        request_window_action,
-    },
-    colors::{
-        GREEN_360,
-        TEXT_MUTED,
-        TEXT_SECONDARY,
-    },
-    components::{
-        Align,
-        AvatarProps,
-        ButtonProps,
-        ButtonVariant,
-        Justify,
-        StackProps,
-        TextProps,
-        TooltipPosition,
-        TooltipProps,
-        avatar,
-        div,
-        icon,
-        text,
-        tooltip,
-    },
-    event::{
-        EventResult,
-        MouseButton,
-        UiEvent,
-    },
-    icons::{
-        ARROW_SMALL_LEFT,
-        ARROW_SMALL_RIGHT,
-        CIRCLE_QUESTION,
-        DOWNLOAD,
-        INBOX,
-        Icon,
-        STAFF_BADGE,
-        WIN_CLOSE,
-        WIN_MAXIMIZE,
-        WIN_MINIMIZE,
-    },
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        WidgetId,
-        WidgetTree,
-        primitives,
-        primitives::AvatarShape,
-    },
-};
+use crate::updater;
+use requiem_core::ui::devtools;
+use requiem_core::ui::inbox;
+use requiem_core::utils::guild;
+use requiem_ui::colors::{GREEN_360, TEXT_MUTED, TEXT_SECONDARY};
+use requiem_ui::components::ButtonVariant;
+use requiem_ui::components::{Align, Justify, StackProps};
+use requiem_ui::icons::Icon;
+use requiem_ui::widget::primitives;
 use requiem_updater::run::State;
-use skia_safe::{
-    Canvas,
-    Color,
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use requiem_core::config::BackendConfig;
+use requiem_core::images::ImageCache;
+use requiem_core::models::Id;
+use requiem_core::models::id::marker::{ChannelMarker, GuildMarker};
+use requiem_core::state::AppState;
+use requiem_core::ui::{Fonts, TEXT_DEFAULT};
+use requiem_ui::app::{WindowAction, request_window_action};
+use requiem_ui::components::{
+    AvatarProps, ButtonProps, TextProps, TooltipPosition, TooltipProps, avatar, div, icon, text,
+    tooltip,
+};
+use requiem_ui::event::{EventResult, MouseButton, UiEvent};
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Signal, signal};
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::widget::primitives::AvatarShape;
+use requiem_ui::widget::{AbsoluteRect, Widget, WidgetId, WidgetTree};
+use skia_safe::{Canvas, Color};
+
+use crate::shell::classes::title_bar as classes;
+use requiem_ui::icons::{
+    ARROW_SMALL_LEFT, ARROW_SMALL_RIGHT, CIRCLE_QUESTION, DOWNLOAD, INBOX, STAFF_BADGE, WIN_CLOSE,
+    WIN_MAXIMIZE, WIN_MINIMIZE,
 };
 
-use crate::{
-    shell::classes::title_bar as classes,
-    updater,
-};
+const FALLBACK_BACKGROUND: Color = Color::from_argb(255, 0x1a, 0x1a, 0x1e);
 
-const FALLBACK_BACKGROUND: Color = Color::from_argb(255, 0x1A, 0x1A, 0x1E);
-
-const INTERACTIVE_TEXT_DISABLED: Color = Color::from_argb(77, 0xAB, 0xAC, 0xB2);
+const INTERACTIVE_TEXT_DISABLED: Color = Color::from_argb(77, 0xab, 0xac, 0xb2);
 
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
@@ -113,18 +55,14 @@ thread_local! {
     static REPLAYING: Cell<bool> = const { Cell::new(false) };
 }
 
-pub fn record_navigation(
-    previous: Option<Id<ChannelMarker>>,
-    next: Id<ChannelMarker>,
-) {
+pub fn record_navigation(previous: Option<Id<ChannelMarker>>, next: Id<ChannelMarker>) {
     if REPLAYING.with(Cell::get) {
         return;
     }
     NAVIGATION.with(|nav| {
         nav.update(|nav| {
             if nav.entries.is_empty() {
-                nav.entries
-                    .extend(previous.filter(|p| *p != next));
+                nav.entries.extend(previous.filter(|p| *p != next));
             } else if nav.entries.get(nav.index) == Some(&next) {
                 return;
             } else {
@@ -146,16 +84,11 @@ pub fn go_forward(on_select_channel: &Rc<dyn Fn(Id<ChannelMarker>)>) {
 
 pub const INBOX_BUTTON_DOM_ID: &str = "inbox-button";
 
-fn navigate(
-    step: isize,
-    on_select_channel: &Rc<dyn Fn(Id<ChannelMarker>)>,
-) {
+fn navigate(step: isize, on_select_channel: &Rc<dyn Fn(Id<ChannelMarker>)>) {
     let target = NAVIGATION.with(|nav| {
         let nav = nav.peek();
         let index = nav.index.checked_add_signed(step)?;
-        nav.entries
-            .get(index)
-            .map(|id| (index, *id))
+        nav.entries.get(index).map(|id| (index, *id))
     });
     let Some((index, channel_id)) = target else {
         return;
@@ -169,23 +102,13 @@ fn navigate(
 struct DragRegion;
 
 impl Widget for DragRegion {
-    fn paint(
-        &self,
-        _canvas: &Canvas,
-        _rect: AbsoluteRect,
-        _style: &ComputedStyle,
-    ) {
-    }
+    fn paint(&self, _canvas: &Canvas, _rect: AbsoluteRect, _style: &ComputedStyle) {}
 
     fn hit_priority(&self) -> bool {
         true
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         let UiEvent::MouseDown {
             button: MouseButton::Left,
             ..
@@ -212,17 +135,13 @@ thread_local! {
     static LAST_PRESS: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-fn icon_button(
-    classes: &[&'static str],
-    glyph: Node,
-    on_click: impl Fn() + 'static,
-) -> Node {
+fn icon_button(classes: &[&'static str], glyph: Node, on_click: impl Fn() + 'static) -> Node {
     ButtonProps::default()
         .variant(ButtonVariant::Bare)
         .extra_classes(
             classes
                 .iter()
-                .map(ToString::to_string)
+                .map(|c| c.to_string())
                 .collect::<Vec<String>>(),
         )
         .on_click(on_click)
@@ -266,8 +185,7 @@ pub fn build(
     devtools: &devtools::DevtoolsContext,
 ) {
     let guilds = state.guilds.list.get();
-    let guild =
-        selected_guild_id.and_then(|id| guilds.iter().find(|g| g.id == id));
+    let guild = selected_guild_id.and_then(|id| guilds.iter().find(|g| g.id == id));
     let nav = NAVIGATION.with(Signal::get);
 
     let bar = tree.mount(
@@ -290,6 +208,8 @@ pub fn build(
             status_cutout: None,
             fallback_icon: None,
             image_binding: None,
+            decoration: None,
+            decoration_widget: None,
         })
         .class(classes::APP_TITLE_BAR_ICON);
         tree.mount(title_id, guild_icon);
@@ -313,7 +233,7 @@ pub fn build(
         tree.mount(
             title_id,
             text(TextProps {
-                content: title,
+                content: title.to_string(),
                 size: 14.0,
                 color: TEXT_DEFAULT,
                 line_clamp: Some(1),
@@ -322,31 +242,26 @@ pub fn build(
         );
     }
 
-    let (back_select, forward_select) =
-        (on_select_channel.clone(), on_select_channel.clone());
+    let (back_select, forward_select) = (on_select_channel.clone(), on_select_channel.clone());
     let leading = StackProps::horizontal()
         .align(Align::Center)
         .gap(12)
         .full_width(false)
         .build()
-        .child(
-            div()
-                .class(classes::BACK_FORWARD)
-                .children([
-                    nav_button(
-                        classes::NAV_BACK,
-                        ARROW_SMALL_LEFT,
-                        nav.index > 0,
-                        move || navigate(-1, &back_select),
-                    ),
-                    nav_button(
-                        classes::NAV_FORWARD,
-                        ARROW_SMALL_RIGHT,
-                        nav.index + 1 < nav.entries.len(),
-                        move || navigate(1, &forward_select),
-                    ),
-                ]),
-        );
+        .child(div().class(classes::BACK_FORWARD).children([
+            nav_button(
+                classes::NAV_BACK,
+                ARROW_SMALL_LEFT,
+                nav.index > 0,
+                move || navigate(-1, &back_select),
+            ),
+            nav_button(
+                classes::NAV_FORWARD,
+                ARROW_SMALL_RIGHT,
+                nav.index + 1 < nav.entries.len(),
+                move || navigate(1, &forward_select),
+            ),
+        ]));
     tree.mount(bar, leading);
 
     let win_buttons = window_buttons();
@@ -457,7 +372,6 @@ fn window_buttons_row() -> Node {
         ])
 }
 
-#[must_use]
 pub fn bare() -> Node {
     Node::new("div", DragRegion)
         .class(classes::APP_TITLE_BAR)

@@ -1,14 +1,7 @@
-use super::{
-    form_item::{
-        FormItemProps,
-        form_item,
-    },
-    text_input::{
-        TextInputProps,
-        text_input,
-    },
-};
 use crate::node::Node;
+
+use super::form_item::{FormItemProps, form_item};
+use super::text_input::{TextInputProps, text_input};
 
 pub struct TextFieldProps {
     pub title: String,
@@ -30,10 +23,7 @@ crate::builder_fields!(TextFieldProps {
 });
 
 impl TextFieldProps {
-    pub fn new(
-        title: impl Into<String>,
-        input: TextInputProps,
-    ) -> Self {
+    pub fn new(title: impl Into<String>, input: TextInputProps) -> Self {
         Self {
             title: title.into(),
             description: None,
@@ -43,31 +33,21 @@ impl TextFieldProps {
         }
     }
 
-    #[must_use]
-    pub fn placeholder(
-        mut self,
-        placeholder: impl Into<String>,
-    ) -> Self {
+    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.input = self.input.placeholder(placeholder);
         self
     }
 
-    #[must_use]
-    pub fn password(
-        mut self,
-        on: bool,
-    ) -> Self {
+    pub fn password(mut self, on: bool) -> Self {
         self.input = self.input.password(on);
         self
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         text_field(self)
     }
 }
 
-#[must_use]
 pub fn text_field(props: TextFieldProps) -> Node {
     let TextFieldProps {
         title,

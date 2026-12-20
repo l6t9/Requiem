@@ -1,43 +1,25 @@
-use skia_safe::{
-    Canvas,
-    Paint,
-    PaintStyle,
-    PathBuilder,
-    Point,
-};
+use skia_safe::{Canvas, Paint, PaintStyle, PathBuilder, Point};
 
-use crate::{
-    components::tooltip::TooltipState,
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-    },
-};
+use crate::components::tooltip::TooltipState;
+use crate::style::ComputedStyle;
+use crate::widget::{AbsoluteRect, Widget};
 
 pub struct TooltipAnchorWidget {
     state: TooltipState,
 }
 
 impl TooltipAnchorWidget {
-    #[must_use]
-    pub const fn new(state: TooltipState) -> Self {
+    pub fn new(state: TooltipState) -> Self {
         Self { state }
     }
 }
 
 impl Widget for TooltipAnchorWidget {
-    fn hover_path_changed(
-        &mut self,
-        inside: bool,
-    ) {
+    fn hover_path_changed(&mut self, inside: bool) {
         self.state.set_hovered(inside);
     }
 
-    fn press_path_changed(
-        &mut self,
-        inside: bool,
-    ) {
+    fn press_path_changed(&mut self, inside: bool) {
         if inside {
             self.state.pressed();
         }
@@ -65,8 +47,7 @@ pub struct TooltipPointerWidget {
 }
 
 impl TooltipPointerWidget {
-    #[must_use]
-    pub const fn new(edge: PointerEdge) -> Self {
+    pub fn new(edge: PointerEdge) -> Self {
         Self { edge }
     }
 }
@@ -75,20 +56,14 @@ pub const CARET_WIDTH: f32 = 16.0;
 pub const CARET_HEIGHT: f32 = 10.0;
 
 impl Widget for TooltipPointerWidget {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         let degrees = match self.edge {
             PointerEdge::Bottom => 0.0,
             PointerEdge::Top => 180.0,
             PointerEdge::Left => 90.0,
             PointerEdge::Right => -90.0,
         };
-        let (center_x, center_y) =
-            (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+        let (center_x, center_y) = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
         canvas.save();
         canvas.translate((center_x, center_y));
         canvas.rotate(degrees, None);

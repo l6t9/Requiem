@@ -1,37 +1,20 @@
+use crate::ui::classes::message_list;
+use crate::ui::context_menu;
+use crate::ui::context_menus;
+use crate::ui::message_edit;
+use crate::ui::message_list as ui_message_list;
+use crate::ui::reactions;
+use requiem_ui::app;
+use requiem_ui::paint;
 use std::cell::RefCell;
 
-use requiem_ui::{
-    app,
-    paint,
-    widget::{
-        WidgetId,
-        WidgetTree,
-    },
-};
+use requiem_ui::widget::{WidgetId, WidgetTree};
 
-use crate::{
-    models::{
-        Channel,
-        Id,
-        Message,
-        Permissions,
-        id::marker::{
-            ChannelMarker,
-            MessageMarker,
-        },
-        message::message_type,
-    },
-    state::AppState,
-    ui::{
-        classes::message_list,
-        context_menu,
-        context_menus,
-        context_menus::MenuEnv,
-        message_edit,
-        message_list as ui_message_list,
-        reactions,
-    },
-};
+use crate::models::id::marker::{ChannelMarker, MessageMarker};
+use crate::models::message::message_type;
+use crate::models::{Channel, Id, Message, Permissions};
+use crate::state::AppState;
+use crate::ui::context_menus::MenuEnv;
 
 thread_local! {
 
@@ -46,7 +29,6 @@ fn env() -> Option<MenuEnv> {
     ENV.with(|e| e.borrow().clone())
 }
 
-#[must_use]
 pub fn list_id(tree: &WidgetTree) -> Option<WidgetId> {
     let class = message_list::MESSAGE_LIST;
     tree.nodes
@@ -55,10 +37,7 @@ pub fn list_id(tree: &WidgetTree) -> Option<WidgetId> {
         .map(|(id, _)| id)
 }
 
-fn message_of(
-    tree: &WidgetTree,
-    id: WidgetId,
-) -> Option<Id<MessageMarker>> {
+fn message_of(tree: &WidgetTree, id: WidgetId) -> Option<Id<MessageMarker>> {
     let node = tree.nodes.get(id)?;
     if !node
         .classes
@@ -67,19 +46,11 @@ fn message_of(
     {
         return None;
     }
-    node.dom_id
-        .as_deref()?
-        .parse::<u64>()
-        .ok()
-        .map(Id::new)
+    node.dom_id.as_deref()?.parse::<u64>().ok().map(Id::new)
 }
 
 fn rows(tree: &WidgetTree) -> Vec<(WidgetId, Id<MessageMarker>)> {
-    fn walk(
-        tree: &WidgetTree,
-        id: WidgetId,
-        out: &mut Vec<(WidgetId, Id<MessageMarker>)>,
-    ) {
+    fn walk(tree: &WidgetTree, id: WidgetId, out: &mut Vec<(WidgetId, Id<MessageMarker>)>) {
         if let Some(message) = message_of(tree, id) {
             out.push((id, message));
         }
@@ -101,40 +72,28 @@ fn focused_row(tree: &WidgetTree) -> Option<(WidgetId, Id<MessageMarker>)> {
         if let Some(message) = message_of(tree, id) {
             return Some((id, message));
         }
-        current = tree
-            .nodes
-            .get(id)
-            .and_then(|n| n.parent);
+        current = tree.nodes.get(id).and_then(|n| n.parent);
     }
     None
 }
 
-#[must_use]
 pub fn focused_message(tree: &WidgetTree) -> Option<Id<MessageMarker>> {
     focused_row(tree).map(|(_, message)| message)
 }
 
-#[must_use]
 pub fn armed(tree: &WidgetTree) -> bool {
     tree.focus_visible && focused_message(tree).is_some()
 }
 
-pub fn step(
-    tree: &mut WidgetTree,
-    step: isize,
-) -> bool {
+pub fn step(tree: &mut WidgetTree, step: isize) -> bool {
     let all = rows(tree);
     let Some((row, _)) = focused_row(tree) else {
         return false;
     };
-    let Some(current) = all
-        .iter()
-        .position(|(id, _)| *id == row)
-    else {
+    let Some(current) = all.iter().position(|(id, _)| *id == row) else {
         return false;
     };
-    let target =
-        (current as isize + step).clamp(0, all.len() as isize - 1) as usize;
+    let target = (current as isize + step).clamp(0, all.len() as isize - 1) as usize;
     paint::focus_widget(tree, all[target].0);
     true
 }
@@ -147,10 +106,7 @@ pub fn focus_last(tree: &mut WidgetTree) -> bool {
     true
 }
 
-pub fn focus_end(
-    tree: &mut WidgetTree,
-    first: bool,
-) -> bool {
+pub fn focus_end(tree: &mut WidgetTree, first: bool) -> bool {
     let all = rows(tree);
     let Some(&(id, _)) = (if first { all.first() } else { all.last() }) else {
         return false;
@@ -159,34 +115,21 @@ pub fn focus_end(
     true
 }
 
-fn message(
-    state: &AppState,
-    channel: Id<ChannelMarker>,
-    id: Id<MessageMarker>,
-) -> Option<Message> {
-    state
-        .messages
-        .by_channel
-        .with_untracked(|by_channel| {
-            by_channel
-                .get(&channel)?
-                .iter()
-                .find(|m| m.id == id)
-                .cloned()
-        })
+fn message(state: &AppState, channel: Id<ChannelMarker>, id: Id<MessageMarker>) -> Option<Message> {
+    state.messages.by_channel.with_untracked(|by_channel| {
+        by_channel
+            .get(&channel)?
+            .iter()
+            .find(|m| m.id == id)
+            .cloned()
+    })
 }
 
-const fn editable(message: &Message) -> bool {
+fn editable(message: &Message) -> bool {
     matches!(message.kind, message_type::DEFAULT | message_type::REPLY)
 }
 
-#[must_use]
-pub fn text_key(
-    tree: &WidgetTree,
-    state: &AppState,
-    channel: &Channel,
-    text: &str,
-) -> bool {
+pub fn text_key(tree: &WidgetTree, state: &AppState, channel: &Channel, text: &str) -> bool {
     if !armed(tree) {
         return false;
     }
@@ -202,13 +145,10 @@ pub fn text_key(
     let target = ui_message_list::message_target(&message, channel);
     match text {
         "e" | "E" if own && editable(&message) => {
-            message_edit::start(channel.id, id, &message.content);
+            message_edit::start(channel.id, id, &message.content)
         }
-        "r" | "R"
-            if permissions.contains(Permissions::SEND_MESSAGES)
-                && editable(&message) =>
-        {
-            context_menus::start_reply(&target);
+        "r" | "R" if permissions.contains(Permissions::SEND_MESSAGES) && editable(&message) => {
+            context_menus::start_reply(&target)
         }
         "+" | "=" if permissions.contains(Permissions::ADD_REACTIONS) => {
             let Some((row, _)) = focused_row(tree) else {
@@ -222,12 +162,7 @@ pub fn text_key(
     true
 }
 
-#[must_use]
-pub fn delete_focused(
-    tree: &WidgetTree,
-    state: &AppState,
-    channel: &Channel,
-) -> bool {
+pub fn delete_focused(tree: &WidgetTree, state: &AppState, channel: &Channel) -> bool {
     if !armed(tree) {
         return false;
     }
@@ -250,18 +185,11 @@ pub fn delete_focused(
     true
 }
 
-#[must_use]
-pub fn copy_focused(
-    tree: &WidgetTree,
-    state: &AppState,
-    channel: &Channel,
-) -> bool {
+pub fn copy_focused(tree: &WidgetTree, state: &AppState, channel: &Channel) -> bool {
     let Some(id) = focused_message(tree) else {
         return false;
     };
-    let Some(message) =
-        message(state, channel.id, id).filter(|m| !m.content.is_empty())
-    else {
+    let Some(message) = message(state, channel.id, id).filter(|m| !m.content.is_empty()) else {
         return false;
     };
     context_menu::copy_with_toast(
@@ -271,11 +199,7 @@ pub fn copy_focused(
     true
 }
 
-#[must_use]
-pub fn edit_last_own(
-    state: &AppState,
-    channel: Id<ChannelMarker>,
-) -> bool {
+pub fn edit_last_own(state: &AppState, channel: Id<ChannelMarker>) -> bool {
     let Some(me) = state
         .users
         .current
@@ -283,17 +207,14 @@ pub fn edit_last_own(
     else {
         return false;
     };
-    let last = state
-        .messages
-        .by_channel
-        .with_untracked(|by_channel| {
-            by_channel
-                .get(&channel)?
-                .iter()
-                .rev()
-                .find(|m| m.author.id == me && editable(m))
-                .cloned()
-        });
+    let last = state.messages.by_channel.with_untracked(|by_channel| {
+        by_channel
+            .get(&channel)?
+            .iter()
+            .rev()
+            .find(|m| m.author.id == me && editable(m))
+            .cloned()
+    });
     let Some(last) = last else { return false };
     message_edit::start(channel, last.id, &last.content);
     true

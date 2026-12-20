@@ -1,15 +1,7 @@
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::{Deserialize, Serialize};
 
-use crate::models::{
-    Id,
-    id::marker::{
-        ChannelMarker,
-        GuildMarker,
-    },
-};
+use crate::models::Id;
+use crate::models::id::marker::{ChannelMarker, GuildMarker};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamKey {
@@ -25,8 +17,7 @@ pub enum StreamKey {
 }
 
 impl StreamKey {
-    #[must_use]
-    pub fn parse(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<StreamKey> {
         let mut parts = s.split(':');
         match (
             parts.next(),
@@ -36,31 +27,28 @@ impl StreamKey {
             parts.next(),
         ) {
             (Some("guild"), Some(guild), Some(channel), Some(owner), None) => {
-                Some(Self::Guild {
+                Some(StreamKey::Guild {
                     guild_id: guild.parse().ok()?,
                     channel_id: channel.parse().ok()?,
                     owner_id: owner.parse().ok()?,
                 })
             }
-            (Some("call"), Some(channel), Some(owner), None, _) => {
-                Some(Self::Call {
-                    channel_id: channel.parse().ok()?,
-                    owner_id: owner.parse().ok()?,
-                })
-            }
+            (Some("call"), Some(channel), Some(owner), None, _) => Some(StreamKey::Call {
+                channel_id: channel.parse().ok()?,
+                owner_id: owner.parse().ok()?,
+            }),
             _ => None,
         }
     }
 
-    #[must_use]
     pub fn to_string(&self) -> String {
         match *self {
-            Self::Guild {
+            StreamKey::Guild {
                 guild_id,
                 channel_id,
                 owner_id,
             } => format!("guild:{guild_id}:{channel_id}:{owner_id}"),
-            Self::Call {
+            StreamKey::Call {
                 channel_id,
                 owner_id,
             } => format!("call:{channel_id}:{owner_id}"),
@@ -75,11 +63,10 @@ pub enum StreamType {
 }
 
 impl StreamType {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
-            Self::Guild => "guild",
-            Self::Call => "call",
+            StreamType::Guild => "guild",
+            StreamType::Call => "call",
         }
     }
 }

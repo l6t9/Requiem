@@ -1,40 +1,25 @@
-use std::{
-    sync::Arc,
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use jsonwebtoken::{
-    Algorithm,
-    DecodingKey,
-    Validation,
-    jwk::JwkSet,
-};
-use reqwest::Client;
+use jsonwebtoken::jwk::JwkSet;
+use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
 use crate::error::ApiError;
+use reqwest::Client;
 
 #[async_trait]
 pub trait Authenticator: Send + Sync {
-    async fn authenticate(
-        &self,
-        token: &str,
-    ) -> Result<String, ApiError>;
+    async fn authenticate(&self, token: &str) -> Result<String, ApiError>;
 }
 
 pub struct StaticToken(pub String);
 
 #[async_trait]
 impl Authenticator for StaticToken {
-    async fn authenticate(
-        &self,
-        token: &str,
-    ) -> Result<String, ApiError> {
+    async fn authenticate(&self, token: &str) -> Result<String, ApiError> {
         let (a, b) = (self.0.as_bytes(), token.as_bytes());
         let mut diff = a.len() ^ b.len();
         for i in 0..a.len().min(b.len()) {
@@ -50,10 +35,7 @@ impl Authenticator for StaticToken {
 
 #[async_trait]
 pub trait KeyProvider: Send + Sync {
-    async fn key(
-        &self,
-        kid: &str,
-    ) -> Option<DecodingKey>;
+    async fn key(&self, kid: &str) -> Option<DecodingKey>;
 }
 
 pub struct GithubJwks {
@@ -90,19 +72,17 @@ impl GithubJwks {
 
 #[async_trait]
 impl KeyProvider for GithubJwks {
-    async fn key(
-        &self,
-        kid: &str,
-    ) -> Option<DecodingKey> {
+    async fn key(&self, kid: &str) -> Option<DecodingKey> {
         let mut cache = self.cache.lock().await;
         let find = |set: &JwkSet| {
             set.find(kid)
                 .and_then(|jwk| DecodingKey::from_jwk(jwk).ok())
         };
-        if let Some((_, set)) = cache.as_ref()
-            && let Some(key) = find(set) {
+        if let Some((_, set)) = cache.as_ref() {
+            if let Some(key) = find(set) {
                 return Some(key);
             }
+        }
         if cache
             .as_ref()
             .is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(60))
@@ -116,10 +96,7 @@ impl KeyProvider for GithubJwks {
                 key
             }
             Err(error) => {
-                log::warn!(
-                    "could not fetch the token keys from {}: {error}",
-                    self.url
-                );
+                log::warn!("could not fetch the token keys from {}: {error}", self.url);
                 None
             }
         }
@@ -154,21 +131,13 @@ struct Claims {
 
 #[async_trait]
 impl Authenticator for GithubOidc {
-    async fn authenticate(
-        &self,
-        token: &str,
-    ) -> Result<String, ApiError> {
-        let denied = |why: &str| {
-            ApiError::Unauthorized(format!("token rejected: {why}"))
-        };
-        let header = jsonwebtoken::decode_header(token)
-            .map_err(|_| denied("not a token"))?;
+    async fn authenticate(&self, token: &str) -> Result<String, ApiError> {
+        let denied = |why: &str| ApiError::Unauthorized(format!("token rejected: {why}"));
+        let header = jsonwebtoken::decode_header(token).map_err(|_| denied("not a token"))?;
         if header.alg != Algorithm::RS256 {
             return Err(denied("unexpected algorithm"));
         }
-        let kid = header
-            .kid
-            .ok_or_else(|| denied("no key id"))?;
+        let kid = header.kid.ok_or_else(|| denied("no key id"))?;
         let key = self
             .keys
             .key(&kid)
@@ -184,36 +153,29 @@ impl Authenticator for GithubOidc {
             .map_err(|e| denied(&e.to_string()))?
             .claims;
 
-        if claims.repository.as_deref() != Some(self.policy.repository.as_str())
-        {
+        if claims.repository.as_deref() != Some(self.policy.repository.as_str()) {
             return Err(ApiError::Forbidden(
                 "this repository may not publish".into(),
             ));
         }
-        if let Some(environment) = &self.policy.environment
-            && claims.environment.as_deref() != Some(environment.as_str()) {
+        if let Some(environment) = &self.policy.environment {
+            if claims.environment.as_deref() != Some(environment.as_str()) {
                 return Err(ApiError::Forbidden(format!(
                     "the job must run in the `{environment}` environment"
                 )));
             }
+        }
         if !self.policy.workflows.is_empty() {
-            let workflow = claims
-                .job_workflow_ref
-                .as_deref()
-                .unwrap_or("");
+            let workflow = claims.job_workflow_ref.as_deref().unwrap_or("");
             if !self
                 .policy
                 .workflows
                 .iter()
                 .any(|allowed| workflow.starts_with(allowed.as_str()))
             {
-                return Err(ApiError::Forbidden(
-                    "this workflow may not publish".into(),
-                ));
+                return Err(ApiError::Forbidden("this workflow may not publish".into()));
             }
         }
-        Ok(claims
-            .sub
-            .unwrap_or_else(|| "unknown".into()))
+        Ok(claims.sub.unwrap_or_else(|| "unknown".into()))
     }
 }

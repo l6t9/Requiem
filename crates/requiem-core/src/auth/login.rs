@@ -1,18 +1,11 @@
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use crate::rest;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::{
-    api::ApiError,
-    captcha::CaptchaSolution,
-};
-use crate::{
-    config::BackendConfig,
-    properties::SuperProperties,
-    rest,
-};
+use super::api::ApiError;
+use super::captcha::CaptchaSolution;
+use crate::config::BackendConfig;
+use crate::properties::SuperProperties;
 
 #[derive(Debug, Error)]
 pub enum LoginError {
@@ -50,17 +43,13 @@ pub async fn login(
     password: &str,
     captcha: Option<&CaptchaSolution>,
 ) -> Result<String, LoginError> {
-    let url = format!(
-        "{}/auth/login",
-        config
-            .rest_base_url
-            .trim_end_matches('/')
-    );
+    let url = format!("{}/auth/login", config.rest_base_url.trim_end_matches('/'));
 
     super::fingerprint::ensure(client, config, super_properties).await;
     let extras = rest::RequestExtras {
         headers: captcha
-            .map_or_default(CaptchaSolution::header_pairs),
+            .map(CaptchaSolution::header_pairs)
+            .unwrap_or_default(),
         ..Default::default()
     };
     let (headers, order) = rest::anonymous_request_headers(
@@ -85,10 +74,7 @@ pub async fn login(
 
     if !response.status().is_success() {
         let status = response.status();
-        let body = response
-            .text()
-            .await
-            .unwrap_or_default();
+        let body = response.text().await.unwrap_or_default();
         return Err(LoginError::Api {
             url,
             error: ApiError::parse(status.as_u16(), &body),
@@ -101,14 +87,8 @@ pub async fn login(
             super::fingerprint::forget();
             Ok(token)
         }
-        LoginResponse::Mfa { mfa: true, ticket } => {
-            Err(LoginError::MfaRequired { ticket })
-        }
-        LoginResponse::Mfa { ticket, .. } => {
-            Err(LoginError::MfaRequired { ticket })
-        }
-        LoginResponse::Error(value) => {
-            Err(LoginError::Rejected(value.to_string()))
-        }
+        LoginResponse::Mfa { mfa: true, ticket } => Err(LoginError::MfaRequired { ticket }),
+        LoginResponse::Mfa { ticket, .. } => Err(LoginError::MfaRequired { ticket }),
+        LoginResponse::Error(value) => Err(LoginError::Rejected(value.to_string())),
     }
 }

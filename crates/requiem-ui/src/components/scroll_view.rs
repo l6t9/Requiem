@@ -1,11 +1,8 @@
 use skia_safe::Color;
 
-use crate::{
-    node::Node,
-    widget::primitives::ScrollViewWidget,
-};
+use crate::node::Node;
+use crate::widget::primitives::ScrollViewWidget;
 
-#[must_use]
 pub fn scroll_view() -> Node {
     Node::new("div", ScrollViewWidget::new())
 }
@@ -16,7 +13,7 @@ pub struct OnScroll(pub Option<Box<dyn FnMut(f32, f32)>>);
 
 impl<F: FnMut(f32, f32) + 'static> From<F> for OnScroll {
     fn from(f: F) -> Self {
-        Self(Some(Box::new(f)))
+        OnScroll(Some(Box::new(f)))
     }
 }
 #[derive(Clone)]
@@ -27,13 +24,13 @@ pub enum TopFade {
 
 impl From<Color> for TopFade {
     fn from(color: Color) -> Self {
-        Self::Color(color)
+        TopFade::Color(color)
     }
 }
 
 impl From<&'static str> for TopFade {
     fn from(token: &'static str) -> Self {
-        Self::Token(token)
+        TopFade::Token(token)
     }
 }
 
@@ -56,16 +53,13 @@ crate::builder_fields!(ScrollViewProps {
 });
 
 impl ScrollViewProps {
-    #[must_use]
     pub fn build(self) -> Node {
         scroll_view_with(self)
     }
 }
 
-#[must_use]
 pub fn scroll_view_with(props: ScrollViewProps) -> Node {
-    let mut widget =
-        ScrollViewWidget::new().with_initial_offset(props.initial_offset_y);
+    let mut widget = ScrollViewWidget::new().with_initial_offset(props.initial_offset_y);
     if let Some(on_scroll) = props.on_scroll.0 {
         widget = widget.with_on_scroll(on_scroll);
     }

@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-#[must_use]
 pub fn build_fragment(offer_sdp: &str) -> String {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -20,7 +19,6 @@ pub fn build_fragment(offer_sdp: &str) -> String {
     out.join("\n")
 }
 
-#[must_use]
 pub fn repair_answer(answer: &str) -> String {
     if answer.trim_start().starts_with("v=") {
         return answer.to_string();
@@ -36,11 +34,7 @@ pub fn repair_answer(answer: &str) -> String {
             continue;
         }
         if let Some(rest) = line.strip_prefix("m=audio ") {
-            port = rest
-                .split_whitespace()
-                .next()
-                .unwrap_or("9")
-                .to_string();
+            port = rest.split_whitespace().next().unwrap_or("9").to_string();
         } else if line.starts_with("a=fingerprint") {
             if fingerprint.is_empty() {
                 fingerprint = line.to_string();
@@ -120,23 +114,17 @@ a=candidate:1 1 udp 2130706431 192.168.1.5 54321 typ host\r
         assert!(repaired.contains("c=IN IP4 1.2.3.4\r\n"));
         assert!(repaired.contains("a=ice-ufrag:ufrag123\r\n"));
         assert!(repaired.contains("a=ice-pwd:pwd123\r\n"));
-        assert!(repaired.contains(
-            "a=candidate:1 1 UDP 2130706431 1.2.3.4 50000 typ host\r\n"
-        ));
+        assert!(repaired.contains("a=candidate:1 1 UDP 2130706431 1.2.3.4 50000 typ host\r\n"));
         assert!(repaired.contains("a=setup:passive\r\n"));
         assert!(repaired.contains("a=rtpmap:120 opus/48000/2\r\n"));
 
-        assert_eq!(
-            repaired
-                .matches("a=fingerprint")
-                .count(),
-            1
-        );
+        assert_eq!(repaired.matches("a=fingerprint").count(), 1);
     }
 
     #[test]
     fn leaves_a_standard_answer_untouched() {
-        let standard = "v=0\r\no=- 0 0 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 120\r\n";
+        let standard =
+            "v=0\r\no=- 0 0 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 120\r\n";
         assert_eq!(repair_answer(standard), standard);
     }
 }

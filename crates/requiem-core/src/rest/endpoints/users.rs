@@ -1,17 +1,8 @@
-use super::super::{
-    HttpClient,
-    RestError,
-};
-use crate::models::{
-    Id,
-    UserProfile,
-    id::marker::{
-        GuildMarker,
-        RoleMarker,
-        UserMarker,
-    },
-    user_profile::MutualFriend,
-};
+use crate::models::id::marker::{GuildMarker, RoleMarker, UserMarker};
+use crate::models::user_profile::MutualFriend;
+use crate::models::{Id, UserProfile};
+
+use super::super::{HttpClient, RestError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProfileView {
@@ -25,20 +16,14 @@ pub enum ProfileView {
 }
 
 impl ProfileView {
-    #[must_use]
-    pub fn query(
-        self,
-        guild_id: Option<Id<GuildMarker>>,
-    ) -> String {
+    pub fn query(self, guild_id: Option<Id<GuildMarker>>) -> String {
         let (kind, guilds, friends, friends_count) = match self {
-            Self::Popout { is_self, is_bot } => {
+            ProfileView::Popout { is_self, is_bot } => {
                 (Some("popout"), !is_self, !is_bot && !is_self, false)
             }
-            Self::Modal { is_bot } => {
-                (Some("modal"), true, false, !is_bot)
-            }
-            Self::Sidebar => (Some("sidebar"), true, true, false),
-            Self::Plain => (None, false, false, false),
+            ProfileView::Modal { is_bot } => (Some("modal"), true, false, !is_bot),
+            ProfileView::Sidebar => (Some("sidebar"), true, true, false),
+            ProfileView::Plain => (None, false, false, false),
         };
         let mut parts = Vec::new();
         if let Some(kind) = kind {
@@ -134,11 +119,7 @@ pub async fn get_note(
         .await
     {
         Ok(response) => Ok(Some(response.json::<Note>().await?.note)),
-        Err(RestError::Status { status, .. })
-            if status == wreq::StatusCode::NOT_FOUND =>
-        {
-            Ok(None)
-        }
+        Err(RestError::Status { status, .. }) if status == wreq::StatusCode::NOT_FOUND => Ok(None),
         Err(err) => Err(err),
     }
 }
@@ -170,8 +151,7 @@ pub struct ProfileUpdate {
 }
 
 impl ProfileUpdate {
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.pronouns.is_none()
             && self.bio.is_none()
             && self.accent_color.is_none()
@@ -180,10 +160,7 @@ impl ProfileUpdate {
     }
 }
 
-pub async fn update_profile(
-    http: &HttpClient,
-    update: &ProfileUpdate,
-) -> Result<(), RestError> {
+pub async fn update_profile(http: &HttpClient, update: &ProfileUpdate) -> Result<(), RestError> {
     let mut body = serde_json::Map::new();
     if let Some(pronouns) = &update.pronouns {
         body.insert("pronouns".into(), serde_json::json!(pronouns));
@@ -218,16 +195,12 @@ pub struct AccountUpdate {
 }
 
 impl AccountUpdate {
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.display_name.is_none() && self.avatar.is_none()
     }
 }
 
-pub async fn update_account(
-    http: &HttpClient,
-    update: &AccountUpdate,
-) -> Result<(), RestError> {
+pub async fn update_account(http: &HttpClient, update: &AccountUpdate) -> Result<(), RestError> {
     let mut body = serde_json::Map::new();
     if let Some(name) = &update.display_name {
         body.insert(
@@ -242,13 +215,8 @@ pub async fn update_account(
     if let Some(avatar) = &update.avatar {
         body.insert("avatar".into(), serde_json::json!(avatar));
     }
-    http.request_with_json(
-        "PATCH /users/@me",
-        wreq::Method::PATCH,
-        "/users/@me",
-        &body,
-    )
-    .await?;
+    http.request_with_json("PATCH /users/@me", wreq::Method::PATCH, "/users/@me", &body)
+        .await?;
     Ok(())
 }
 
@@ -282,9 +250,7 @@ pub struct CatalogItem {
     pub kind: i32,
 }
 
-pub async fn list_catalog(
-    http: &HttpClient
-) -> Result<Vec<CatalogItem>, RestError> {
+pub async fn list_catalog(http: &HttpClient) -> Result<Vec<CatalogItem>, RestError> {
     #[derive(serde::Deserialize)]
     struct Category {
         #[serde(default)]
@@ -304,13 +270,26 @@ pub async fn list_catalog(
             .into_iter()
             .flat_map(|c| c.products)
             .collect()),
-        Err(RestError::Status { status, .. })
-            if status == wreq::StatusCode::NOT_FOUND =>
-        {
+        Err(RestError::Status { status, .. }) if status == wreq::StatusCode::NOT_FOUND => {
             Ok(Vec::new())
         }
         Err(err) => Err(err),
     }
+}
+
+/// Fetch a collectible product definition so profile effects and frames can be rendered.
+pub async fn get_collectible_product(
+    http: &HttpClient,
+    sku: &str,
+) -> Result<serde_json::Value, RestError> {
+    let response = http
+        .request(
+            "GET /collectibles-products/:id",
+            wreq::Method::GET,
+            &format!("/collectibles-products/{sku}"),
+        )
+        .await?;
+    Ok(response.json().await?)
 }
 
 #[cfg(test)]

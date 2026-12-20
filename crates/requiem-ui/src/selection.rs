@@ -1,28 +1,12 @@
-use std::{
-    cell::RefCell,
-    collections::{
-        HashMap,
-        HashSet,
-    },
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use crate::clipboard;
+use crate::paint;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
-use crate::{
-    clipboard,
-    event::{
-        MouseButton,
-        UiEvent,
-    },
-    paint,
-    widget::{
-        AbsoluteRect,
-        WidgetId,
-        WidgetTree,
-    },
-};
+use crate::event::{MouseButton, UiEvent};
+use crate::widget::{AbsoluteRect, WidgetId, WidgetTree};
 
 const MULTI_CLICK: Duration = Duration::from_millis(500);
 const MULTI_CLICK_SLOP: f32 = 4.0;
@@ -46,22 +30,14 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
-#[must_use]
 pub fn range_for(key: u64) -> Option<(u64, u64)> {
     STATE.with(|s| s.borrow().ranges.get(&key).copied())
 }
 
-#[must_use]
 pub fn is_active() -> bool {
-    STATE.with(|s| {
-        s.borrow()
-            .ranges
-            .values()
-            .any(|(a, b)| a != b)
-    })
+    STATE.with(|s| s.borrow().ranges.values().any(|(a, b)| a != b))
 }
 
-#[must_use]
 pub fn clear() -> bool {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -104,10 +80,7 @@ fn targets(tree: &WidgetTree) -> Vec<Target> {
     found
 }
 
-fn press_count(
-    x: f32,
-    y: f32,
-) -> u32 {
+fn press_count(x: f32, y: f32) -> u32 {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let now = Instant::now();
@@ -126,12 +99,7 @@ fn press_count(
     })
 }
 
-#[must_use]
-pub fn after_dispatch(
-    tree: &WidgetTree,
-    event: &UiEvent,
-    handler: Option<WidgetId>,
-) -> bool {
+pub fn after_dispatch(tree: &WidgetTree, event: &UiEvent, handler: Option<WidgetId>) -> bool {
     match *event {
         UiEvent::MouseDown {
             x,
@@ -143,10 +111,7 @@ pub fn after_dispatch(
                 return clear();
             }
             let all = targets(tree);
-            let Some(target) = all
-                .iter()
-                .find(|t| t.rect.contains(x, y))
-            else {
+            let Some(target) = all.iter().find(|t| t.rect.contains(x, y)) else {
                 return clear();
             };
             let widget = &tree.nodes[target.id].widget;
@@ -169,9 +134,7 @@ pub fn after_dispatch(
             });
             true
         }
-        UiEvent::MouseMoved { x, y } if STATE.with(|s| s.borrow().dragging) => {
-            drag_to(tree, x, y)
-        }
+        UiEvent::MouseMoved { x, y } if STATE.with(|s| s.borrow().dragging) => drag_to(tree, x, y),
         UiEvent::MouseUp {
             button: MouseButton::Left,
             ..
@@ -193,11 +156,7 @@ pub fn after_dispatch(
     }
 }
 
-fn drag_to(
-    tree: &WidgetTree,
-    x: f32,
-    y: f32,
-) -> bool {
+fn drag_to(tree: &WidgetTree, x: f32, y: f32) -> bool {
     let Some(anchor) = STATE.with(|s| s.borrow().anchor) else {
         return false;
     };
@@ -220,15 +179,10 @@ fn drag_to(
                 }
             };
             (0..all.len())
-                .min_by(|&a, &b| {
-                    distance(&all[a]).total_cmp(&distance(&all[b]))
-                })
+                .min_by(|&a, &b| distance(&all[a]).total_cmp(&distance(&all[b])))
                 .unwrap_or(0)
         });
-    let Some(anchor_index) = all
-        .iter()
-        .position(|t| t.key == anchor.key)
-    else {
+    let Some(anchor_index) = all.iter().position(|t| t.key == anchor.key) else {
         return false;
     };
     let head = &all[head_index];
@@ -242,11 +196,7 @@ fn drag_to(
     };
 
     let mut ranges = HashMap::new();
-    let end_of = |t: &Target| {
-        tree.nodes[t.id]
-            .widget
-            .selection_end(t.rect)
-    };
+    let end_of = |t: &Target| tree.nodes[t.id].widget.selection_end(t.rect);
     if anchor_index == head_index {
         ranges.insert(
             head.key,
@@ -279,25 +229,19 @@ fn drag_to(
     })
 }
 
-#[must_use]
 pub fn selected_text(tree: &WidgetTree) -> Option<String> {
     let ranges = STATE.with(|s| s.borrow().ranges.clone());
     let parts: Vec<String> = targets(tree)
         .iter()
         .filter_map(|t| {
             let (a, b) = *ranges.get(&t.key)?;
-            (a != b).then(|| {
-                tree.nodes[t.id]
-                    .widget
-                    .selection_text(t.rect, (a, b))
-            })
+            (a != b).then(|| tree.nodes[t.id].widget.selection_text(t.rect, (a, b)))
         })
         .filter(|text| !text.is_empty())
         .collect();
     (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
-#[must_use]
 pub fn copy(tree: &WidgetTree) -> bool {
     match selected_text(tree) {
         Some(text) => {

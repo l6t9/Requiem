@@ -1,29 +1,15 @@
-use std::{
-    sync::atomic::{
-        AtomicU8,
-        Ordering,
-    },
-    time,
-    time::SystemTime,
-};
-
-use chrono::{
-    DateTime,
-    Datelike,
-    Local,
-    TimeZone,
-    Timelike,
-    Utc,
-};
+use chrono::{DateTime, Datelike, Local, TimeZone, Timelike, Utc};
+use std::sync::atomic::AtomicU8;
+use std::sync::atomic::Ordering;
+use std::time::SystemTime;
+use std::time;
 
 pub use crate::models::id::DISCORD_EPOCH_MS;
 
-#[must_use]
 pub fn month_long(month0: u32) -> String {
     requiem_i18n::text(&format!("time-month-long-{}", month0 + 1))
 }
 
-#[must_use]
 pub fn month_short(month0: u32) -> String {
     requiem_i18n::text(&format!("time-month-short-{}", month0 + 1))
 }
@@ -41,18 +27,16 @@ pub enum TimeFormat {
 }
 
 impl TimeFormat {
-    #[must_use]
-    pub const fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
-            Self::Auto => "auto",
-            Self::Hour12 => "12h",
-            Self::Hour24 => "24h",
+            TimeFormat::Auto => "auto",
+            TimeFormat::Hour12 => "12h",
+            TimeFormat::Hour24 => "24h",
         }
     }
 
-    #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
-        [Self::Auto, Self::Hour12, Self::Hour24]
+        [TimeFormat::Auto, TimeFormat::Hour12, TimeFormat::Hour24]
             .into_iter()
             .find(|f| f.key() == key)
     }
@@ -131,57 +115,51 @@ pub fn date_numeric<D: Datelike>(date: &D) -> String {
     )
 }
 
-#[must_use]
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-#[must_use]
 pub fn time_of_day_ms() -> u64 {
     now_ms() % 86_400_000
 }
 
-#[must_use]
 pub fn current_year() -> u32 {
     Utc::now().year() as u32
 }
 
-#[must_use]
 pub fn snowflake_at(unix_ms: i64) -> u64 {
     ((unix_ms - DISCORD_EPOCH_MS).max(0) as u64) << 22
 }
 
-#[must_use]
 pub fn snowflake_days_ago(days: u64) -> u64 {
     snowflake_at(now_ms().saturating_sub(days * 86_400_000) as i64)
 }
 
-#[must_use]
 pub fn clock_label() -> String {
     clock(&Local::now())
 }
 
-#[must_use]
 pub fn date_label(unix_ms: i64) -> String {
     Local
         .timestamp_millis_opt(unix_ms)
         .single()
-        .map_or_default(|d| date_medium(&d))
+        .map(|d| date_medium(&d))
+        .unwrap_or_default()
 }
 
-#[must_use]
 pub fn snowflake_month_year(id: u64) -> String {
     let ms = ((id >> 22) as i64) + DISCORD_EPOCH_MS;
     DateTime::<Utc>::from_timestamp_millis(ms)
-        .map_or_default(|d| {
+        .map(|d| {
             requiem_i18n::t!(
                 "time-month-year-short",
                 month = month_short(d.month0()),
                 year = d.year().to_string()
             )
         })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

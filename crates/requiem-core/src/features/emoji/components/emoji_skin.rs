@@ -1,23 +1,10 @@
-use std::{
-    borrow::Cow,
-    sync::atomic::{
-        AtomicU8,
-        Ordering,
-    },
-};
-
-use emojis::{
-    Emoji,
-    SkinTone,
-};
-use requiem_ui::{
-    control,
-    signal::{
-        Signal,
-        signal,
-    },
-};
+use requiem_ui::control;
+use std::borrow::Cow;
+use std::sync::atomic::{AtomicU8, Ordering};
 use unicode_segmentation::UnicodeSegmentation;
+
+use emojis::SkinTone;
+use requiem_ui::signal::{Signal, signal};
 
 use crate::utils::prefs;
 
@@ -47,12 +34,8 @@ pub fn current() -> SkinTone {
     tone_of(CURRENT.load(Ordering::Relaxed))
 }
 
-#[must_use]
 pub fn number(tone: SkinTone) -> u8 {
-    TONES
-        .iter()
-        .position(|t| *t == tone)
-        .unwrap_or(0) as u8
+    TONES.iter().position(|t| *t == tone).unwrap_or(0) as u8
 }
 
 pub fn picked() -> Signal<u8> {
@@ -60,10 +43,7 @@ pub fn picked() -> Signal<u8> {
 }
 
 pub fn init() {
-    let saved = prefs::load()
-        .emoji_skin_tone
-        .unwrap_or(0)
-        .min(5);
+    let saved = prefs::load().emoji_skin_tone.unwrap_or(0).min(5);
     CURRENT.store(saved, Ordering::Relaxed);
     PICKED.with(|picked| picked.set(saved));
 }
@@ -78,10 +58,7 @@ pub fn choose(tone: SkinTone) {
     control::locale_changed();
 }
 
-fn shown_in(
-    emoji: &str,
-    tone: SkinTone,
-) -> Cow<'_, str> {
+fn shown_in(emoji: &str, tone: SkinTone) -> Cow<'_, str> {
     match emojis::get(emoji)
         .filter(|e| e.skin_tone().is_some())
         .and_then(|e| e.with_skin_tone(tone))
@@ -91,22 +68,18 @@ fn shown_in(
     }
 }
 
-#[must_use]
 pub fn shown(emoji: &str) -> Cow<'_, str> {
     shown_in(emoji, current())
 }
 
-#[must_use]
 pub fn plain(emoji: &str) -> String {
     shown_in(emoji, SkinTone::Default).into_owned()
 }
 
-#[must_use]
 pub fn strip_tones(text: &str) -> Cow<'_, str> {
     restyle_in(text, SkinTone::Default)
 }
 
-#[must_use]
 pub fn restyle(text: &str) -> Cow<'_, str> {
     restyle_in(text, current())
 }
@@ -115,13 +88,8 @@ fn is_modifier(c: char) -> bool {
     ('\u{1F3FB}'..='\u{1F3FF}').contains(&c)
 }
 
-fn restyle_in(
-    text: &str,
-    tone: SkinTone,
-) -> Cow<'_, str> {
-    if text.is_ascii()
-        || (tone == SkinTone::Default && !text.chars().any(is_modifier))
-    {
+fn restyle_in(text: &str, tone: SkinTone) -> Cow<'_, str> {
+    if text.is_ascii() || (tone == SkinTone::Default && !text.chars().any(is_modifier)) {
         return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
@@ -138,14 +106,13 @@ fn restyle_in(
     }
 }
 
-#[must_use]
 pub fn hand(tone: SkinTone) -> &'static str {
     emojis::get(BUTTON_EMOJI)
         .and_then(|hand| hand.with_skin_tone(tone))
-        .map_or(BUTTON_EMOJI, Emoji::as_str)
+        .map(|e| e.as_str())
+        .unwrap_or(BUTTON_EMOJI)
 }
 
-#[must_use]
 pub fn label(tone: SkinTone) -> String {
     match number(tone) {
         1 => requiem_i18n::t!("emoji-skin-tone-light"),
@@ -183,8 +150,7 @@ mod tests {
 
         let couple = "\u{1F469}\u{200D}\u{2764}\u{FE0F}\u{200D}\u{1F468}";
         assert_eq!(
-            emojis::get(&shown_in(couple, SkinTone::Dark))
-                .and_then(Emoji::skin_tone),
+            emojis::get(&shown_in(couple, SkinTone::Dark)).and_then(|e| e.skin_tone()),
             Some(SkinTone::Dark)
         );
     }
@@ -192,14 +158,12 @@ mod tests {
     #[test]
     fn nothing_is_sent_with_a_tone() {
         assert_eq!(
-            strip_tones(
-                "hi \u{1F44D}\u{1F3FD} and \u{1F44B}\u{1F3FF}! \u{1F525} <:custom:1>"
-            ),
+            strip_tones("hi \u{1F44D}\u{1F3FD} and \u{1F44B}\u{1F3FF}! \u{1F525} <:custom:1>"),
             "hi \u{1F44D} and \u{1F44B}! \u{1F525} <:custom:1>"
         );
         let mixed = "\u{1F469}\u{1F3FF}\u{200D}\u{2764}\u{FE0F}\u{200D}\u{1F468}\u{1F3FB}";
         assert_eq!(
-            emojis::get(&strip_tones(mixed)).and_then(Emoji::skin_tone),
+            emojis::get(&strip_tones(mixed)).and_then(|e| e.skin_tone()),
             Some(SkinTone::Default)
         );
 
@@ -213,8 +177,7 @@ mod tests {
 
     #[test]
     fn text_for_the_system_font_follows_the_picked_tone() {
-        let sent =
-            "hi \u{1F44D}\u{1F3FD} and \u{1F44B} <:custom:123> \u{1F525}";
+        let sent = "hi \u{1F44D}\u{1F3FD} and \u{1F44B} <:custom:123> \u{1F525}";
         assert_eq!(
             restyle_in(sent, SkinTone::Dark),
             "hi \u{1F44D}\u{1F3FF} and \u{1F44B}\u{1F3FF} <:custom:123> \u{1F525}"

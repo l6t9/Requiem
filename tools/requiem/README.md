@@ -1,6 +1,6 @@
 # requiem
 
-Dev CLI. `cargo requiem <command>` (alias in `.cargo/config.toml`). The binary is `requiem-cli`, so it does not collide with the client's `requiem`.
+Dev CLI. `cargo requiem <command>` (alias in `.cargo/config.toml`). The binary is `requiem`.
 
 ```sh
 cargo requiem doctor
@@ -26,7 +26,7 @@ cargo requiem emoji manifest
 
 Also `asio` (fetches the Steinberg SDK into `vendor/ASIOSDK`), `desktop`, `fingerprint`, `plugin` (`new`, `build`), and `release` (`keygen`, `sign`, `resign`, `identity`, `publish`, `keys-json`, `verify`).
 
-The first `cargo requiem` compiles the CLI, so it needs a working linker. After that, `target/debug/requiem-cli.exe` runs directly. It embeds the recipe list, so rebuild after editing `recipes.rs`. On Windows, copy the exe before rebuilding it by hand: a running exe cannot overwrite itself.
+The first `cargo requiem` compiles the CLI, so it needs a working linker. After that, `target/debug/requiem.exe` runs directly. It embeds the recipe list, so rebuild after editing `recipes.rs`. On Windows, copy the exe before rebuilding it by hand: a running exe cannot overwrite itself.
 
 ## Build environment
 

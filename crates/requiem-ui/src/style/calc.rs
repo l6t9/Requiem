@@ -1,7 +1,5 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-};
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use super::values::parse_length_px;
 
@@ -18,11 +16,8 @@ struct Val {
 }
 
 impl Val {
-    fn scale(
-        self,
-        k: f32,
-    ) -> Self {
-        Self {
+    fn scale(self, k: f32) -> Val {
+        Val {
             lin: Linear {
                 pct: self.lin.pct * k,
                 px: self.lin.px * k,
@@ -45,10 +40,7 @@ impl Parser<'_> {
         self.s[self.i..].chars().next()
     }
 
-    fn eat(
-        &mut self,
-        c: char,
-    ) -> bool {
+    fn eat(&mut self, c: char) -> bool {
         if self.peek() == Some(c) {
             self.i += c.len_utf8();
             true
@@ -72,8 +64,8 @@ impl Parser<'_> {
             }
             acc = Val {
                 lin: Linear {
-                    pct: f32::mul_add(sign, rhs.lin.pct, acc.lin.pct),
-                    px: f32::mul_add(sign, rhs.lin.px, acc.lin.px),
+                    pct: acc.lin.pct + sign * rhs.lin.pct,
+                    px: acc.lin.px + sign * rhs.lin.px,
                 },
                 unitless: acc.unitless,
             };
@@ -152,7 +144,6 @@ impl Parser<'_> {
     }
 }
 
-#[must_use]
 pub fn parse_calc(value: &str) -> Option<Linear> {
     let value = value.trim();
     if !value.starts_with("calc(") {
@@ -167,7 +158,6 @@ thread_local! {
     static INTERNED: RefCell<HashMap<(u32, u32), &'static Linear>> = RefCell::new(HashMap::new());
 }
 
-#[must_use]
 pub fn intern(lin: Linear) -> *const () {
     INTERNED.with(|map| {
         let stored: &'static Linear = map
@@ -178,18 +168,13 @@ pub fn intern(lin: Linear) -> *const () {
     })
 }
 
-#[must_use]
-pub fn resolve(
-    handle: *const (),
-    basis: f32,
-) -> f32 {
+pub fn resolve(handle: *const (), basis: f32) -> f32 {
     // SAFETY: `handle` was produced by `intern`, which leaks a `Linear` and returns a pointer to
     // it, so it is valid, aligned and never freed.
     let lin = unsafe { &*(handle as *const Linear) };
-    f32::mul_add(lin.pct, basis, lin.px)
+    lin.px + lin.pct * basis
 }
 
-#[must_use]
 pub fn split_tokens(value: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
     let (mut depth, mut start) = (0usize, None);
@@ -220,10 +205,7 @@ pub fn split_tokens(value: &str) -> Vec<&str> {
 mod tests {
     use super::*;
 
-    fn lin(
-        pct: f32,
-        px: f32,
-    ) -> Option<Linear> {
+    fn lin(pct: f32, px: f32) -> Option<Linear> {
         Some(Linear { pct, px })
     }
 

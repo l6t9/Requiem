@@ -1,9 +1,5 @@
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-
-use serde::{
-    Deserialize,
-    Serialize,
-};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ChunkFile {
@@ -11,11 +7,9 @@ pub struct ChunkFile {
 }
 
 impl ChunkFile {
-    #[must_use]
     pub fn is_js(&self) -> bool {
         self.name.ends_with(".js")
     }
-    #[must_use]
     pub fn is_css(&self) -> bool {
         self.name.ends_with(".css")
     }
@@ -51,12 +45,10 @@ pub struct PageInfo {
 }
 
 pub fn parse_page(html: &str) -> Result<PageInfo, ParseError> {
-    let build_id = string_after(html, "\"VERSION_HASH\":\"")
-        .ok_or(ParseError::MissingEnv("VERSION_HASH"))?;
-    let build_number =
-        string_after(html, "\"BUILD_NUMBER\":\"").and_then(|s| s.parse().ok());
-    let channel = string_after(html, "\"RELEASE_CHANNEL\":\"")
-        .unwrap_or_else(|| "stable".into());
+    let build_id =
+        string_after(html, "\"VERSION_HASH\":\"").ok_or(ParseError::MissingEnv("VERSION_HASH"))?;
+    let build_number = string_after(html, "\"BUILD_NUMBER\":\"").and_then(|s| s.parse().ok());
+    let channel = string_after(html, "\"RELEASE_CHANNEL\":\"").unwrap_or_else(|| "stable".into());
     let linked = asset_names(html, &["js", "css"]);
     let entry_script = linked
         .iter()
@@ -72,11 +64,7 @@ pub fn parse_page(html: &str) -> Result<PageInfo, ParseError> {
     })
 }
 
-#[must_use]
-pub fn build_info(
-    page: PageInfo,
-    entry_script_source: &str,
-) -> BuildInfo {
+pub fn build_info(page: PageInfo, entry_script_source: &str) -> BuildInfo {
     let mut chunks = page.linked;
     chunks.extend(lazy_chunks(entry_script_source));
     let mut seen = HashSet::new();
@@ -90,7 +78,6 @@ pub fn build_info(
     }
 }
 
-#[must_use]
 pub fn lazy_chunks(entry_script: &str) -> Vec<ChunkFile> {
     let mut out = Vec::new();
     for ext in ["js", "css"] {
@@ -100,10 +87,7 @@ pub fn lazy_chunks(entry_script: &str) -> Vec<ChunkFile> {
     out
 }
 
-fn explicit_branches(
-    source: &str,
-    ext: &str,
-) -> Vec<ChunkFile> {
+fn explicit_branches(source: &str, ext: &str) -> Vec<ChunkFile> {
     let mut out = Vec::new();
     let suffix = format!(".{ext}\"");
     let mut from = 0;
@@ -146,10 +130,7 @@ fn explicit_branches(
     out
 }
 
-fn fallback_map(
-    source: &str,
-    ext: &str,
-) -> Vec<ChunkFile> {
+fn fallback_map(source: &str, ext: &str) -> Vec<ChunkFile> {
     let mut out = Vec::new();
     let close = format!("}})[e]+\".{ext}\"");
     let mut from = 0;
@@ -167,11 +148,7 @@ fn fallback_map(
                 continue;
             };
             let hash = value.trim().trim_matches('"');
-            if (8..=64).contains(&hash.len())
-                && hash
-                    .bytes()
-                    .all(|b| b.is_ascii_hexdigit())
-            {
+            if (8..=64).contains(&hash.len()) && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
                 out.push(ChunkFile {
                     name: format!("{hash}.{ext}"),
                 });
@@ -181,10 +158,7 @@ fn fallback_map(
     out
 }
 
-fn matching_brace(
-    source: &str,
-    open: usize,
-) -> Option<usize> {
+fn matching_brace(source: &str, open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (i, b) in source.bytes().enumerate().skip(open) {
         match b {
@@ -201,34 +175,22 @@ fn matching_brace(
     None
 }
 
-fn string_after(
-    haystack: &str,
-    marker: &str,
-) -> Option<String> {
+fn string_after(haystack: &str, marker: &str) -> Option<String> {
     let start = haystack.find(marker)? + marker.len();
     let end = haystack[start..].find('"')?;
     Some(haystack[start..start + end].to_string())
 }
 
-fn asset_names(
-    text: &str,
-    exts: &[&str],
-) -> Vec<ChunkFile> {
+fn asset_names(text: &str, exts: &[&str]) -> Vec<ChunkFile> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for part in text.split("/assets/").skip(1) {
         let len = part
             .bytes()
-            .take_while(|b| {
-                b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')
-            })
+            .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
             .count();
         let name = &part[..len];
-        if exts
-            .iter()
-            .any(|e| name.ends_with(&format!(".{e}")))
-            && seen.insert(name.to_string())
-        {
+        if exts.iter().any(|e| name.ends_with(&format!(".{e}"))) && seen.insert(name.to_string()) {
             out.push(ChunkFile {
                 name: name.to_string(),
             });
@@ -239,19 +201,13 @@ fn asset_names(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        env,
-        fs,
-    };
-
     use super::*;
+    use std::env;
+    use std::fs;
     #[test]
     fn explicit_and_fallback_forms() {
         let src = r#"T.u=e=>"1"===e?""+e+".aaaaaaaaaaaaaaaa.js":"2"===e?"2.bbbbbbbbbbbbbbbb.js":""+({10:"cccccccccccccccc",x:"dddddddddddddddd"})[e]+".js",T.g=1"#;
-        let names: Vec<_> = lazy_chunks(src)
-            .into_iter()
-            .map(|c| c.name)
-            .collect();
+        let names: Vec<_> = lazy_chunks(src).into_iter().map(|c| c.name).collect();
         assert_eq!(
             names,
             [
@@ -280,16 +236,8 @@ mod tests {
         let html = fs::read_to_string(format!("{dir}/app.html")).unwrap();
         let web = fs::read_to_string(format!("{dir}/web.js")).unwrap();
         let info = build_info(parse_page(&html).unwrap(), &web);
-        let js = info
-            .chunks
-            .iter()
-            .filter(|c| c.is_js())
-            .count();
-        let css = info
-            .chunks
-            .iter()
-            .filter(|c| c.is_css())
-            .count();
+        let js = info.chunks.iter().filter(|c| c.is_js()).count();
+        let css = info.chunks.iter().filter(|c| c.is_css()).count();
         eprintln!(
             "build {} #{:?}: {js} js + {css} css",
             info.build_id, info.build_number

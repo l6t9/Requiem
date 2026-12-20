@@ -1,40 +1,23 @@
+use crate::gateway::events;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::value::RawValue;
 use std::collections;
 
-use serde::{
-    Deserialize,
-    de::DeserializeOwned,
-};
-use serde_json::value::RawValue;
-
 use super::wire::*;
-use crate::{
-    gateway::{
-        events,
-        events::GatewayEvent,
-    },
-    models::{
-        Channel,
-        CustomEmoji,
-        Guild,
-        Id,
-        Message,
-        ReactionEmoji,
-        Role,
-        User,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-            MessageMarker,
-            RoleMarker,
-            UserMarker,
-        },
-    },
+use crate::gateway::events::GatewayEvent;
+use crate::models::id::marker::{
+    ChannelMarker, GuildMarker, MessageMarker, RoleMarker, UserMarker,
+};
+use crate::models::{
+    Channel, CustomEmoji, Guild, Id, Message, ReactionEmoji, Role, Sticker, User,
 };
 
 pub struct GuildData {
     pub guild: Guild,
     pub channels: Vec<Channel>,
     pub emojis: Vec<CustomEmoji>,
+    pub stickers: Vec<Sticker>,
 
     pub roles: Vec<Role>,
 
@@ -144,6 +127,10 @@ pub enum Action {
     GuildEmojisUpdate {
         guild_id: Id<GuildMarker>,
         emojis: Vec<CustomEmoji>,
+    },
+    GuildStickersUpdate {
+        guild_id: Id<GuildMarker>,
+        stickers: Vec<Sticker>,
     },
 
     ReactionAdd {
@@ -291,6 +278,8 @@ struct GuildCreateData {
     #[serde(default, deserialize_with = "lenient_vec")]
     emojis: Vec<CustomEmoji>,
     #[serde(default, deserialize_with = "lenient_vec")]
+    stickers: Vec<Sticker>,
+    #[serde(default, deserialize_with = "lenient_vec")]
     roles: Vec<Role>,
     #[serde(default, deserialize_with = "lenient_vec")]
     members: Vec<MemberRoles>,
@@ -343,6 +332,7 @@ impl GuildData {
             guild,
             channels,
             emojis: data.emojis,
+            stickers: data.stickers,
             roles: data.roles,
             members: data.members,
             joined_at_ms,
@@ -355,9 +345,7 @@ impl GuildData {
             Ok(data) => Self::from_wire(data),
             Err(err) => {
                 let shown: String = raw.get().chars().take(200).collect();
-                log::warn!(
-                    "gateway: skipped a guild that didn't parse: {err}; starts: {shown}"
-                );
+                log::warn!("gateway: skipped a guild that didn't parse: {err}; starts: {shown}");
                 None
             }
         }
@@ -467,6 +455,13 @@ struct EmojisUpdateWire {
 }
 
 #[derive(Deserialize)]
+struct StickersUpdateWire {
+    guild_id: Id<GuildMarker>,
+    #[serde(default, deserialize_with = "lenient_vec")]
+    stickers: Vec<Sticker>,
+}
+
+#[derive(Deserialize)]
 struct ReactionWire {
     channel_id: Id<ChannelMarker>,
     message_id: Id<MessageMarker>,
@@ -488,13 +483,8 @@ struct ReactionRemoveEmojiWire {
 }
 
 /// The text around byte `column` of `json`, for a parse error that only gives a position.
-fn error_context(
-    json: &str,
-    column: usize,
-) -> String {
-    let mut start = column
-        .saturating_sub(160)
-        .min(json.len());
+fn error_context(json: &str, column: usize) -> String {
+    let mut start = column.saturating_sub(160).min(json.len());
     while !json.is_char_boundary(start) {
         start -= 1;
     }
@@ -565,6 +555,7 @@ impl Action {
         "USER_NOTIFICATION_SETTINGS_UPDATE",
         "TYPING_START",
         "GUILD_EMOJIS_UPDATE",
+        "GUILD_STICKERS_UPDATE",
         "MESSAGE_REACTION_ADD",
         "MESSAGE_REACTION_REMOVE",
         "MESSAGE_REACTION_REMOVE_ALL",
@@ -611,36 +602,25 @@ impl Action {
                 }
                 // READY's merged_members runs parallel to `guilds` and its entries carry no guild_id.
                 let mut merged_members = ready.merged_members;
-                for (raw, entries) in ready
-                    .guilds
-                    .iter()
-                    .zip(merged_members.iter_mut())
-                {
+                for (raw, entries) in ready.guilds.iter().zip(merged_members.iter_mut()) {
                     #[derive(Deserialize)]
                     struct IdOnly {
                         id: Id<GuildMarker>,
                     }
                     if let Ok(IdOnly { id }) = serde_json::from_str(raw.get()) {
-                        for entry in entries
-                            .iter_mut()
-                            .filter(|e| e.guild_id.is_none())
-                        {
+                        for entry in entries.iter_mut().filter(|e| e.guild_id.is_none()) {
                             entry.guild_id = Some(id);
                         }
                     }
                 }
                 let extras = ReadyExtras {
-                    legacy_folders: ready
-                        .user_settings
-                        .and_then(|s| s.guild_folders),
+                    legacy_folders: ready.user_settings.and_then(|s| s.guild_folders),
                     users: ready.users,
                     relationships: ready.relationships,
                     private_channels: ready.private_channels,
                     read_state: ready.read_state,
                     user_guild_settings: ready.user_guild_settings,
-                    notification_flags: ready
-                        .notification_settings
-                        .map(|n| n.flags),
+                    notification_flags: ready.notification_settings.map(|n| n.flags),
                     merged_members,
                 };
                 Some(Self::ConnectionOpen {
@@ -656,13 +636,11 @@ impl Action {
             "USER_SETTINGS_UPDATE" => parse::<LegacySettingsWire>(event)
                 .and_then(|d| d.guild_folders)
                 .map(Self::GuildFoldersUpdate),
-            "USER_SETTINGS_PROTO_UPDATE" => {
-                parse::<SettingsProtoUpdateWire>(event)
-                    .filter(|d| d.settings.kind == 1)
-                    .map(|d| Self::UserSettingsProtoUpdate {
-                        proto: d.settings.proto,
-                    })
-            }
+            "USER_SETTINGS_PROTO_UPDATE" => parse::<SettingsProtoUpdateWire>(event)
+                .filter(|d| d.settings.kind == 1)
+                .map(|d| Self::UserSettingsProtoUpdate {
+                    proto: d.settings.proto,
+                }),
             "RESUMED" => Some(Self::Resumed),
             "RELATIONSHIP_ADD" => parse(event).map(Self::RelationshipAdd),
             "RELATIONSHIP_UPDATE" => parse(event).map(Self::RelationshipUpdate),
@@ -676,30 +654,27 @@ impl Action {
                 log_channel_classification("CHANNEL_UPDATE", &channel);
                 Self::ChannelUpdate(Box::new(channel))
             }),
-            "CHANNEL_DELETE" => {
-                parse::<ChannelDeleteWire>(event).map(|channel| {
-                    log::debug!(
-                        "gateway: CHANNEL_DELETE id={} guild={}",
-                        channel.id,
-                        channel
-                            .guild_id.map_or_else(|| "<none>".into(), |id| id.to_string())
-                    );
-                    Self::ChannelDelete(channel)
-                })
-            }
+            "CHANNEL_DELETE" => parse::<ChannelDeleteWire>(event).map(|channel| {
+                log::debug!(
+                    "gateway: CHANNEL_DELETE id={} guild={}",
+                    channel.id,
+                    channel
+                        .guild_id
+                        .map(|id| id.to_string())
+                        .unwrap_or_else(|| "<none>".into())
+                );
+                Self::ChannelDelete(channel)
+            }),
             "THREAD_CREATE" => parse::<Channel>(event).map(|mut channel| {
                 channel.newly_created = false;
                 Self::ThreadCreate(Box::new(channel))
             }),
-            "THREAD_UPDATE" => parse::<Channel>(event)
-                .map(|channel| Self::ThreadUpdate(Box::new(channel))),
+            "THREAD_UPDATE" => {
+                parse::<Channel>(event).map(|channel| Self::ThreadUpdate(Box::new(channel)))
+            }
             "THREAD_DELETE" => parse(event).map(Self::ThreadDelete),
-            "THREAD_MEMBER_UPDATE" => {
-                parse(event).map(Self::ThreadMemberUpdate)
-            }
-            "THREAD_MEMBERS_UPDATE" => {
-                parse(event).map(Self::ThreadMembersUpdate)
-            }
+            "THREAD_MEMBER_UPDATE" => parse(event).map(Self::ThreadMemberUpdate),
+            "THREAD_MEMBERS_UPDATE" => parse(event).map(Self::ThreadMembersUpdate),
             "GUILD_CREATE" => match event.parse::<GuildCreateData>() {
                 Ok(data) => {
                     let wire_channels = data.channels.len();
@@ -745,61 +720,42 @@ impl Action {
                     role: d.role,
                 })
             }
-            "GUILD_ROLE_DELETE" => {
-                parse::<RoleDeleteWire>(event).map(|d| Self::GuildRoleDelete {
-                    guild_id: d.guild_id,
-                    role_id: d.role_id,
-                })
-            }
+            "GUILD_ROLE_DELETE" => parse::<RoleDeleteWire>(event).map(|d| Self::GuildRoleDelete {
+                guild_id: d.guild_id,
+                role_id: d.role_id,
+            }),
             "GUILD_MEMBER_UPDATE" => {
-                parse::<MemberUpdateWire>(event).map(|d| {
-                    Self::GuildMemberUpdate {
-                        guild_id: d.guild_id,
-                        member: MemberRoles {
-                            user: d.user,
-                            roles: d.roles,
-                            communication_disabled_until: d
-                                .communication_disabled_until,
-                        },
-                    }
+                parse::<MemberUpdateWire>(event).map(|d| Self::GuildMemberUpdate {
+                    guild_id: d.guild_id,
+                    member: MemberRoles {
+                        user: d.user,
+                        roles: d.roles,
+                        communication_disabled_until: d.communication_disabled_until,
+                    },
                 })
             }
             "USER_UPDATE" => parse::<User>(event).map(Self::UserUpdate),
-            "MESSAGE_CREATE" => {
-                parse::<Message>(event).map(Self::MessageCreate)
-            }
-            "MESSAGE_UPDATE" => {
-                parse::<Message>(event).map(Self::MessageUpdate)
-            }
+            "MESSAGE_CREATE" => parse::<Message>(event).map(Self::MessageCreate),
+            "MESSAGE_UPDATE" => parse::<Message>(event).map(Self::MessageUpdate),
 
             "CHANNEL_PINS_UPDATE" => {
-                parse::<ChannelPinsUpdateWire>(event).map(|d| {
-                    Self::ChannelPinsUpdate {
-                        channel_id: d.channel_id,
-                        last_pin_timestamp: d.last_pin_timestamp,
-                    }
-                })
-            }
-            "MESSAGE_DELETE" => {
-                parse::<MessageDeleteWire>(event).map(|d| Self::MessageDelete {
-                    id: d.id,
+                parse::<ChannelPinsUpdateWire>(event).map(|d| Self::ChannelPinsUpdate {
                     channel_id: d.channel_id,
+                    last_pin_timestamp: d.last_pin_timestamp,
                 })
             }
-            "MESSAGE_ACK" => {
-                parse::<MessageAckWire>(event).map(|d| Self::MessageAck {
-                    channel_id: d.channel_id,
-                    message_id: d.message_id,
-                    mention_count: d.mention_count,
-                    manual: d.manual,
-                })
-            }
-            "CHANNEL_UNREAD_UPDATE" => {
-                parse(event).map(Self::ChannelUnreadUpdate)
-            }
-            "USER_GUILD_SETTINGS_UPDATE" => {
-                parse(event).map(Self::UserGuildSettingsUpdate)
-            }
+            "MESSAGE_DELETE" => parse::<MessageDeleteWire>(event).map(|d| Self::MessageDelete {
+                id: d.id,
+                channel_id: d.channel_id,
+            }),
+            "MESSAGE_ACK" => parse::<MessageAckWire>(event).map(|d| Self::MessageAck {
+                channel_id: d.channel_id,
+                message_id: d.message_id,
+                mention_count: d.mention_count,
+                manual: d.manual,
+            }),
+            "CHANNEL_UNREAD_UPDATE" => parse(event).map(Self::ChannelUnreadUpdate),
+            "USER_GUILD_SETTINGS_UPDATE" => parse(event).map(Self::UserGuildSettingsUpdate),
             "TYPING_START" => parse(event).map(Self::TypingStart),
             "USER_NOTIFICATION_SETTINGS_UPDATE" => {
                 // The settings object itself, or wrapped as `settings`.
@@ -810,28 +766,27 @@ impl Action {
                     #[serde(flatten)]
                     direct: NotificationFlagsWire,
                 }
-                parse::<Update>(event).map(|update| {
-                    Self::NotificationSettingsUpdate(
-                        update.settings.unwrap_or(update.direct),
-                    )
-                })
+                parse::<Update>(event)
+                    .map(|update| Self::NotificationSettingsUpdate(update.settings.unwrap_or(update.direct)))
             }
             "GUILD_EMOJIS_UPDATE" => {
-                parse::<EmojisUpdateWire>(event).map(|d| {
-                    Self::GuildEmojisUpdate {
-                        guild_id: d.guild_id,
-                        emojis: d.emojis,
-                    }
+                parse::<EmojisUpdateWire>(event).map(|d| Self::GuildEmojisUpdate {
+                    guild_id: d.guild_id,
+                    emojis: d.emojis,
                 })
             }
-            "MESSAGE_REACTION_ADD" => {
-                parse::<ReactionWire>(event).map(|d| Self::ReactionAdd {
-                    channel_id: d.channel_id,
-                    message_id: d.message_id,
-                    user_id: d.user_id,
-                    emoji: d.emoji,
+            "GUILD_STICKERS_UPDATE" => {
+                parse::<StickersUpdateWire>(event).map(|d| Self::GuildStickersUpdate {
+                    guild_id: d.guild_id,
+                    stickers: d.stickers,
                 })
             }
+            "MESSAGE_REACTION_ADD" => parse::<ReactionWire>(event).map(|d| Self::ReactionAdd {
+                channel_id: d.channel_id,
+                message_id: d.message_id,
+                user_id: d.user_id,
+                emoji: d.emoji,
+            }),
             "MESSAGE_REACTION_REMOVE" => {
                 parse::<ReactionWire>(event).map(|d| Self::ReactionRemove {
                     channel_id: d.channel_id,
@@ -841,33 +796,23 @@ impl Action {
                 })
             }
             "MESSAGE_REACTION_REMOVE_ALL" => {
-                parse::<ReactionRemoveAllWire>(event).map(|d| {
-                    Self::ReactionRemoveAll {
-                        channel_id: d.channel_id,
-                        message_id: d.message_id,
-                    }
+                parse::<ReactionRemoveAllWire>(event).map(|d| Self::ReactionRemoveAll {
+                    channel_id: d.channel_id,
+                    message_id: d.message_id,
                 })
             }
             "MESSAGE_REACTION_REMOVE_EMOJI" => {
-                parse::<ReactionRemoveEmojiWire>(event).map(|d| {
-                    Self::ReactionRemoveEmoji {
-                        channel_id: d.channel_id,
-                        message_id: d.message_id,
-                        emoji: d.emoji,
-                    }
+                parse::<ReactionRemoveEmojiWire>(event).map(|d| Self::ReactionRemoveEmoji {
+                    channel_id: d.channel_id,
+                    message_id: d.message_id,
+                    emoji: d.emoji,
                 })
             }
-            "GUILD_MEMBER_LIST_UPDATE" => {
-                parse(event).map(|u| Self::MemberListUpdate(Box::new(u)))
-            }
-            "GUILD_MEMBERS_CHUNK" => {
-                parse(event).map(|c| Self::GuildMembersChunk(Box::new(c)))
-            }
-            "VOICE_STATE_UPDATE" => {
-                parse(event).map(|s| Self::VoiceStateUpdate(Box::new(s)))
-            }
-            "CHANNEL_INFO" => parse::<VoiceChannelInfoWire>(event).map(|d| {
-                Self::VoiceChannelInfo {
+            "GUILD_MEMBER_LIST_UPDATE" => parse(event).map(|u| Self::MemberListUpdate(Box::new(u))),
+            "GUILD_MEMBERS_CHUNK" => parse(event).map(|c| Self::GuildMembersChunk(Box::new(c))),
+            "VOICE_STATE_UPDATE" => parse(event).map(|s| Self::VoiceStateUpdate(Box::new(s))),
+            "CHANNEL_INFO" => {
+                parse::<VoiceChannelInfoWire>(event).map(|d| Self::VoiceChannelInfo {
                     channels: d
                         .channels
                         .into_iter()
@@ -881,32 +826,28 @@ impl Action {
                             )
                         })
                         .collect(),
-                }
-            }),
+                })
+            }
             "VOICE_CHANNEL_START_TIME_UPDATE" => {
-                parse::<VoiceChannelEntryWire>(event).map(|c| {
-                    Self::VoiceChannelInfo {
-                        channels: vec![(
-                            c.id,
-                            super::voice_state_store::ChannelInfoPatch {
-                                status: None,
-                                voice_start_time: Some(c.voice_start_time),
-                            },
-                        )],
-                    }
+                parse::<VoiceChannelEntryWire>(event).map(|c| Self::VoiceChannelInfo {
+                    channels: vec![(
+                        c.id,
+                        super::voice_state_store::ChannelInfoPatch {
+                            status: None,
+                            voice_start_time: Some(c.voice_start_time),
+                        },
+                    )],
                 })
             }
             "VOICE_CHANNEL_STATUS_UPDATE" => {
-                parse::<VoiceChannelEntryWire>(event).map(|c| {
-                    Self::VoiceChannelInfo {
-                        channels: vec![(
-                            c.id,
-                            super::voice_state_store::ChannelInfoPatch {
-                                status: Some(c.status),
-                                voice_start_time: None,
-                            },
-                        )],
-                    }
+                parse::<VoiceChannelEntryWire>(event).map(|c| Self::VoiceChannelInfo {
+                    channels: vec![(
+                        c.id,
+                        super::voice_state_store::ChannelInfoPatch {
+                            status: Some(c.status),
+                            voice_start_time: None,
+                        },
+                    )],
                 })
             }
             "RTC_CONNECTION_STATE" => {
@@ -916,21 +857,15 @@ impl Action {
                     channel_id: d.channel_id,
                 })
             }
-            "RTC_CONNECTION_PING" => {
-                parse::<RtcPingWire>(event).map(|d| Self::RtcPing(d.ping))
-            }
-            "SPEAKING" => {
-                parse::<SpeakingWire>(event).map(|d| Self::Speaking {
-                    user_id: d.user_id,
-                    speaking: d.speaking != 0,
-                })
-            }
-            "VOICE_VIDEO_STATE" => {
-                parse::<VoiceVideoWire>(event).map(|d| Self::VoiceVideo {
-                    user_id: d.user_id,
-                    active: d.active,
-                })
-            }
+            "RTC_CONNECTION_PING" => parse::<RtcPingWire>(event).map(|d| Self::RtcPing(d.ping)),
+            "SPEAKING" => parse::<SpeakingWire>(event).map(|d| Self::Speaking {
+                user_id: d.user_id,
+                speaking: d.speaking != 0,
+            }),
+            "VOICE_VIDEO_STATE" => parse::<VoiceVideoWire>(event).map(|d| Self::VoiceVideo {
+                user_id: d.user_id,
+                active: d.active,
+            }),
             _ => None,
         }
     }
@@ -951,10 +886,7 @@ fn channel_kind_counts(channels: &[Channel]) -> String {
         .join(", ")
 }
 
-fn log_channel_classification(
-    name: &str,
-    channel: &ChannelWire,
-) {
+fn log_channel_classification(name: &str, channel: &ChannelWire) {
     let guild = channel.guild_id.is_some();
     let dm = channel.dm().is_some();
     let bucket = match (guild, dm) {
@@ -968,9 +900,13 @@ fn log_channel_classification(
         channel.id,
         channel.kind,
         channel
-            .guild_id.map_or_else(|| "<none>".into(), |id| id.to_string()),
+            .guild_id
+            .map(|id| id.to_string())
+            .unwrap_or_else(|| "<none>".into()),
         channel
-            .parent_id.map_or_else(|| "<none>".into(), |id| id.to_string())
+            .parent_id
+            .map(|id| id.to_string())
+            .unwrap_or_else(|| "<none>".into())
     );
     if bucket == "unclassified" {
         log::warn!(
@@ -986,20 +922,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ready_accepts_numeric_cosmetic_sku_ids() {
+        let event = GatewayEvent::new(
+            "READY",
+            serde_json::json!({
+                "user": {
+                    "id": "1",
+                    "username": "me",
+                    "discriminator": "0",
+                    "avatar": null,
+                    "avatar_decoration_data": {
+                        "asset": "a_1",
+                        "expires_at": null,
+                        "sku_id": 1341506443865489408u64
+                    }
+                },
+                "guilds": [],
+                "users": [{
+                    "id": "2",
+                    "username": "them",
+                    "discriminator": "0",
+                    "avatar": null,
+                    "avatar_decoration_data": {
+                        "asset": "a_2",
+                        "expires_at": null,
+                        "sku_id": 1459194821255237723u64
+                    }
+                }]
+            }),
+        );
+        assert!(
+            matches!(Action::from_gateway(&event), Some(Action::ConnectionOpen { .. })),
+            "READY with numeric SKU ids must parse"
+        );
+    }
+
+    #[test]
     fn handled_events_match_from_gateway() {
         let source = include_str!("action.rs");
-        let body = &source[source
-            .find("match event.name.as_str()")
-            .unwrap()..];
+        let body = &source[source.find("match event.name.as_str()").unwrap()..];
         let body = &body[..body.find("_ => None").unwrap()];
         let mut arms: Vec<&str> = body
             .split('"')
             .skip(1)
             .step_by(2)
-            .filter(|s| {
-                s.chars()
-                    .all(|c| c.is_ascii_uppercase() || c == '_')
-            })
+            .filter(|s| s.chars().all(|c| c.is_ascii_uppercase() || c == '_'))
             .collect();
         arms.sort_unstable();
         arms.dedup();
@@ -1014,8 +981,7 @@ mod tests {
             "CHANNEL_CREATE",
             serde_json::json!({ "id": "41", "type": 0, "name": "general" }),
         );
-        let Some(Action::ChannelCreate(channel)) = Action::from_gateway(&event)
-        else {
+        let Some(Action::ChannelCreate(channel)) = Action::from_gateway(&event) else {
             panic!("CHANNEL_CREATE should parse");
         };
         assert!(
@@ -1042,20 +1008,13 @@ mod tests {
                 }]
             }),
         );
-        let Some(Action::ConnectionOpen { guilds, .. }) =
-            Action::from_gateway(&event)
-        else {
+        let Some(Action::ConnectionOpen { guilds, .. }) = Action::from_gateway(&event) else {
             panic!("READY should parse");
         };
         assert_eq!(guilds.len(), 1);
         assert_eq!(guilds[0].guild.id.get(), 20);
         assert_eq!(guilds[0].guild.name, "Lazy");
-        assert_eq!(
-            guilds[0].channels[0]
-                .guild_id
-                .map(Id::get),
-            Some(20)
-        );
+        assert_eq!(guilds[0].channels[0].guild_id.map(|id| id.get()), Some(20));
     }
 
     #[test]
@@ -1072,12 +1031,11 @@ mod tests {
                 "attachments": [{ "id": 9, "filename": "a.png", "size": 1, "url": "https://cdn.example/a.png" }]
             }),
         );
-        let Some(Action::MessageCreate(message)) = Action::from_gateway(&event)
-        else {
+        let Some(Action::MessageCreate(message)) = Action::from_gateway(&event) else {
             panic!("MESSAGE_CREATE with integer snowflakes should parse");
         };
         assert_eq!(message.id.get(), 1561803622440767658);
-        assert_eq!(message.webhook_id.map(Id::get), Some(5));
+        assert_eq!(message.webhook_id.map(|id| id.get()), Some(5));
         assert_eq!(message.attachments[0].id.get(), 9);
     }
 
@@ -1089,8 +1047,7 @@ mod tests {
     fn ready_parses_from_text_tolerating_nulls_stubs_and_one_bad_guild() {
         let good = serde_json::json!({ "id": "10", "properties": { "name": "Home" }, "channels": [], "joined_at": "2026-01-01T00:00:00+00:00" });
         let stub = serde_json::json!({ "id": "11", "unavailable": true });
-        let bad =
-            serde_json::json!({ "id": "12", "properties": { "name": 5 } });
+        let bad = serde_json::json!({ "id": "12", "properties": { "name": 5 } });
         let event = GatewayEvent::new(
             "READY",
             serde_json::json!({
@@ -1111,10 +1068,7 @@ mod tests {
         };
         assert_eq!(user.id.get(), 1);
         assert_eq!(
-            guilds
-                .iter()
-                .map(|g| g.guild.id.get())
-                .collect::<Vec<_>>(),
+            guilds.iter().map(|g| g.guild.id.get()).collect::<Vec<_>>(),
             [10],
             "the stub and the malformed guild are skipped alone"
         );
@@ -1125,10 +1079,7 @@ mod tests {
         );
         assert_eq!(ready.relationships.len(), 1);
         assert_eq!(
-            ready.merged_members[0][0]
-                .roles
-                .as_deref()
-                .map(<[_]>::len),
+            ready.merged_members[0][0].roles.as_deref().map(<[_]>::len),
             Some(1)
         );
         let entry = &ready.read_state.unwrap().entries[0];
@@ -1179,8 +1130,7 @@ mod tests {
             "PRESENCE_UPDATE",
             serde_json::json!({ "user": { "id": "2", "username": "x" }, "status": "idle", "activities": [{ "type": 4, "state": "hi", "emoji": { "name": "x", "id": "5" } }, { "type": "bogus" }] }),
         );
-        let Some(Action::PresenceUpdate(p)) = Action::from_gateway(&presence)
-        else {
+        let Some(Action::PresenceUpdate(p)) = Action::from_gateway(&presence) else {
             panic!("presence")
         };
         assert_eq!(
@@ -1199,18 +1149,16 @@ mod tests {
         let dm = c.dm().expect("a DM");
         assert_eq!(
             (
-                dm.recipients
-                    .iter()
-                    .map(|r| r.get())
-                    .collect::<Vec<_>>(),
-                dm.last_message_id.map(Id::get)
+                dm.recipients.iter().map(|r| r.get()).collect::<Vec<_>>(),
+                dm.last_message_id.map(|m| m.get())
             ),
             (vec![2], Some(9))
         );
 
-        let update = |value: serde_json::Value| match Action::from_gateway(
-            &GatewayEvent::new("RELATIONSHIP_UPDATE", value),
-        ) {
+        let update = |value: serde_json::Value| match Action::from_gateway(&GatewayEvent::new(
+            "RELATIONSHIP_UPDATE",
+            value,
+        )) {
             Some(Action::RelationshipUpdate(r)) => r.nickname,
             _ => panic!("relationship"),
         };
@@ -1233,8 +1181,7 @@ mod tests {
             "GUILD_MEMBER_LIST_UPDATE",
             serde_json::json!({ "guild_id": "10", "id": "everyone", "ops": [{ "op": "SYNC", "range": [0, 9], "items": [{ "group": { "id": "online", "count": 1 } }, { "member": { "user": 7 } }, { "member": { "user": user("3"), "presence": { "status": "online" } } }] }, { "op": "SOMETHING_NEW" }] }),
         );
-        let Some(Action::MemberListUpdate(u)) = Action::from_gateway(&list)
-        else {
+        let Some(Action::MemberListUpdate(u)) = Action::from_gateway(&list) else {
             panic!("member list")
         };
         assert!(u.is_sync());
@@ -1244,9 +1191,7 @@ mod tests {
             "the malformed member item is dropped alone"
         );
         assert_eq!(
-            u.members()
-                .map(|m| m.user.id.get())
-                .collect::<Vec<_>>(),
+            u.members().map(|m| m.user.id.get()).collect::<Vec<_>>(),
             [3]
         );
     }

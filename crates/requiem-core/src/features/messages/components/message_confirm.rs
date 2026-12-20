@@ -1,40 +1,21 @@
-use std::{
-    cell::RefCell,
-    rc::Rc,
-};
+use crate::ui::classes::message_confirm as cls;
+use crate::ui::emoji_text;
+use crate::ui::message_list;
+use crate::ui::twemoji;
+use crate::ui;
+use requiem_ui::colors;
+use requiem_ui::components;
+use requiem_ui::widget::primitives::MarkdownFeatures;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-use requiem_ui::{
-    colors,
-    components,
-    components::{
-        MessageTextProps,
-        TextProps,
-        TextVariant,
-        div,
-    },
-    node::Node,
-    widget::primitives::MarkdownFeatures,
-};
+use requiem_ui::components::{MessageTextProps, TextProps, TextVariant, div};
+use requiem_ui::node::Node;
 
-use crate::{
-    models::{
-        Id,
-        id::marker::{
-            ChannelMarker,
-            MessageMarker,
-        },
-    },
-    ui,
-    ui::{
-        TEXT_DEFAULT,
-        TEXT_STRONG,
-        classes::message_confirm as cls,
-        emoji_text,
-        home::HomeEnv,
-        message_list,
-        twemoji,
-    },
-};
+use crate::models::Id;
+use crate::models::id::marker::{ChannelMarker, MessageMarker};
+use crate::ui::home::HomeEnv;
+use crate::ui::{TEXT_DEFAULT, TEXT_STRONG};
 
 thread_local! {
     static ENV: RefCell<Option<Rc<dyn Fn() -> HomeEnv>>> = const { RefCell::new(None) };
@@ -44,10 +25,8 @@ pub fn install(env: Rc<dyn Fn() -> HomeEnv>) {
     ENV.with(|e| *e.borrow_mut() = Some(env));
 }
 
-#[must_use]
 pub fn env() -> Option<HomeEnv> {
-    ENV.with(|e| e.borrow().clone())
-        .map(|factory| factory())
+    ENV.with(|e| e.borrow().clone()).map(|factory| factory())
 }
 
 pub fn preview(
@@ -64,17 +43,14 @@ pub fn preview(
         .find(|m| m.id == message_id)
         .cloned()
         .or_else(|| {
-            env.state
-                .pins
-                .by_channel
-                .with_untracked(|all| {
-                    all.get(&channel_id).and_then(|p| {
-                        p.items
-                            .iter()
-                            .find(|pin| pin.message.id == message_id)
-                            .map(|pin| pin.message.clone())
-                    })
+            env.state.pins.by_channel.with_untracked(|all| {
+                all.get(&channel_id).and_then(|p| {
+                    p.items
+                        .iter()
+                        .find(|pin| pin.message.id == message_id)
+                        .map(|pin| pin.message.clone())
                 })
+            })
         });
     let Some(message) = message else { return div() };
     let author = env.state.users.resolve(&message.author);
@@ -84,13 +60,10 @@ pub fn preview(
         }
         None => env.state.users.display_name(&author),
     };
-    let image = author
-        .avatar
-        .as_deref()
-        .and_then(|hash| {
-            env.images
-                .get_or_decode_image(&env.backend.avatar_url(author.id, hash))
-        });
+    let image = author.avatar.as_deref().and_then(|hash| {
+        env.images
+            .get_or_decode_image(&env.backend.avatar_url(author.id, hash))
+    });
     let text = MessageTextProps {
         content: message.content.clone(),
         size: 16.0,
@@ -116,8 +89,7 @@ pub fn preview(
                 .build(),
         );
     }
-    let mut avatar =
-        ui::user_avatar_props(author.id, &author.discriminator, &env.fonts);
+    let mut avatar = ui::user_avatar_props(author.id, &author.discriminator, &env.fonts);
     if let Some(image) = image {
         avatar = avatar.image(image);
     }

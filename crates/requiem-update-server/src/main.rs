@@ -1,39 +1,21 @@
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
-use std::{
-    env,
-    process,
-    sync::Arc,
-    time::Duration,
-};
+use std::sync::Arc;
 
-use env_logger::{
-    Builder,
-    Env,
-};
-use requiem_update_server::{
-    AppState,
-    Config,
-    auth::{
-        Authenticator,
-        GithubJwks,
-        GithubOidc,
-        OidcPolicy,
-        StaticToken,
-    },
-    router,
-    store,
-};
+use env_logger::Builder;
+use env_logger::Env;
+use requiem_update_server::auth::{Authenticator, GithubJwks, GithubOidc, OidcPolicy, StaticToken};
+use requiem_update_server::store;
+use requiem_update_server::{AppState, Config, router};
 use reqwest::Client;
-use tokio::{
-    net::TcpListener,
-    signal,
-};
+use std::env;
+use std::process;
+use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::signal;
 
 fn env(name: &str) -> Option<String> {
-    env::var(name)
-        .ok()
-        .filter(|v| !v.trim().is_empty())
+    env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
 fn required(name: &str) -> String {
@@ -44,14 +26,11 @@ fn required(name: &str) -> String {
 }
 
 async fn healthcheck() -> ! {
-    let listen =
-        env("UPDATE_SERVER_LISTEN").unwrap_or_else(|| "0.0.0.0:8080".into());
-    let port = listen
-        .rsplit(':')
-        .next()
-        .unwrap_or("8080");
+    let listen = env("UPDATE_SERVER_LISTEN").unwrap_or_else(|| "0.0.0.0:8080".into());
+    let port = listen.rsplit(':').next().unwrap_or("8080");
     let prefix = env("UPDATE_SERVER_PUBLIC_BASE")
-        .map_or_default(|base| requiem_update_server::prefix_of(&base).to_string());
+        .map(|base| requiem_update_server::prefix_of(&base).to_string())
+        .unwrap_or_default();
     let ok = Client::new()
         .get(format!("http://127.0.0.1:{port}{prefix}/health"))
         .timeout(Duration::from_secs(3))
@@ -95,21 +74,20 @@ async fn main() {
         None => {
             let policy = OidcPolicy {
                 issuer: "https://token.actions.githubusercontent.com".into(),
-                audience: public_base
-                    .trim_end_matches('/')
-                    .to_string(),
+                audience: public_base.trim_end_matches('/').to_string(),
                 repository: required("UPDATE_SERVER_GITHUB_REPOSITORY"),
                 environment: match env::var("UPDATE_SERVER_ENVIRONMENT") {
                     Ok(v) => Some(v).filter(|v| !v.trim().is_empty()),
                     Err(_) => Some("update-signing".into()),
                 },
                 workflows: env("UPDATE_SERVER_WORKFLOWS")
-                    .map_or_default(|v| {
+                    .map(|v| {
                         v.split(',')
                             .map(|s| s.trim().to_string())
                             .filter(|s| !s.is_empty())
                             .collect()
-                    }),
+                    })
+                    .unwrap_or_default(),
             };
             log::info!(
                 "publishing allowed for {} (environment {:?}, workflows {:?})",
@@ -143,14 +121,11 @@ async fn main() {
         }
     }
     let state = AppState::new(config.clone(), keys, auth);
-    let listen =
-        env("UPDATE_SERVER_LISTEN").unwrap_or_else(|| "0.0.0.0:8080".into());
-    let listener = TcpListener::bind(&listen)
-        .await
-        .unwrap_or_else(|e| {
-            eprintln!("requiem-update-server: cannot listen on {listen}: {e}");
-            process::exit(1);
-        });
+    let listen = env("UPDATE_SERVER_LISTEN").unwrap_or_else(|| "0.0.0.0:8080".into());
+    let listener = TcpListener::bind(&listen).await.unwrap_or_else(|e| {
+        eprintln!("requiem-update-server: cannot listen on {listen}: {e}");
+        process::exit(1);
+    });
     log::info!(
         "serving {} from {} on {listen}",
         public_base,

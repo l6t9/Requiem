@@ -1,9 +1,6 @@
-use std::{
-    ops::Range,
-    sync::OnceLock,
-};
-
 use crate::widget::primitives::markdown;
+use std::ops::Range;
+use std::sync::OnceLock;
 
 pub type Formatter = fn(i64, Option<char>) -> String;
 
@@ -13,10 +10,7 @@ pub fn install(formatter: Formatter) {
     let _ = FORMATTER.set(formatter);
 }
 
-pub fn format(
-    unix: i64,
-    format: Option<char>,
-) -> Option<String> {
+pub fn format(unix: i64, format: Option<char>) -> Option<String> {
     FORMATTER.get().map(|f| f(unix, format))
 }
 
@@ -37,10 +31,7 @@ pub fn tokens(text: &str) -> Vec<(Range<usize>, i64, Option<char>)> {
         }
         let rest = &text[start + 3..];
         let sign = usize::from(rest.starts_with('-'));
-        let digits = rest[sign..]
-            .bytes()
-            .take_while(u8::is_ascii_digit)
-            .count();
+        let digits = rest[sign..].bytes().take_while(u8::is_ascii_digit).count();
         if digits == 0 || digits > 17 {
             continue;
         }
@@ -53,9 +44,7 @@ pub fn tokens(text: &str) -> Vec<(Range<usize>, i64, Option<char>)> {
             Some(after) => {
                 let mut chars = after.chars();
                 match (chars.next(), chars.next()) {
-                    (Some(c), Some('>')) if is_format(c) => {
-                        (Some(c), number_end + 3)
-                    }
+                    (Some(c), Some('>')) if is_format(c) => (Some(c), number_end + 3),
                     _ => continue,
                 }
             }
@@ -68,11 +57,7 @@ pub fn tokens(text: &str) -> Vec<(Range<usize>, i64, Option<char>)> {
     found
 }
 
-#[must_use]
-pub fn token(
-    unix: i64,
-    format: Option<char>,
-) -> String {
+pub fn token(unix: i64, format: Option<char>) -> String {
     match format {
         Some(f) => format!("<t:{unix}:{f}>"),
         None => format!("<t:{unix}>"),
@@ -85,8 +70,7 @@ mod tests {
 
     #[test]
     fn tokens_are_found_with_their_format() {
-        let text =
-            "at <t:1760000000:F> or <t:5> not <t:5:x> nor <t:abc> but <t:-3:R>";
+        let text = "at <t:1760000000:F> or <t:5> not <t:5:x> nor <t:abc> but <t:-3:R>";
         let found: Vec<(&str, i64, Option<char>)> = tokens(text)
             .into_iter()
             .map(|(r, t, f)| (&text[r], t, f))

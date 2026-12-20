@@ -1,48 +1,22 @@
-use std::{
-    fs,
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{
-            AtomicBool,
-            Ordering,
-        },
-    },
-    time as std_time,
-    time::{
-        Duration,
-        SystemTime,
-    },
-};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use requiem_update::{
-    ExtractRules,
-    extract_zip,
-};
+use requiem_update::{ExtractRules, extract_zip};
 use semver::Version;
-use tokio::{
-    runtime,
-    sync::Notify,
-    task,
-    time,
-};
+use tokio::sync::Notify;
 
-use crate::{
-    check::{
-        self,
-        Checked,
-        Config,
-    },
-    download::{
-        self,
-        DownloadError,
-    },
-    sources::Source,
-    staged::{
-        self,
-        Staged,
-    },
-};
+use crate::check::{self, Checked, Config};
+use crate::download::{self, DownloadError};
+use crate::sources::Source;
+use crate::staged::{self, Staged};
+use std::fs;
+use std::time as std_time;
+use std::time::SystemTime;
+use tokio::runtime;
+use tokio::task;
+use tokio::time;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -72,28 +46,19 @@ pub struct Updater {
 const AUTO_KEY: &str = "update.auto";
 const SKIP_KEY: &str = "update.skip";
 
-pub fn skip_version(
-    db: &requiem_db::Db,
-    version: &str,
-) {
+pub fn skip_version(db: &requiem_db::Db, version: &str) {
     let _ = db.set_meta(SKIP_KEY, version);
 }
 
-#[must_use]
 pub fn auto_update(db: &requiem_db::Db) -> bool {
-    db.meta(AUTO_KEY)
-        .is_none_or(|v| v != "0")
+    db.meta(AUTO_KEY).is_none_or(|v| v != "0")
 }
 
-pub fn set_auto_update(
-    db: &requiem_db::Db,
-    on: bool,
-) {
+pub fn set_auto_update(db: &requiem_db::Db, on: bool) {
     let _ = db.set_meta(AUTO_KEY, if on { "1" } else { "0" });
 }
 
 impl Updater {
-    #[must_use]
     pub fn staged(&self) -> Option<Staged> {
         staged::load(&self.root, &self.config.current)
     }
@@ -107,11 +72,7 @@ impl Updater {
         }
     }
 
-    pub async fn run_once(
-        &self,
-        sources: &[Source],
-        on_state: &(dyn Fn(State) + Sync),
-    ) -> State {
+    pub async fn run_once(&self, sources: &[Source], on_state: &(dyn Fn(State) + Sync)) -> State {
         let end = |state: State| {
             on_state(state.clone());
             state
@@ -120,31 +81,23 @@ impl Updater {
             return State::Idle;
         }
         on_state(State::Checking);
-        let offer =
-            match check::check(&self.client, sources, &self.config, &self.db)
-                .await
-            {
-                Checked::Unavailable => {
-                    return end(State::Failed(
-                        "no update server could be reached".into(),
-                    ));
-                }
-                Checked::UpToDate => {
-                    return match self.staged() {
-                        Some(staged) => end(State::Ready(staged)),
-                        None => end(State::UpToDate),
-                    };
-                }
-                Checked::Available(offer) => offer,
-            };
+        let offer = match check::check(&self.client, sources, &self.config, &self.db).await {
+            Checked::Unavailable => {
+                return end(State::Failed("no update server could be reached".into()));
+            }
+            Checked::UpToDate => {
+                return match self.staged() {
+                    Some(staged) => end(State::Ready(staged)),
+                    None => end(State::UpToDate),
+                };
+            }
+            Checked::Available(offer) => offer,
+        };
         let version = offer.version.to_string();
         if self.db.meta(SKIP_KEY).as_deref() == Some(version.as_str()) {
             return end(State::UpToDate);
         }
-        if let Some(staged) = self
-            .staged()
-            .filter(|s| s.version == version)
-        {
+        if let Some(staged) = self.staged().filter(|s| s.version == version) {
             return end(State::Ready(staged));
         }
 
@@ -153,12 +106,8 @@ impl Updater {
 
         if let Ok(entries) = fs::read_dir(&self.root) {
             for entry in entries.flatten() {
-                let name = entry
-                    .file_name()
-                    .to_string_lossy()
-                    .to_string();
-                if name.ends_with(".part") && name != format!("{zip_name}.part")
-                {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.ends_with(".part") && name != format!("{zip_name}.part") {
                     let _ = fs::remove_file(entry.path());
                 }
             }
@@ -168,7 +117,7 @@ impl Updater {
                 version: version.clone(),
                 done,
                 total,
-            });
+            })
         };
         progress(0, offer.artifact.size);
         let zip = match download::download(
@@ -214,9 +163,7 @@ impl Updater {
             source: offer.source,
         };
         if let Err(e) = staged::save(&self.root, &staged) {
-            return end(State::Failed(format!(
-                "could not stage the update: {e}"
-            )));
+            return end(State::Failed(format!("could not stage the update: {e}")));
         }
         end(State::Ready(staged))
     }
@@ -232,10 +179,7 @@ impl Handle {
         self.check_now.notify_one();
     }
 
-    pub fn set_auto(
-        &self,
-        on: bool,
-    ) {
+    pub fn set_auto(&self, on: bool) {
         self.auto.store(on, Ordering::Relaxed);
     }
 }
@@ -273,9 +217,7 @@ pub fn spawn(
             if !manual && !task.auto.load(Ordering::Relaxed) {
                 continue;
             }
-            updater
-                .run_once(&sources(), &on_state)
-                .await;
+            updater.run_once(&sources(), &on_state).await;
         }
     });
     handle
@@ -284,12 +226,11 @@ pub fn spawn(
 fn jitter() -> Duration {
     let nanos = SystemTime::now()
         .duration_since(std_time::UNIX_EPOCH)
-        .map_or(0, |d| d.subsec_nanos());
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
     Duration::from_secs(u64::from(nanos) % 600)
 }
 
-#[must_use]
 pub fn parse_version(text: &str) -> Version {
-    Version::parse(text.trim_start_matches('v'))
-        .unwrap_or_else(|_| Version::new(0, 0, 0))
+    Version::parse(text.trim_start_matches('v')).unwrap_or_else(|_| Version::new(0, 0, 0))
 }

@@ -1,18 +1,12 @@
+use super::ModalSize;
 use std::rc::Rc;
 
-use super::{
-    ModalSize,
-    button::{
-        ButtonProps,
-        ButtonVariant,
-    },
-    modal::ModalProps,
-    text::TextProps,
-};
-use crate::{
-    node::Node,
-    widget::anim::ToggleState,
-};
+use crate::node::Node;
+use crate::widget::anim::ToggleState;
+
+use super::button::{ButtonProps, ButtonVariant};
+use super::modal::ModalProps;
+use super::text::TextProps;
 
 pub struct ConfirmModalProps {
     pub title: String,
@@ -74,34 +68,26 @@ impl ConfirmModalProps {
         }
     }
 
-    #[must_use]
-    pub const fn critical(mut self) -> Self {
+    pub fn critical(mut self) -> Self {
         self.confirm_variant = ButtonVariant::CriticalPrimary;
         self
     }
 
-    #[must_use]
     pub fn notice(mut self) -> Self {
         self.cancel_label = None;
         self
     }
 
-    #[must_use]
-    pub fn on_confirm(
-        mut self,
-        f: impl Fn() + 'static,
-    ) -> Self {
+    pub fn on_confirm(mut self, f: impl Fn() + 'static) -> Self {
         self.on_confirm = Rc::new(f);
         self
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         confirm_modal(self)
     }
 }
 
-#[must_use]
 pub fn confirm_modal(props: ConfirmModalProps) -> Node {
     let ConfirmModalProps {
         title,
@@ -128,12 +114,8 @@ pub fn confirm_modal(props: ConfirmModalProps) -> Node {
     let mut footer = Vec::new();
     if let Some(label) = cancel_label {
         let on_dismiss = on_dismiss.clone();
-        footer.push(
-            ButtonProps::new(ButtonVariant::Secondary, label, move || {
-                on_dismiss();
-            })
-            .build(),
-        );
+        footer
+            .push(ButtonProps::new(ButtonVariant::Secondary, label, move || on_dismiss()).build());
     }
     footer.push(confirm);
 
@@ -155,11 +137,9 @@ pub fn confirm_modal(props: ConfirmModalProps) -> Node {
                 super::container::div()
                     .child(TextProps::new(message, 16.0).build())
                     .child(content),
-            );
+            )
         }
-        (Some(message), None) => {
-            modal = modal.body(TextProps::new(message, 16.0).build());
-        }
+        (Some(message), None) => modal = modal.body(TextProps::new(message, 16.0).build()),
         (None, Some(content)) => modal = modal.body(content),
         (None, None) => {}
     }

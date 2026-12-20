@@ -1,11 +1,6 @@
+use crate::app;
 use super::AbsoluteRect;
-use crate::{
-    app,
-    components::{
-        PopoverAlign,
-        PopoverSide,
-    },
-};
+use crate::components::{PopoverAlign, PopoverSide};
 
 pub const VIEWPORT_MARGIN: f32 = 12.0;
 
@@ -24,8 +19,7 @@ pub struct Anchor {
 }
 
 impl Anchor {
-    #[must_use]
-    pub const fn new(target: AbsoluteRect) -> Self {
+    pub fn new(target: AbsoluteRect) -> Self {
         Self {
             target,
             position: PopoverSide::Right,
@@ -36,53 +30,32 @@ impl Anchor {
         }
     }
 
-    #[must_use]
-    pub const fn position(
-        mut self,
-        position: PopoverSide,
-    ) -> Self {
+    pub fn position(mut self, position: PopoverSide) -> Self {
         self.position = position;
         self
     }
 
-    #[must_use]
-    pub const fn align(
-        mut self,
-        align: PopoverAlign,
-    ) -> Self {
+    pub fn align(mut self, align: PopoverAlign) -> Self {
         self.align = Some(align);
         self
     }
 
-    #[must_use]
-    pub const fn spacing(
-        mut self,
-        spacing: f32,
-    ) -> Self {
+    pub fn spacing(mut self, spacing: f32) -> Self {
         self.spacing = spacing;
         self
     }
 
-    #[must_use]
-    pub const fn auto_invert(
-        mut self,
-        on: bool,
-    ) -> Self {
+    pub fn auto_invert(mut self, on: bool) -> Self {
         self.auto_invert = on;
         self
     }
 
-    #[must_use]
-    pub const fn nudge(
-        mut self,
-        on: bool,
-    ) -> Self {
+    pub fn nudge(mut self, on: bool) -> Self {
         self.nudge = on;
         self
     }
 }
 
-#[must_use]
 pub fn viewport() -> AbsoluteRect {
     let (width, height) = app::current_window_size();
     AbsoluteRect {
@@ -93,7 +66,7 @@ pub fn viewport() -> AbsoluteRect {
     }
 }
 
-const fn opposite(side: PopoverSide) -> PopoverSide {
+fn opposite(side: PopoverSide) -> PopoverSide {
     match side {
         PopoverSide::Top => PopoverSide::Bottom,
         PopoverSide::Bottom => PopoverSide::Top,
@@ -102,19 +75,13 @@ const fn opposite(side: PopoverSide) -> PopoverSide {
     }
 }
 
-#[must_use]
-pub fn place(
-    anchor: &Anchor,
-    size: (f32, f32),
-    viewport: AbsoluteRect,
-) -> (f32, f32) {
+pub fn place(anchor: &Anchor, size: (f32, f32), viewport: AbsoluteRect) -> (f32, f32) {
     let target = AbsoluteRect {
         x: anchor.target.x - viewport.x,
         y: anchor.target.y - viewport.y,
         ..anchor.target
     };
-    let (x, y) =
-        place_in(anchor, target, size, (viewport.width, viewport.height));
+    let (x, y) = place_in(anchor, target, size, (viewport.width, viewport.height));
     (x + viewport.x, y + viewport.y)
 }
 
@@ -169,33 +136,17 @@ fn position_style(
     (w, h): (f32, f32),
     layer: (f32, f32),
 ) -> (f32, f32) {
-    let align = anchor
-        .align
-        .unwrap_or(PopoverAlign::Start);
+    let align = anchor.align.unwrap_or(PopoverAlign::Start);
     let s = anchor.spacing;
     match side {
-        PopoverSide::Top => {
-            (horizontal(anchor, align, t, w, layer.0), t.y - s - h)
-        }
-        PopoverSide::Bottom => {
-            (horizontal(anchor, align, t, w, layer.0), t.y + t.height + s)
-        }
-        PopoverSide::Left => {
-            (t.x - s - w, vertical(anchor, align, t, h, layer.1))
-        }
-        PopoverSide::Right => {
-            (t.x + t.width + s, vertical(anchor, align, t, h, layer.1))
-        }
+        PopoverSide::Top => (horizontal(anchor, align, t, w, layer.0), t.y - s - h),
+        PopoverSide::Bottom => (horizontal(anchor, align, t, w, layer.0), t.y + t.height + s),
+        PopoverSide::Left => (t.x - s - w, vertical(anchor, align, t, h, layer.1)),
+        PopoverSide::Right => (t.x + t.width + s, vertical(anchor, align, t, h, layer.1)),
     }
 }
 
-fn vertical(
-    anchor: &Anchor,
-    align: PopoverAlign,
-    t: AbsoluteRect,
-    h: f32,
-    lh: f32,
-) -> f32 {
+fn vertical(anchor: &Anchor, align: PopoverAlign, t: AbsoluteRect, h: f32, lh: f32) -> f32 {
     let nudge_top = |top: f32| {
         if !anchor.nudge {
             return top;
@@ -230,13 +181,7 @@ fn vertical(
     }
 }
 
-fn horizontal(
-    anchor: &Anchor,
-    align: PopoverAlign,
-    t: AbsoluteRect,
-    w: f32,
-    lw: f32,
-) -> f32 {
+fn horizontal(anchor: &Anchor, align: PopoverAlign, t: AbsoluteRect, w: f32, lw: f32) -> f32 {
     let nudge_left = |left: f32| {
         if !anchor.nudge {
             return left;
@@ -298,9 +243,7 @@ mod tests {
         };
         assert_eq!(
             place(
-                &Anchor::new(row)
-                    .position(PopoverSide::Left)
-                    .spacing(16.0),
+                &Anchor::new(row).position(PopoverSide::Left).spacing(16.0),
                 (300.0, 344.0),
                 LAYER
             ),
@@ -340,8 +283,7 @@ mod tests {
 
         let tall = (200.0, 760.0);
         let (_, y) = place(
-            &Anchor::new(AbsoluteRect { y: 400.0, ..target })
-                .position(PopoverSide::Bottom),
+            &Anchor::new(AbsoluteRect { y: 400.0, ..target }).position(PopoverSide::Bottom),
             tall,
             LAYER,
         );

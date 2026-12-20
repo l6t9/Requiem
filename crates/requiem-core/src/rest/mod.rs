@@ -5,72 +5,44 @@ pub mod ratelimit;
 pub use chromium_headers::order_for as wire_order;
 #[cfg(test)]
 mod measured_wire_orders;
-use std::{
-    env,
-    fmt::Write as _,
-    io::{
-        self,
-        SeekFrom,
-    },
-    net,
-    path,
-    sync::{
-        Arc,
-        OnceLock,
-    },
-    time::{
-        Duration,
-        Instant,
-    },
-};
-
-use base64::{
-    Engine as _,
-    engine::general_purpose,
-};
+use base64::Engine as _;
+use base64::engine::general_purpose;
+use crate::net_profile::Resource;
+use crate::net_profile::UploadShape;
+use crate::net_profile;
+use crate::netlog;
+use crate::properties::Platform;
+use crate::properties;
+use crate::utils::backoff::Backoff;
 use futures_util::stream;
-use ratelimit::RateLimiter;
 use requiem_h3::transport::Transport;
-use thiserror::Error;
-use tokio::{
-    fs::File,
-    io::{
-        AsyncReadExt,
-        AsyncSeekExt,
-    },
-    time,
-};
-use wreq::{
-    IntoEmulation,
-    header,
-    header::{
-        HeaderName,
-        HeaderValue,
-    },
-    http2::{
-        StreamDependency,
-        StreamId,
-    },
-    ws,
-};
+use std::env;
+use std::io::SeekFrom;
+use std::io;
+use std::net;
+use std::path;
+use std::sync::Arc;
+use std::sync::OnceLock;
+use std::time::Duration;
+use std::time::Instant;
+use tokio::fs::File;
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncSeekExt;
+use tokio::time;
+use wreq::header::HeaderName;
+use wreq::header::HeaderValue;
+use wreq::header;
+use wreq::http2::StreamDependency;
+use wreq::http2::StreamId;
+use wreq::ws;
 
-use crate::{
-    auth::AuthCoordinator,
-    config::BackendConfig,
-    net_profile,
-    net_profile::{
-        Resource,
-        UploadShape,
-    },
-    netlog,
-    properties,
-    properties::{
-        Platform,
-        SuperProperties,
-        api_headers,
-    },
-    utils::backoff::Backoff,
-};
+use thiserror::Error;
+use wreq::IntoEmulation;
+
+use crate::auth::AuthCoordinator;
+use crate::config::BackendConfig;
+use crate::properties::{SuperProperties, api_headers};
+use ratelimit::RateLimiter;
 
 pub fn build_client() -> Result<wreq::Client, wreq::Error> {
     client_builder().build()
@@ -105,7 +77,6 @@ pub struct RequestExtras {
 }
 
 impl RequestExtras {
-    #[must_use]
     pub fn context(location: &str) -> Self {
         Self {
             context: Some(serde_json::json!({ "location": location })),
@@ -113,7 +84,6 @@ impl RequestExtras {
         }
     }
 
-    #[must_use]
     pub fn context_opt(location: Option<&str>) -> Self {
         match location {
             Some(location) => Self::context(location),
@@ -124,10 +94,7 @@ impl RequestExtras {
         }
     }
 
-    fn apply(
-        &self,
-        headers: &mut header::HeaderMap,
-    ) {
+    fn apply(&self, headers: &mut header::HeaderMap) {
         let mut put = |name: &'static str, value: &str| {
             if let Ok(value) = HeaderValue::from_str(value) {
                 headers.insert(HeaderName::from_static(name), value);
@@ -157,13 +124,12 @@ fn encode_uri_component(text: &str) -> String {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
             out.push(byte as char);
         } else {
-            let _ = write!(out, "%{byte:02X}");
+            out.push_str(&format!("%{byte:02X}"));
         }
     }
     out
 }
 
-#[must_use]
 pub fn request_headers(
     origin: &str,
     super_properties: &SuperProperties,
@@ -183,7 +149,6 @@ pub fn request_headers(
     )
 }
 
-#[must_use]
 pub fn anonymous_request_headers(
     origin: &str,
     super_properties: &SuperProperties,
@@ -224,10 +189,12 @@ fn assemble_headers(
                 .expect("an authorization token is a valid header value"),
         );
     }
-    if let Some(fingerprint) =
-        fingerprint.and_then(|f| HeaderValue::from_str(f).ok())
+    if let Some(fingerprint) = fingerprint.and_then(|f| HeaderValue::from_str(f).ok())
     {
-        headers.insert(HeaderName::from_static("x-fingerprint"), fingerprint);
+        headers.insert(
+            HeaderName::from_static("x-fingerprint"),
+            fingerprint,
+        );
     }
     if json_body {
         headers.insert(
@@ -245,7 +212,6 @@ fn assemble_headers(
     (headers, order)
 }
 
-#[must_use]
 pub fn emulation_with_weight(weight: u16) -> wreq::Emulation {
     let mut emulation: wreq::Emulation = wreq_util::Emulation::builder()
         .profile(properties::emulation_profile())
@@ -290,7 +256,6 @@ pub fn measuring_client_unpooled(
 }
 
 #[doc(hidden)]
-#[must_use]
 pub fn measuring_http_client(
     client: wreq::Client,
     config: BackendConfig,
@@ -307,11 +272,7 @@ pub fn measuring_http_client(
     }
 }
 
-#[must_use]
-pub fn websocket(
-    client: &wreq::Client,
-    url: &str,
-) -> ws::WebSocketRequestBuilder {
+pub fn websocket(client: &wreq::Client, url: &str) -> ws::WebSocketRequestBuilder {
     let mut emulation = emulation_with_weight(220);
     if let Some(tls) = emulation.tls_options.as_mut() {
         tls.alps_protocols = None;
@@ -339,7 +300,8 @@ fn plain_client_builder(weight: u16) -> wreq::ClientBuilder {
 }
 
 fn http3_transport() -> Arc<dyn wreq::Http3Transport> {
-    static TRANSPORT: OnceLock<Arc<Transport>> = OnceLock::new();
+    static TRANSPORT: OnceLock<Arc<Transport>> =
+        OnceLock::new();
     TRANSPORT
         .get_or_init(|| {
             let tls = emulation_with_weight(220)
@@ -400,10 +362,7 @@ pub struct HttpClient {
 }
 
 impl HttpClient {
-    pub fn new(
-        config: BackendConfig,
-        auth: AuthCoordinator,
-    ) -> Result<Self, RestError> {
+    pub fn new(config: BackendConfig, auth: AuthCoordinator) -> Result<Self, RestError> {
         net_profile::set_origin(&config.web_base_url());
         let client = build_client()?;
 
@@ -417,15 +376,11 @@ impl HttpClient {
         })
     }
 
-    pub fn retry_denied(
-        &self,
-        needle: &str,
-    ) {
+    pub fn retry_denied(&self, needle: &str) {
         self.denied.forget(needle);
     }
 
-    #[must_use]
-    pub const fn client(&self) -> &wreq::Client {
+    pub fn client(&self) -> &wreq::Client {
         &self.client
     }
 
@@ -437,8 +392,7 @@ impl HttpClient {
         body: Option<&B>,
         extras: &RequestExtras,
     ) -> Result<wreq::Response, RestError> {
-        self.send(route, method, path, body, extras)
-            .await
+        self.send(route, method, path, body, extras).await
     }
 
     pub async fn request(
@@ -519,10 +473,7 @@ impl HttpClient {
                         buffer.truncate(n);
                         let sent = sent + n as u64;
                         on_progress(sent);
-                        Some((
-                            Ok::<_, io::Error>(buffer),
-                            (file, sent, on_progress),
-                        ))
+                        Some((Ok::<_, io::Error>(buffer), (file, sent, on_progress)))
                     }
                     Err(err) => Some((Err(err), (file, sent, on_progress))),
                 }
@@ -534,8 +485,11 @@ impl HttpClient {
         } else {
             UploadShape::Full
         };
-        let (headers, order) =
-            net_profile::headers_for_upload(url, Resource::Upload, shape);
+        let (headers, order) = net_profile::headers_for_upload(
+            url,
+            Resource::Upload,
+            shape,
+        );
         let response = self
             .client
             .put(url)
@@ -547,17 +501,10 @@ impl HttpClient {
             .await?;
         if !response.status().is_success() {
             let status = response.status();
-            let body = response
-                .text()
-                .await
-                .unwrap_or_default();
+            let body = response.text().await.unwrap_or_default();
             return Err(RestError::Status {
                 method: wreq::Method::PUT,
-                url: url
-                    .split('?')
-                    .next()
-                    .unwrap_or(url)
-                    .to_string(),
+                url: url.split('?').next().unwrap_or(url).to_string(),
                 status,
                 body,
             });
@@ -565,10 +512,7 @@ impl HttpClient {
         Ok(())
     }
 
-    pub async fn upload_status(
-        &self,
-        url: &str,
-    ) -> Result<UploadStatus, RestError> {
+    pub async fn upload_status(&self, url: &str) -> Result<UploadStatus, RestError> {
         let (headers, order) = net_profile::headers_for_upload(
             url,
             Resource::Upload,
@@ -583,8 +527,7 @@ impl HttpClient {
             .send()
             .await?;
         let status = response.status();
-        if status == wreq::StatusCode::OK || status == wreq::StatusCode::CREATED
-        {
+        if status == wreq::StatusCode::OK || status == wreq::StatusCode::CREATED {
             return Ok(UploadStatus::Complete);
         }
         if status.as_u16() == 308 {
@@ -592,26 +535,14 @@ impl HttpClient {
                 .headers()
                 .get("range")
                 .and_then(|v| v.to_str().ok())
-                .and_then(|v| {
-                    v.rsplit('-')
-                        .next()?
-                        .parse::<u64>()
-                        .ok()
-                })
+                .and_then(|v| v.rsplit('-').next()?.parse::<u64>().ok())
                 .map_or(0, |last| last + 1);
             return Ok(UploadStatus::ResumeFrom(received));
         }
-        let body = response
-            .text()
-            .await
-            .unwrap_or_default();
+        let body = response.text().await.unwrap_or_default();
         Err(RestError::Status {
             method: wreq::Method::PUT,
-            url: url
-                .split('?')
-                .next()
-                .unwrap_or(url)
-                .to_string(),
+            url: url.split('?').next().unwrap_or(url).to_string(),
             status,
             body,
         })
@@ -636,9 +567,7 @@ impl HttpClient {
                 None,
                 response.content_length(),
             ),
-            Err(RestError::Status { status, .. }) => {
-                (Some(status.as_u16()), None, None)
-            }
+            Err(RestError::Status { status, .. }) => (Some(status.as_u16()), None, None),
             Err(err) => (None, Some(err.to_string()), None),
         };
         netlog::record(netlog::NetEntry {
@@ -664,9 +593,7 @@ impl HttpClient {
     ) -> Result<wreq::Response, RestError> {
         let url = format!(
             "{}{}",
-            self.config
-                .rest_base_url
-                .trim_end_matches('/'),
+            self.config.rest_base_url.trim_end_matches('/'),
             path
         );
 
@@ -682,11 +609,7 @@ impl HttpClient {
                 body: refused.body,
             });
         }
-        let url_key = url
-            .split('?')
-            .next()
-            .unwrap_or(&url)
-            .to_string();
+        let url_key = url.split('?').next().unwrap_or(&url).to_string();
         let mut token_used = self.auth.current_token();
         let mut reauthenticated = false;
 
@@ -713,16 +636,13 @@ impl HttpClient {
                     drop(permit);
                     retries_left -= 1;
                     retried += 1;
-                    log::warn!(
-                        "REST {route} failed ({err}), retrying ({retried})"
-                    );
+                    log::warn!("REST {route} failed ({err}), retrying ({retried})");
                     time::sleep(backoff.fail(None)).await;
                     continue;
                 }
                 Err(err) => return Err(err),
             };
-            self.rate_limiter
-                .observe(route, response.headers());
+            self.rate_limiter.observe(route, response.headers());
             drop(permit);
             let status = response.status();
 
@@ -732,22 +652,16 @@ impl HttpClient {
                     .get("retry-after")
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.parse::<f64>().ok());
-                let text = response
-                    .text()
-                    .await
-                    .unwrap_or_default();
-                let from_body =
-                    serde_json::from_str::<serde_json::Value>(&text)
-                        .ok()
-                        .and_then(|v| v.get("retry_after")?.as_f64());
+                let text = response.text().await.unwrap_or_default();
+                let from_body = serde_json::from_str::<serde_json::Value>(&text)
+                    .ok()
+                    .and_then(|v| v.get("retry_after")?.as_f64());
                 let wait = ratelimit::block_url(&url_key, header.or(from_body));
                 if extras.requeue_on_429 && requeues < MAX_REQUEUES {
                     requeues += 1;
                     retried = 0;
                     retries_left = extras.retries;
-                    log::warn!(
-                        "REST {route} got 429, sending again in {wait:?}"
-                    );
+                    log::warn!("REST {route} got 429, sending again in {wait:?}");
                     continue;
                 }
                 return Err(RestError::Status {
@@ -767,14 +681,8 @@ impl HttpClient {
             }
 
             if status == wreq::StatusCode::UNAUTHORIZED && !reauthenticated {
-                log::warn!(
-                    "REST request got 401 (token likely revoked) — recovering"
-                );
-                token_used = match self
-                    .auth
-                    .recover_from(&token_used)
-                    .await
-                {
+                log::warn!("REST request got 401 (token likely revoked) — recovering");
+                token_used = match self.auth.recover_from(&token_used).await {
                     Ok(fresh_token) => {
                         log::info!("re-authenticated, retrying the request");
                         fresh_token
@@ -789,12 +697,8 @@ impl HttpClient {
             }
 
             if !status.is_success() {
-                let body = response
-                    .text()
-                    .await
-                    .unwrap_or_default();
-                self.denied
-                    .note(&method, path, status, &body);
+                let body = response.text().await.unwrap_or_default();
+                self.denied.note(&method, path, status, &body);
                 return Err(RestError::Status {
                     method,
                     url,
@@ -842,8 +746,7 @@ mod tests {
             &extras,
         );
         assert_eq!(
-            headers["x-context-properties"],
-            "eyJsb2NhdGlvbiI6ImNoYXRfaW5wdXQifQ==",
+            headers["x-context-properties"], "eyJsb2NhdGlvbiI6ImNoYXRfaW5wdXQifQ==",
             "the real client's value for chat_input"
         );
         assert_eq!(headers["x-audit-log-reason"], "spam%20%26%20%C3%BCn%C3%AF");
@@ -917,10 +820,7 @@ mod tests {
     #[ignore = "needs network"]
     async fn fingerprint_looks_like_chromium() {
         let client = build_client().unwrap();
-        let headers = api_headers(
-            "https://discord.com",
-            &SuperProperties::desktop_like(),
-        );
+        let headers = api_headers("https://discord.com", &SuperProperties::desktop_like());
         let body = client
             .get("https://tls.peet.ws/api/all")
             .headers(headers)

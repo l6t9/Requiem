@@ -1,28 +1,14 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use skia_safe::Canvas;
 
 use super::box_paint::paint_box;
-use crate::{
-    event::{
-        EventResult,
-        MouseButton,
-        UiEvent,
-    },
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        anim::ease_out,
-    },
-};
+use crate::event::{EventResult, MouseButton, UiEvent};
+use crate::style::ComputedStyle;
+use crate::widget::anim::ease_out;
+use crate::widget::{AbsoluteRect, Widget};
 
 struct Surface {
     opened_at: Instant,
@@ -48,7 +34,6 @@ const INITIAL_OPACITY: f32 = 0.5;
 const INITIAL_SCALE_Y: f32 = 0.96;
 
 impl PopoverPanelWidget {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             opened_at: Instant::now(),
@@ -84,23 +69,18 @@ impl Widget for PopoverPanelWidget {
         true
     }
 
-    fn identify(
-        &mut self,
-        identity: &str,
-    ) {
+    fn identify(&mut self, identity: &str) {
         if self.identity.is_some() {
             return;
         }
         self.identity = Some(identity.to_string());
         SURFACES.with(|surfaces| {
             let mut surfaces = surfaces.borrow_mut();
-            let surface = surfaces
-                .entry(identity.to_string())
-                .or_insert(Surface {
-                    opened_at: self.opened_at,
-                    alive: 0,
-                    gone_at: None,
-                });
+            let surface = surfaces.entry(identity.to_string()).or_insert(Surface {
+                opened_at: self.opened_at,
+                alive: 0,
+                gone_at: None,
+            });
             let continuing = surface.alive > 0
                 || surface
                     .gone_at
@@ -115,11 +95,7 @@ impl Widget for PopoverPanelWidget {
         });
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         match *event {
             UiEvent::MouseDown {
                 button: MouseButton::Left,
@@ -134,26 +110,19 @@ impl Widget for PopoverPanelWidget {
         }
     }
 
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         paint_box(canvas, rect, style);
     }
 
     fn paint_group_transform(&self) -> Option<(f32, f32, f32, f32)> {
-        let raw_t = (self.opened_at.elapsed().as_secs_f32()
-            / DURATION.as_secs_f32())
-        .min(1.0);
+        let raw_t = (self.opened_at.elapsed().as_secs_f32() / DURATION.as_secs_f32()).min(1.0);
 
         if raw_t >= 1.0 {
             return None;
         }
         let t = ease_out(raw_t);
-        let opacity = (1.0 - INITIAL_OPACITY).mul_add(t, INITIAL_OPACITY);
-        let scale_y = (1.0 - INITIAL_SCALE_Y).mul_add(t, INITIAL_SCALE_Y);
+        let opacity = INITIAL_OPACITY + (1.0 - INITIAL_OPACITY) * t;
+        let scale_y = INITIAL_SCALE_Y + (1.0 - INITIAL_SCALE_Y) * t;
         Some((opacity, 1.0, scale_y, 0.0))
     }
 }

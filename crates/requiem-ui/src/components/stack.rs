@@ -1,26 +1,25 @@
+use crate::classes::stack as cls;
+use crate::node::Node;
+
 use super::container::div;
-use crate::{
-    classes::stack as cls,
-    node::Node,
-};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Space(pub f32);
 
 impl Space {
-    pub const ZERO: Self = Self(0.0);
-    pub const XXS: Self = Self(4.0);
-    pub const XS: Self = Self(8.0);
-    pub const SM: Self = Self(12.0);
-    pub const MD: Self = Self(16.0);
-    pub const LG: Self = Self(20.0);
-    pub const XL: Self = Self(24.0);
-    pub const XXL: Self = Self(32.0);
+    pub const ZERO: Space = Space(0.0);
+    pub const XXS: Space = Space(4.0);
+    pub const XS: Space = Space(8.0);
+    pub const SM: Space = Space(12.0);
+    pub const MD: Space = Space(16.0);
+    pub const LG: Space = Space(20.0);
+    pub const XL: Space = Space(24.0);
+    pub const XXL: Space = Space(32.0);
 }
 
 impl From<i32> for Space {
     fn from(px: i32) -> Self {
-        Self(px as f32)
+        Space(px as f32)
     }
 }
 
@@ -89,38 +88,22 @@ impl Padding {
         }
     }
 
-    #[must_use]
-    pub fn with_top(
-        mut self,
-        space: impl Into<Space>,
-    ) -> Self {
+    pub fn with_top(mut self, space: impl Into<Space>) -> Self {
         self.top = Some(space.into());
         self
     }
 
-    #[must_use]
-    pub fn with_right(
-        mut self,
-        space: impl Into<Space>,
-    ) -> Self {
+    pub fn with_right(mut self, space: impl Into<Space>) -> Self {
         self.right = Some(space.into());
         self
     }
 
-    #[must_use]
-    pub fn with_bottom(
-        mut self,
-        space: impl Into<Space>,
-    ) -> Self {
+    pub fn with_bottom(mut self, space: impl Into<Space>) -> Self {
         self.bottom = Some(space.into());
         self
     }
 
-    #[must_use]
-    pub fn with_left(
-        mut self,
-        space: impl Into<Space>,
-    ) -> Self {
+    pub fn with_left(mut self, space: impl Into<Space>) -> Self {
         self.left = Some(space.into());
         self
     }
@@ -128,7 +111,8 @@ impl Padding {
     fn css(&self) -> String {
         let side = |name: &str, v: Option<Space>| {
             v.filter(|s| s.0 != 0.0)
-                .map_or_default(|s| format!("padding-{name}: {}px; ", s.0))
+                .map(|s| format!("padding-{name}: {}px; ", s.0))
+                .unwrap_or_default()
         };
         format!(
             "{}{}{}{}",
@@ -142,13 +126,13 @@ impl Padding {
 
 impl From<Space> for Padding {
     fn from(space: Space) -> Self {
-        Self::all(space)
+        Padding::all(space)
     }
 }
 
 impl From<i32> for Padding {
     fn from(px: i32) -> Self {
-        Self::all(px)
+        Padding::all(px)
     }
 }
 
@@ -222,12 +206,10 @@ crate::builder_fields!(StackProps {
 });
 
 impl StackProps {
-    #[must_use]
     pub fn vertical() -> Self {
         Self::default()
     }
 
-    #[must_use]
     pub fn horizontal() -> Self {
         Self {
             direction: Direction::Horizontal,
@@ -235,13 +217,11 @@ impl StackProps {
         }
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         stack(self)
     }
 }
 
-#[must_use]
 pub fn stack(props: StackProps) -> Node {
     let StackProps {
         direction,
@@ -288,25 +268,16 @@ pub fn stack(props: StackProps) -> Node {
 
 #[cfg(test)]
 mod tests {
-    use taffy::{
-        AvailableSpace,
-        Size,
-    };
-
+    use crate::layout;
+    use crate::paint;
+    use crate::style::ComputedStyle;
+    use crate::style::cascade;
+    use crate::style::parser;
+    use crate::widget::WidgetTree;
+    use crate::widget::primitives::BoxWidget;
     use super::*;
-    use crate::{
-        layout,
-        paint,
-        style::{
-            ComputedStyle,
-            cascade,
-            parser,
-        },
-        widget::{
-            WidgetTree,
-            primitives::BoxWidget,
-        },
-    };
+    use taffy::AvailableSpace;
+    use taffy::Size;
 
     #[test]
     fn padding_css_skips_unset_sides() {
@@ -323,12 +294,9 @@ mod tests {
 
     #[test]
     fn lays_out_with_gap_direction_and_padding() {
-        let mut tree =
-            WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
+        let mut tree = WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
         let root = tree.root;
-        tree.nodes[root]
-            .classes
-            .push("root".to_string());
+        tree.nodes[root].classes.push("root".to_string());
         let child = || div().style("width: 20px; height: 10px; flex-shrink: 0");
         let row = tree.mount(
             root,

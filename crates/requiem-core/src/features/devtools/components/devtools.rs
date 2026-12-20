@@ -1,117 +1,52 @@
-use std::{
-    cell::Cell,
-    collections,
-    collections::HashSet,
-    env,
-    fmt::Write as _,
-    rc::Rc,
-    time::Duration,
-};
+use crate::gateway::events::GatewayEvent;
+use crate::gateway::events;
+use crate::ui::context_menu;
+use crate::ui::playground;
+use crate::utils::format;
+use crate::utils::time;
+use requiem_ui::app;
+use requiem_ui::clipboard;
+use requiem_ui::colors::{TEXT_CRITICAL, TEXT_DEFAULT, TEXT_SECONDARY, TEXT_STRONG, TEXT_SUBTLE};
+use requiem_ui::components::ButtonVariant;
+use requiem_ui::components::TextVariant;
+use requiem_ui::components::toast::ToastKind;
+use requiem_ui::components::{Align, Justify, Padding, StackProps};
+use requiem_ui::components::{MenuItem, menu, popover_backdrop};
+use requiem_ui::icons::IconPath;
+use requiem_ui::paint as requiem_ui_paint;
+use requiem_ui::perf;
+use requiem_ui::style;
+use requiem_ui::timer;
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::collections;
+use std::env;
+use std::rc::Rc;
+use std::time::Duration;
 
-use requiem_ui::{
-    app,
-    clipboard,
-    colors::{
-        TEXT_CRITICAL,
-        TEXT_DEFAULT,
-        TEXT_SECONDARY,
-        TEXT_STRONG,
-        TEXT_SUBTLE,
-    },
-    components::{
-        Align,
-        ButtonProps,
-        ButtonVariant,
-        Justify,
-        MenuItem,
-        Padding,
-        ScrollViewProps,
-        StackProps,
-        SwitchProps,
-        TextProps,
-        TextVariant,
-        div,
-        icon,
-        menu,
-        popover_backdrop,
-        scroll_view_with,
-        search_bar,
-        switch,
-        text,
-        toast::ToastKind,
-    },
-    control::section,
-    event::{
-        CursorIcon,
-        EventResult,
-        MouseButton,
-        UiEvent,
-    },
-    icons::{
-        CHEVRON_SMALL_DOWN,
-        CHEVRON_SMALL_RIGHT,
-        DOUBLE_CHEVRON_SMALL_RIGHT,
-        EYE_DROPPER,
-        IconPath,
-        REFRESH,
-        STAFF_BADGE,
-        WINDOW_LAUNCH,
-        X_SMALL,
-    },
-    inspect::{
-        self,
-        Details,
-        NodeEntry,
-        Snapshot,
-    },
-    node::Node,
-    paint as requiem_ui_paint,
-    perf,
-    popout::{
-        self,
-        PopoutSpec,
-    },
-    signal::{
-        Effect,
-        Signal,
-        signal,
-    },
-    style,
-    timer,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        WidgetId,
-        WidgetTree,
-        anim::ToggleState,
-    },
+use requiem_ui::components::{
+    ButtonProps, ScrollViewProps, SwitchProps, TextProps, div, icon, scroll_view_with, search_bar,
+    switch, text,
 };
+use requiem_ui::control::section;
+use requiem_ui::event::{CursorIcon, EventResult, MouseButton, UiEvent};
+use requiem_ui::inspect::{self, Details, NodeEntry, Snapshot};
+use requiem_ui::node::Node;
+use requiem_ui::popout::{self, PopoutSpec};
+use requiem_ui::signal::{Effect, Signal, signal};
+use requiem_ui::widget::anim::ToggleState;
+use requiem_ui::widget::{AbsoluteRect, Widget, WidgetId, WidgetTree};
 use serde_json::Value;
-use skia_safe::{
-    Color,
-    font_style::Weight,
-};
+use skia_safe::Color;
+use skia_safe::font_style::Weight;
 
-use crate::{
-    gateway::{
-        events,
-        events::GatewayEvent,
-    },
-    netlog::{
-        self,
-        NetEntry,
-    },
-    state::AppState,
-    ui::{
-        Fonts,
-        classes::devtools as css,
-        context_menu,
-        playground,
-    },
-    utils::{
-        format,
-        time,
-    },
+use crate::netlog::{self, NetEntry};
+use crate::state::AppState;
+use crate::ui::Fonts;
+use crate::ui::classes::devtools as css;
+use requiem_ui::icons::{
+    CHEVRON_SMALL_DOWN, CHEVRON_SMALL_RIGHT, DOUBLE_CHEVRON_SMALL_RIGHT, EYE_DROPPER, REFRESH,
+    STAFF_BADGE, WINDOW_LAUNCH, X_SMALL,
 };
 
 const TABS: [&str; 9] = [
@@ -140,9 +75,9 @@ const JSON_LIMIT: usize = 12_000;
 
 const REPLAY_LIMIT: usize = 256 * 1024;
 
-const TAG: Color = Color::from_argb(255, 0x7A, 0xA2, 0xF7);
-const CLASS: Color = Color::from_argb(255, 0xE0, 0xAF, 0x68);
-const DOM_ID: Color = Color::from_argb(255, 0x9E, 0xCE, 0x6A);
+const TAG: Color = Color::from_argb(255, 0x7a, 0xa2, 0xf7);
+const CLASS: Color = Color::from_argb(255, 0xe0, 0xaf, 0x68);
+const DOM_ID: Color = Color::from_argb(255, 0x9e, 0xce, 0x6a);
 
 #[derive(Clone)]
 struct Dispatch {
@@ -195,7 +130,6 @@ thread_local! {
     static OUTLINES: Signal<ToggleState> = signal(ToggleState::new(false));
 }
 
-#[must_use]
 pub fn spoof_nitro() -> bool {
     SPOOF_NITRO.with(|s| s.get().on)
 }
@@ -206,9 +140,8 @@ pub fn init_from_env() {
     }
 }
 
-#[must_use]
 pub fn is_open() -> bool {
-    OPEN.with(Signal::peek)
+    OPEN.with(|o| o.peek())
 }
 
 pub fn toggle(ctx: &DevtoolsContext) {
@@ -226,7 +159,7 @@ pub fn open(_ctx: &DevtoolsContext) {
 }
 
 pub fn close() {
-    if let Some(id) = POPPED.with(Signal::peek) {
+    if let Some(id) = POPPED.with(|p| p.peek()) {
         popout::close(id);
     }
     inspect::picking().set(false);
@@ -241,11 +174,8 @@ pub struct DevtoolsContext {
     pub state: AppState,
 }
 
-pub fn record_dispatch(
-    event: &GatewayEvent,
-    handled: bool,
-) {
-    if !is_open() || LOG_PAUSED.with(Signal::peek) {
+pub fn record_dispatch(event: &GatewayEvent, handled: bool) {
+    if !is_open() || LOG_PAUSED.with(|p| p.peek()) {
         return;
     }
     let (name, data) = (event.name.as_str(), event.value());
@@ -270,7 +200,7 @@ pub fn record_dispatch(
             if log.len() > LOG_LIMIT {
                 log.remove(0);
             }
-        });
+        })
     });
 }
 
@@ -284,15 +214,10 @@ fn truncate_json(mut json: String) -> String {
     json
 }
 
-pub fn mount(
-    tree: &mut WidgetTree,
-    parent: WidgetId,
-    ctx: &DevtoolsContext,
-) -> Vec<Effect> {
+pub fn mount(tree: &mut WidgetTree, parent: WidgetId, ctx: &DevtoolsContext) -> Vec<Effect> {
     let ctx = ctx.clone();
     vec![section(tree, parent, move || {
-        let docked =
-            OPEN.with(Signal::get) && POPPED.with(Signal::get).is_none();
+        let docked = OPEN.with(Signal::get) && POPPED.with(Signal::get).is_none();
         if !docked {
             return div();
         }
@@ -317,7 +242,7 @@ pub fn mount(
 }
 
 fn pop_out(ctx: &DevtoolsContext) {
-    if POPPED.with(Signal::peek).is_some() {
+    if POPPED.with(|p| p.peek()).is_some() {
         return;
     }
 
@@ -344,7 +269,7 @@ fn pop_out(ctx: &DevtoolsContext) {
 
 fn dock() {
     inspect::set_highlight(None);
-    if let Some(id) = POPPED.with(Signal::peek) {
+    if let Some(id) = POPPED.with(|p| p.peek()) {
         DOCKING.with(|d| d.set(true));
         popout::close(id);
     }
@@ -371,11 +296,7 @@ impl Widget for ResizeHandle {
         );
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         match *event {
             UiEvent::MouseDown {
                 x,
@@ -383,13 +304,12 @@ impl Widget for ResizeHandle {
                 ..
             } => {
                 self.dragging = true;
-                self.start = (x, WIDTH.with(Signal::peek));
+                self.start = (x, WIDTH.with(|w| w.peek()));
                 EventResult::Handled
             }
             UiEvent::MouseMoved { x, .. } if self.dragging => {
                 let max = (app::current_window_size().0 - 280.0).max(MIN_WIDTH);
-                let width =
-                    (self.start.1 + (self.start.0 - x)).clamp(MIN_WIDTH, max);
+                let width = (self.start.1 + (self.start.0 - x)).clamp(MIN_WIDTH, max);
                 WIDTH.with(|w| w.set(width));
                 WIDTH_STYLE.with(|s| s.set(format!("width: {width}px")));
                 EventResult::Handled
@@ -411,11 +331,7 @@ impl Widget for ResizeHandle {
     }
 }
 
-fn icon_button(
-    glyph: impl IconPath,
-    color: Color,
-    on_click: impl Fn() + 'static,
-) -> Node {
+fn icon_button(glyph: impl IconPath, color: Color, on_click: impl Fn() + 'static) -> Node {
     ButtonProps::default()
         .variant(ButtonVariant::Bare)
         .extra_classes(vec![css::ICON_BUTTON.to_string()])
@@ -424,10 +340,7 @@ fn icon_button(
         .child(icon(glyph, color).class(css::ICON))
 }
 
-fn panel(
-    ctx: &DevtoolsContext,
-    popped: bool,
-) -> Node {
+fn panel(ctx: &DevtoolsContext, popped: bool) -> Node {
     let title = StackProps::horizontal()
         .align(Align::Center)
         .full_width(false)
@@ -453,10 +366,7 @@ fn panel(
         .build()
         .child(move_button)
         .child(icon_button(X_SMALL, TEXT_SECONDARY, close));
-    let header = div()
-        .class(css::HEADER)
-        .child(title)
-        .child(toolbar);
+    let header = div().class(css::HEADER).child(title).child(toolbar);
 
     let tabs = Node::reactive(tab_row);
 
@@ -477,11 +387,7 @@ fn panel(
     let mut root = div()
         .class(css::PANEL)
         .child(header)
-        .child(
-            Node::new("div", WidthProbe)
-                .class(css::TAB_BAR)
-                .child(tabs),
-        )
+        .child(Node::new("div", WidthProbe).class(css::TAB_BAR).child(tabs))
         .child(body)
         .child(overflow_menu());
     if popped {
@@ -499,7 +405,7 @@ impl Widget for WidthProbe {
         rect: AbsoluteRect,
         _style: &style::ComputedStyle,
     ) {
-        if (TABS_WIDTH.with(Signal::peek) - rect.width).abs() > 1.0 {
+        if (TABS_WIDTH.with(|w| w.peek()) - rect.width).abs() > 1.0 {
             TABS_WIDTH.with(|w| w.set(rect.width));
             requiem_ui_paint::request_repaint();
         }
@@ -507,15 +413,12 @@ impl Widget for WidthProbe {
 }
 
 fn tab_width(name: &str) -> f32 {
-    (name.chars().count() as f32).mul_add(7.6, 24.0)
+    name.chars().count() as f32 * 7.6 + 24.0
 }
 
 const OVERFLOW_BUTTON_WIDTH: f32 = 23.0;
 
-fn fit_tabs(
-    width: f32,
-    selected: &str,
-) -> (Vec<&'static str>, Vec<&'static str>) {
+fn fit_tabs(width: f32, selected: &str) -> (Vec<&'static str>, Vec<&'static str>) {
     let budget = width - 8.0;
     let total: f32 = TABS.iter().map(|t| tab_width(t)).sum();
     if total <= budget {
@@ -533,10 +436,7 @@ fn fit_tabs(
         visible.push(name);
     }
     if !visible.contains(&selected) {
-        let selected = *TABS
-            .iter()
-            .find(|t| **t == selected)
-            .unwrap_or(&TABS[0]);
+        let selected = *TABS.iter().find(|t| **t == selected).unwrap_or(&TABS[0]);
         while !visible.is_empty() && used + tab_width(selected) > room {
             used -= tab_width(visible.pop().unwrap_or(selected));
         }
@@ -566,10 +466,7 @@ fn tab_row() -> Node {
                 start_polling();
             });
         if name == current {
-            tab = tab.extra_classes(vec![
-                css::TAB.to_string(),
-                css::TAB_SELECTED.to_string(),
-            ]);
+            tab = tab.extra_classes(vec![css::TAB.to_string(), css::TAB_SELECTED.to_string()]);
         }
         list = list.child(
             tab.build().child(
@@ -599,10 +496,7 @@ fn tab_row() -> Node {
         .extra_classes(vec![css::OVERFLOW_BUTTON.to_string()])
         .on_click(|| OVERFLOW_OPEN.with(|o| o.set(!o.peek())))
         .build()
-        .child(
-            icon(DOUBLE_CHEVRON_SMALL_RIGHT, TEXT_SECONDARY)
-                .class(css::OVERFLOW_ICON),
-        );
+        .child(icon(DOUBLE_CHEVRON_SMALL_RIGHT, TEXT_SECONDARY).class(css::OVERFLOW_ICON));
     bar.child(div().class(css::OVERFLOW).child(toggle))
 }
 
@@ -612,8 +506,7 @@ fn overflow_menu() -> Node {
         if !OVERFLOW_OPEN.with(Signal::get) {
             return div();
         }
-        let (_, hidden) =
-            fit_tabs(TABS_WIDTH.with(Signal::get), TAB.with(Signal::get));
+        let (_, hidden) = fit_tabs(TABS_WIDTH.with(Signal::get), TAB.with(Signal::get));
         if hidden.is_empty() {
             return div();
         }
@@ -628,20 +521,12 @@ fn overflow_menu() -> Node {
                 })
             })
             .collect();
-        div()
-            .class(css::OVERFLOW_FILL)
-            .children([
-                popover_backdrop(|| OVERFLOW_OPEN.with(|o| o.set(false))),
-                div()
-                    .class(css::OVERFLOW_PANEL)
-                    .child(menu(items)),
-            ])
+        div().class(css::OVERFLOW_FILL).children([
+            popover_backdrop(|| OVERFLOW_OPEN.with(|o| o.set(false))),
+            div().class(css::OVERFLOW_PANEL).child(menu(items)),
+        ])
     })
-    .bind_class(
-        open,
-        css::OVERFLOW_LAYER_OPEN,
-        css::OVERFLOW_LAYER_CLOSED,
-    )
+    .bind_class(open, css::OVERFLOW_LAYER_OPEN, css::OVERFLOW_LAYER_CLOSED)
 }
 
 fn start_polling() {
@@ -656,7 +541,7 @@ fn poll(generation: u64) {
     if POLL_GENERATION.with(Cell::get) != generation || !is_open() {
         return;
     }
-    refresh(TAB.with(Signal::peek));
+    refresh(TAB.with(|t| t.peek()));
     timer::set_timeout(POLL, move || poll(generation));
 }
 
@@ -664,10 +549,11 @@ fn refresh(tab: &str) {
     match tab {
         "Elements" | "Layers" => {
             inspect::request_snapshot();
-            if tab == "Elements"
-                && let Some(id) = inspect::selected().peek() {
+            if tab == "Elements" {
+                if let Some(id) = inspect::selected().peek() {
                     inspect::request_details(id);
                 }
+            }
         }
         "Network" => {
             let version = netlog::version();
@@ -680,9 +566,10 @@ fn refresh(tab: &str) {
             inspect::request_snapshot();
             PERF_TICK.with(|t| t.update(|t| *t += 1));
         }
-        "Colors" if inspect::tokens().peek().is_empty() => {
-            inspect::request_tokens();
-        }
+        "Colors"
+            if inspect::tokens().peek().is_empty() => {
+                inspect::request_tokens();
+            }
         _ => {}
     }
 }
@@ -692,21 +579,16 @@ fn select(id: u64) {
     inspect::request_details(id);
 
     if let Some(snapshot) = inspect::snapshot().peek() {
-        let by_id: collections::HashMap<u64, &NodeEntry> = snapshot
-            .nodes
-            .iter()
-            .map(|n| (n.id, n))
-            .collect();
+        let by_id: collections::HashMap<u64, &NodeEntry> =
+            snapshot.nodes.iter().map(|n| (n.id, n)).collect();
         let mut cursor = by_id.get(&id).and_then(|n| n.parent);
         EXPANDED.with(|e| {
             e.update(|set| {
                 while let Some(parent) = cursor {
                     set.insert(parent);
-                    cursor = by_id
-                        .get(&parent)
-                        .and_then(|n| n.parent);
+                    cursor = by_id.get(&parent).and_then(|n| n.parent);
                 }
-            });
+            })
         });
     }
 }
@@ -736,17 +618,12 @@ fn elements_tab() -> Node {
         }
     });
     let filter = search_bar("Filter by tag, class, id or text", |query| {
-        FILTER.with(|f| f.set(query.to_string()));
+        FILTER.with(|f| f.set(query.to_string()))
     })
     .class(css::FILTER);
     let count = Node::reactive(move || {
         TextProps::styled(
-            format!(
-                "{} nodes",
-                inspect::snapshot()
-                    .get()
-                    .map_or(0, |s| s.total)
-            ),
+            format!("{} nodes", inspect::snapshot().get().map_or(0, |s| s.total)),
             TextVariant::TEXT_XS_NORMAL,
         )
         .color(TEXT_SUBTLE)
@@ -790,30 +667,19 @@ fn visible_rows<'a>(
     let needle = filter.to_lowercase();
     let matches = |n: &NodeEntry| {
         n.tag.to_lowercase().contains(&needle)
-            || n.widget
-                .to_lowercase()
-                .contains(&needle)
+            || n.widget.to_lowercase().contains(&needle)
             || n.dom_id
                 .as_deref()
                 .is_some_and(|d| d.to_lowercase().contains(&needle))
-            || n.classes
-                .iter()
-                .any(|c| c.to_lowercase().contains(&needle))
+            || n.classes.iter().any(|c| c.to_lowercase().contains(&needle))
             || n.text
                 .as_deref()
                 .is_some_and(|t| t.to_lowercase().contains(&needle))
     };
     let mut keep: HashSet<u64> = HashSet::new();
-    let by_id: collections::HashMap<u64, &NodeEntry> = snapshot
-        .nodes
-        .iter()
-        .map(|n| (n.id, n))
-        .collect();
-    for node in snapshot
-        .nodes
-        .iter()
-        .filter(|n| matches(n))
-    {
+    let by_id: collections::HashMap<u64, &NodeEntry> =
+        snapshot.nodes.iter().map(|n| (n.id, n)).collect();
+    for node in snapshot.nodes.iter().filter(|n| matches(n)) {
         let mut cursor = Some(node.id);
         while let Some(id) = cursor {
             if !keep.insert(id) {
@@ -836,26 +702,22 @@ fn tree_view() -> Node {
     let filter = FILTER.with(Signal::get);
     let Some(snapshot) = snapshot else {
         return div().class(css::EMPTY).child(
-            TextProps::styled(
-                "Reading the widget tree…",
-                TextVariant::TEXT_SM_NORMAL,
-            )
-            .color(TEXT_SUBTLE)
-            .line_height((14.0_f32) * 1.25_f32)
-            .line_clamp(1_u32)
-            .build(),
+            TextProps::styled("Reading the widget tree…", TextVariant::TEXT_SM_NORMAL)
+                .color(TEXT_SUBTLE)
+                .line_height((14.0_f32) * 1.25_f32)
+                .line_clamp(1_u32)
+                .build(),
         );
     };
 
     let mut expanded = expanded;
-    if !EXPANDED_SEEDED.with(|s| s.replace(true)) && !snapshot.nodes.is_empty()
-    {
+    if !EXPANDED_SEEDED.with(|s| s.replace(true)) && !snapshot.nodes.is_empty() {
         let root = snapshot.nodes[0].id;
         expanded.insert(root);
         EXPANDED.with(|e| {
             e.update(|set| {
                 set.insert(root);
-            });
+            })
         });
     }
     let rows = visible_rows(&snapshot, &expanded, &filter);
@@ -876,10 +738,7 @@ fn tree_view() -> Node {
         list = list.child(
             div().class(css::EMPTY).child(
                 TextProps::styled(
-                    format!(
-                        "{} more rows, narrow the filter",
-                        rows.len() - ROW_LIMIT
-                    ),
+                    format!("{} more rows, narrow the filter", rows.len() - ROW_LIMIT),
                     TextVariant::TEXT_XS_NORMAL,
                 )
                 .color(TEXT_SUBTLE)
@@ -903,11 +762,7 @@ struct TreeRow {
 }
 
 impl Widget for TreeRow {
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         if let UiEvent::MouseDown {
             button: MouseButton::Left,
             ..
@@ -919,10 +774,7 @@ impl Widget for TreeRow {
         EventResult::Ignored
     }
 
-    fn hover_path_changed(
-        &mut self,
-        inside: bool,
-    ) {
+    fn hover_path_changed(&mut self, inside: bool) {
         if inside {
             inspect::set_highlight(Some(self.id));
         } else if inspect::highlighted() == Some(self.id) {
@@ -935,12 +787,7 @@ impl Widget for TreeRow {
     }
 }
 
-fn tree_row(
-    node: &NodeEntry,
-    expanded: &HashSet<u64>,
-    selected: bool,
-    indent: bool,
-) -> Node {
+fn tree_row(node: &NodeEntry, expanded: &HashSet<u64>, selected: bool, indent: bool) -> Node {
     let depth = if indent { node.depth as f32 } else { 0.0 };
     let open = expanded.contains(&node.id);
     let id = node.id;
@@ -961,7 +808,7 @@ fn tree_row(
                         if !set.remove(&id) {
                             set.insert(id);
                         }
-                    });
+                    })
                 });
             })
             .build()
@@ -972,7 +819,7 @@ fn tree_row(
 
     let mut row = Node::new("div", TreeRow { id })
         .class(css::ROW)
-        .style(format!("padding-left: {}px", f32::mul_add(depth, 12.0, 6.0)));
+        .style(format!("padding-left: {}px", 6.0 + depth * 12.0));
     if selected {
         row = row.class(css::ROW_SELECTED);
     }
@@ -1023,14 +870,11 @@ fn tree_row(
     );
     if let Some(content) = &node.text {
         row = row.child(
-            TextProps::styled(
-                format!("\"{content}\""),
-                TextVariant::TEXT_XS_NORMAL,
-            )
-            .color(TEXT_SECONDARY)
-            .line_height((12.0_f32) * 1.25_f32)
-            .line_clamp(1_u32)
-            .build(),
+            TextProps::styled(format!("\"{content}\""), TextVariant::TEXT_XS_NORMAL)
+                .color(TEXT_SECONDARY)
+                .line_height((12.0_f32) * 1.25_f32)
+                .line_clamp(1_u32)
+                .build(),
         );
     }
     row
@@ -1116,26 +960,18 @@ fn details_pane() -> Node {
         }
         None => div(),
     };
-    div()
-        .class(css::DETAILS)
-        .child(pills)
-        .child(header)
-        .child(
-            scroll_view_with(ScrollViewProps::default())
-                .class(css::DETAILS_SCROLL)
-                .child(content),
-        )
+    div().class(css::DETAILS).child(pills).child(header).child(
+        scroll_view_with(ScrollViewProps::default())
+            .class(css::DETAILS_SCROLL)
+            .child(content),
+    )
 }
 
 fn styles_view(details: &Rc<Details>) -> Node {
     let mut out = StackProps::vertical()
         .gap(0)
         .full_width(false)
-        .padding(
-            Padding::right(12)
-                .with_bottom(12)
-                .with_left(12),
-        )
+        .padding(Padding::right(12).with_bottom(12).with_left(12))
         .build();
     if details.rules.is_empty() {
         return out.child(
@@ -1154,9 +990,9 @@ fn styles_view(details: &Rc<Details>) -> Node {
         } else {
             format!(
                 "({}, {}, {})",
-                (rule.specificity >> 20) & 0x3FF,
-                (rule.specificity >> 10) & 0x3FF,
-                rule.specificity & 0x3FF
+                (rule.specificity >> 20) & 0x3ff,
+                (rule.specificity >> 10) & 0x3ff,
+                rule.specificity & 0x3ff
             )
         };
         block = block.child(
@@ -1213,14 +1049,11 @@ fn styles_view(details: &Rc<Details>) -> Node {
             );
             if decl.resolved != decl.value {
                 line = line.child(
-                    TextProps::styled(
-                        format!("→ {}", decl.resolved),
-                        TextVariant::TEXT_XS_NORMAL,
-                    )
-                    .color(TEXT_SUBTLE)
-                    .line_height((12.0_f32) * 1.25_f32)
-                    .line_clamp(1_u32)
-                    .build(),
+                    TextProps::styled(format!("→ {}", decl.resolved), TextVariant::TEXT_XS_NORMAL)
+                        .color(TEXT_SUBTLE)
+                        .line_height((12.0_f32) * 1.25_f32)
+                        .line_clamp(1_u32)
+                        .build(),
                 );
             }
             if decl.overridden {
@@ -1253,15 +1086,11 @@ fn key_values(rows: &[(String, String)]) -> Node {
     let mut out = StackProps::vertical()
         .gap(0)
         .full_width(false)
-        .padding(
-            Padding::right(12)
-                .with_bottom(12)
-                .with_left(12),
-        )
+        .padding(Padding::right(12).with_bottom(12).with_left(12))
         .build();
     for (key, value) in rows {
         let value_color = match value.as_str() {
-            "true" => Color::from_argb(255, 0x5E, 0xB4, 0x79),
+            "true" => Color::from_argb(255, 0x5e, 0xb4, 0x79),
             "false" => TEXT_SUBTLE,
             _ => TEXT_DEFAULT,
         };
@@ -1315,43 +1144,33 @@ fn layout_view(details: &Rc<Details>) -> Node {
             .class(css::BM_TAG)
     };
 
-    let layer = |class: &'static str,
-                 name: &str,
-                 edges: inspect::Edges,
-                 inner: Node| {
-        div()
-            .class(css::BM_LAYER)
-            .class(class)
-            .children([
-                tag(name),
-                StackProps::horizontal()
-                    .justify(Justify::Center)
-                    .gap(0)
-                    .full_width(false)
-                    .build()
-                    .child(edge(edges.top)),
-                StackProps::horizontal()
-                    .align(Align::Center)
-                    .justify(Justify::SpaceBetween)
-                    .gap(6)
-                    .full_width(false)
-                    .build()
-                    .children([
-                        div()
-                            .class(css::BM_SIDE)
-                            .child(edge(edges.left)),
-                        inner,
-                        div()
-                            .class(css::BM_SIDE)
-                            .child(edge(edges.right)),
-                    ]),
-                StackProps::horizontal()
-                    .justify(Justify::Center)
-                    .gap(0)
-                    .full_width(false)
-                    .build()
-                    .child(edge(edges.bottom)),
-            ])
+    let layer = |class: &'static str, name: &str, edges: inspect::Edges, inner: Node| {
+        div().class(css::BM_LAYER).class(class).children([
+            tag(name),
+            StackProps::horizontal()
+                .justify(Justify::Center)
+                .gap(0)
+                .full_width(false)
+                .build()
+                .child(edge(edges.top)),
+            StackProps::horizontal()
+                .align(Align::Center)
+                .justify(Justify::SpaceBetween)
+                .gap(6)
+                .full_width(false)
+                .build()
+                .children([
+                    div().class(css::BM_SIDE).child(edge(edges.left)),
+                    inner,
+                    div().class(css::BM_SIDE).child(edge(edges.right)),
+                ]),
+            StackProps::horizontal()
+                .justify(Justify::Center)
+                .gap(0)
+                .full_width(false)
+                .build()
+                .child(edge(edges.bottom)),
+        ])
     };
     let content = div().class(css::BM_CONTENT).child(
         TextProps::styled(
@@ -1366,42 +1185,33 @@ fn layout_view(details: &Rc<Details>) -> Node {
     let padding = layer(css::BM_PADDING, "padding", bm.padding, content);
     let border = layer(css::BM_BORDER, "border", bm.border, padding);
     let margin = layer(css::BM_MARGIN, "margin", bm.margin, border);
-    StackProps::vertical()
-        .full_width(false)
-        .build()
-        .children([
-            StackProps::horizontal()
-                .justify(Justify::Center)
-                .gap(0)
-                .full_width(false)
-                .padding(
-                    Padding::y(8)
-                        .with_left(12)
-                        .with_right(12),
-                )
-                .build()
-                .child(margin),
-            key_values(&[
-                (
-                    "position".to_string(),
-                    format!("{:.1}, {:.1}", details.x, details.y),
-                ),
-                (
-                    "size".to_string(),
-                    format!("{:.1} × {:.1}", bm.width, bm.height),
-                ),
-            ]),
-        ])
+    StackProps::vertical().full_width(false).build().children([
+        StackProps::horizontal()
+            .justify(Justify::Center)
+            .gap(0)
+            .full_width(false)
+            .padding(Padding::y(8).with_left(12).with_right(12))
+            .build()
+            .child(margin),
+        key_values(&[
+            (
+                "position".to_string(),
+                format!("{:.1}, {:.1}", details.x, details.y),
+            ),
+            (
+                "size".to_string(),
+                format!("{:.1} × {:.1}", bm.width, bm.height),
+            ),
+        ]),
+    ])
 }
 
 fn stores_tab(ctx: &DevtoolsContext) -> Node {
     let filter = search_bar("Filter stores", |query| {
-        STORE_FILTER.with(|f| f.set(query.to_string()));
+        STORE_FILTER.with(|f| f.set(query.to_string()))
     })
     .class(css::FILTER);
-    let toolbar = div()
-        .class(css::ELEMENTS_TOOLBAR)
-        .child(filter);
+    let toolbar = div().class(css::ELEMENTS_TOOLBAR).child(filter);
 
     let ctx = ctx.clone();
     let body = Node::reactive(move || {
@@ -1421,7 +1231,7 @@ fn stores_tab(ctx: &DevtoolsContext) -> Node {
 
         let channel_count: usize = channels.values().map(Vec::len).sum();
         let message_count: usize = messages.values().map(Vec::len).sum();
-        let member_count: usize = members.values().map(collections::HashMap::len).sum();
+        let member_count: usize = members.values().map(|m| m.len()).sum();
         let entries: [(&'static str, String); 7] = [
             ("UserStore", user.as_ref().map_or("no current user".to_string(), |u| format!("signed in as {}", u.username))),
             ("GuildStore", format!("{} guilds", guilds.len())),
@@ -1448,7 +1258,7 @@ fn stores_tab(ctx: &DevtoolsContext) -> Node {
             "ChannelStore" => json_pretty(&serde_json::json!({ "by_guild": channels.iter().map(|(guild, list)| (guild.to_string(), list)).collect::<collections::BTreeMap<_, _>>() })),
             "MessageStore" => json_pretty(&serde_json::json!({
                 "by_channel": messages.iter().map(|(channel, list)| (channel.to_string(), list)).collect::<collections::BTreeMap<_, _>>(),
-                "exhausted": state.messages.exhausted.get().iter().map(ToString::to_string).collect::<Vec<_>>(),
+                "exhausted": state.messages.exhausted.get().iter().map(|c| c.to_string()).collect::<Vec<_>>(),
             })),
             "MemberStore" => {
                 let summary: collections::BTreeMap<String, String> = members.iter().map(|(guild, members)| (guild.to_string(), format!("{} members: {}", members.len(), members.values().take(5).map(|m| format!("{m:?}")).collect::<Vec<_>>().join(", ")))).collect();
@@ -1467,14 +1277,11 @@ fn stores_tab(ctx: &DevtoolsContext) -> Node {
         div().class(css::STORES).children([list, head, json_view])
     })
     .class(css::BODY_HOST);
-    div()
-        .class(css::ELEMENTS)
-        .children([toolbar, body])
+    div().class(css::ELEMENTS).children([toolbar, body])
 }
 
 fn json_pretty(value: &Value) -> String {
-    serde_json::to_string_pretty(value)
-        .unwrap_or_else(|e| format!("(not serializable: {e})"))
+    serde_json::to_string_pretty(value).unwrap_or_else(|e| format!("(not serializable: {e})"))
 }
 
 fn copy_text(text: &str) {
@@ -1499,10 +1306,7 @@ fn code(content: &str) -> Node {
     .class(css::CODE)
 }
 
-fn pill(
-    name: &str,
-    on_click: impl Fn() + 'static,
-) -> Node {
+fn pill(name: &str, on_click: impl Fn() + 'static) -> Node {
     ButtonProps::default()
         .variant(ButtonVariant::Bare)
         .extra_classes(vec![css::PILL.to_string()])
@@ -1532,25 +1336,20 @@ fn dispatcher_tab(ctx: &DevtoolsContext) -> Node {
     let toolbar = Node::reactive(move || {
         let paused = LOG_PAUSED.with(Signal::get);
         let count = LOG.with(Signal::get).len();
-        div()
-            .class(css::ELEMENTS_TOOLBAR)
-            .children([
-                pill(if paused { "Resume" } else { "Pause" }, || {
-                    LOG_PAUSED.with(|p| p.set(!p.peek()));
-                }),
-                pill("Clear", || {
-                    LOG.with(|l| l.set(Vec::new()));
-                    LOG_EXPANDED.with(|e| e.set(HashSet::new()));
-                }),
-                TextProps::styled(
-                    format!("{count} events"),
-                    TextVariant::TEXT_XS_NORMAL,
-                )
+        div().class(css::ELEMENTS_TOOLBAR).children([
+            pill(if paused { "Resume" } else { "Pause" }, || {
+                LOG_PAUSED.with(|p| p.set(!p.peek()))
+            }),
+            pill("Clear", || {
+                LOG.with(|l| l.set(Vec::new()));
+                LOG_EXPANDED.with(|e| e.set(HashSet::new()));
+            }),
+            TextProps::styled(format!("{count} events"), TextVariant::TEXT_XS_NORMAL)
                 .color(TEXT_SUBTLE)
                 .line_height((12.0_f32) * 1.25_f32)
                 .line_clamp(1_u32)
                 .build(),
-            ])
+        ])
     });
 
     let list_ctx = ctx.clone();
@@ -1560,10 +1359,7 @@ fn dispatcher_tab(ctx: &DevtoolsContext) -> Node {
         if log.is_empty() {
             return empty("Gateway events appear here while DevTools is open.");
         }
-        let mut out = StackProps::vertical()
-            .gap(0)
-            .full_width(false)
-            .build();
+        let mut out = StackProps::vertical().gap(0).full_width(false).build();
         for entry in log.iter().rev() {
             let seq = entry.seq;
             let open = expanded.contains(&seq);
@@ -1576,8 +1372,8 @@ fn dispatcher_tab(ctx: &DevtoolsContext) -> Node {
                             if !set.remove(&seq) {
                                 set.insert(seq);
                             }
-                        });
-                    });
+                        })
+                    })
                 });
             let name_color = if entry.handled {
                 TEXT_STRONG
@@ -1636,23 +1432,17 @@ fn dispatcher_tab(ctx: &DevtoolsContext) -> Node {
             if open {
                 let mut actions = StackProps::horizontal()
                     .full_width(false)
-                    .padding(
-                        Padding::top(4)
-                            .with_right(12)
-                            .with_bottom(4)
-                            .with_left(28),
-                    )
+                    .padding(Padding::top(4).with_right(12).with_bottom(4).with_left(28))
                     .build();
                 let json = entry.json.clone();
                 actions = actions.child(pill("Copy", move || copy_text(&json)));
                 if let Some(value) = entry.value.clone() {
-                    let (state, name) =
-                        (list_ctx.state.clone(), entry.name.clone());
+                    let (state, name) = (list_ctx.state.clone(), entry.name.clone());
                     actions = actions.child(pill("Replay", move || {
                         state.apply_event(&GatewayEvent::new(
                             name.clone(),
                             value.clone(),
-                        ));
+                        ))
                     }));
                 }
                 item = item
@@ -1677,10 +1467,7 @@ fn layers_tab() -> Node {
             return empty("Reading the widget tree…");
         };
         let selected = inspect::selected().get();
-        let mut out = StackProps::vertical()
-            .gap(0)
-            .full_width(false)
-            .build();
+        let mut out = StackProps::vertical().gap(0).full_width(false).build();
         let mut shown = 0;
 
         for node in snapshot
@@ -1722,14 +1509,11 @@ fn layers_tab() -> Node {
                             .line_height((13.0_f32) * 1.25_f32)
                             .line_clamp(1_u32)
                             .build(),
-                        TextProps::styled(
-                            node.widget,
-                            TextVariant::TEXT_XS_NORMAL,
-                        )
-                        .color(TEXT_SUBTLE)
-                        .line_height((12.0_f32) * 1.25_f32)
-                        .line_clamp(1_u32)
-                        .build(),
+                        TextProps::styled(node.widget, TextVariant::TEXT_XS_NORMAL)
+                            .color(TEXT_SUBTLE)
+                            .line_height((12.0_f32) * 1.25_f32)
+                            .line_clamp(1_u32)
+                            .build(),
                     ]),
                     div().class(css::LAYER_META).children([
                         TextProps::new(badge, 11.0_f32)
@@ -1739,11 +1523,7 @@ fn layers_tab() -> Node {
                             .line_clamp(1_u32)
                             .build(),
                         TextProps::styled(
-                            format!(
-                                "{} × {}",
-                                node.width.round(),
-                                node.height.round()
-                            ),
+                            format!("{} × {}", node.width.round(), node.height.round()),
                             TextVariant::TEXT_XS_NORMAL,
                         )
                         .color(TEXT_SECONDARY)
@@ -1772,9 +1552,9 @@ fn layers_tab() -> Node {
         .child(list)
 }
 
-const fn status_color(entry: &NetEntry) -> Color {
+fn status_color(entry: &NetEntry) -> Color {
     match entry.status {
-        Some(s) if s < 300 => Color::from_argb(255, 0x5E, 0xB4, 0x79),
+        Some(s) if s < 300 => Color::from_argb(255, 0x5e, 0xb4, 0x79),
         Some(s) if s < 400 => TEXT_SECONDARY,
         _ => TEXT_CRITICAL,
     }
@@ -1782,39 +1562,30 @@ const fn status_color(entry: &NetEntry) -> Color {
 
 fn network_tab() -> Node {
     let filter = search_bar("Filter by path or method", |query| {
-        NET_FILTER.with(|f| f.set(query.to_string()));
+        NET_FILTER.with(|f| f.set(query.to_string()))
     })
     .class(css::FILTER);
-    let toolbar = div()
-        .class(css::ELEMENTS_TOOLBAR)
-        .children([
-            filter,
-            pill("Clear", || {
-                netlog::clear();
-                NET_OPEN.with(|o| o.set(HashSet::new()));
-                NET.with(|n| n.set(Vec::new()));
-            }),
-        ]);
+    let toolbar = div().class(css::ELEMENTS_TOOLBAR).children([
+        filter,
+        pill("Clear", || {
+            netlog::clear();
+            NET_OPEN.with(|o| o.set(HashSet::new()));
+            NET.with(|n| n.set(Vec::new()));
+        }),
+    ]);
     let list = Node::reactive(move || {
         if NET.with(|n| n.with_untracked(Vec::is_empty)) {
             NET.with(|n| n.set(netlog::entries()));
         }
         let entries = NET.with(Signal::get);
-        let needle = NET_FILTER
-            .with(Signal::get)
-            .to_lowercase();
+        let needle = NET_FILTER.with(Signal::get).to_lowercase();
         let open = NET_OPEN.with(Signal::get);
-        let mut out = StackProps::vertical()
-            .gap(0)
-            .full_width(false)
-            .build();
+        let mut out = StackProps::vertical().gap(0).full_width(false).build();
         let mut shown = 0;
         for entry in entries.iter().rev().filter(|e| {
             needle.is_empty()
                 || e.path.to_lowercase().contains(&needle)
-                || e.method
-                    .to_lowercase()
-                    .contains(&needle)
+                || e.method.to_lowercase().contains(&needle)
         }) {
             shown += 1;
             let seq = entry.seq;
@@ -1828,23 +1599,18 @@ fn network_tab() -> Node {
                             if !set.remove(&seq) {
                                 set.insert(seq);
                             }
-                        });
-                    });
+                        })
+                    })
                 });
-            let status = entry
-                .status
-                .map_or("failed".to_string(), |s| s.to_string());
+            let status = entry.status.map_or("failed".to_string(), |s| s.to_string());
             let mut item = div().class(css::LOG_ITEM).child(
                 row.build().children([
-                    TextProps::styled(
-                        entry.method.clone(),
-                        TextVariant::TEXT_XS_MEDIUM,
-                    )
-                    .color(TAG)
-                    .line_height((12.0_f32) * 1.25_f32)
-                    .line_clamp(1_u32)
-                    .build()
-                    .class(css::NET_METHOD),
+                    TextProps::styled(entry.method.clone(), TextVariant::TEXT_XS_MEDIUM)
+                        .color(TAG)
+                        .line_height((12.0_f32) * 1.25_f32)
+                        .line_clamp(1_u32)
+                        .build()
+                        .class(css::NET_METHOD),
                     TextProps::new(entry.path.clone(), 13.0_f32)
                         .color(TEXT_DEFAULT)
                         .weight(Weight::NORMAL)
@@ -1875,7 +1641,7 @@ fn network_tab() -> Node {
                     format::clock_with_millis(entry.at_ms)
                 );
                 if let Some(error) = &entry.error {
-                    let _ = write!(detail, "\nerror: {error}");
+                    detail.push_str(&format!("\nerror: {error}"));
                 }
                 item = item.child(code(&detail).class(css::LOG_JSON));
             }
@@ -1897,13 +1663,9 @@ fn network_tab() -> Node {
 fn performance_tab() -> Node {
     Node::reactive(move || {
         let stats = inspect::stats().get();
-        let widgets = inspect::snapshot()
-            .get()
-            .map_or(0, |s| s.total);
+        let widgets = inspect::snapshot().get().map_or(0, |s| s.total);
         PERF_TICK.with(Signal::get);
-        let mb = |bytes: usize| {
-            format!("{:.1} MB", bytes as f32 / (1024.0 * 1024.0))
-        };
+        let mb = |bytes: usize| format!("{:.1} MB", bytes as f32 / (1024.0 * 1024.0));
         let mut rows: Vec<(String, String)> = vec![
             ("Frame rate".into(), format!("{:.0} fps", stats.fps)),
             ("Frame time".into(), format!("{:.2} ms", stats.frame_ms)),
@@ -1929,10 +1691,7 @@ fn performance_tab() -> Node {
                 mb(stats.gpu_limit)
             ),
         ));
-        rows.push((
-            "REST requests".into(),
-            netlog::entries().len().to_string(),
-        ));
+        rows.push(("REST requests".into(), netlog::entries().len().to_string()));
         for report in perf::mem_probe_reports() {
             if let Some((name, value)) = report.split_once(':') {
                 rows.push((name.trim().to_string(), value.trim().to_string()));
@@ -1940,36 +1699,25 @@ fn performance_tab() -> Node {
         }
         scroll_view_with(ScrollViewProps::default())
             .class(css::TREE_SCROLL)
-            .child(
-                div()
-                    .class(css::PERF)
-                    .child(key_values(&rows)),
-            )
+            .child(div().class(css::PERF).child(key_values(&rows)))
     })
     .class(css::BODY_HOST)
 }
 
 fn colors_tab() -> Node {
     let filter = search_bar("Filter tokens", |query| {
-        COLOR_FILTER.with(|f| f.set(query.to_string()));
+        COLOR_FILTER.with(|f| f.set(query.to_string()))
     })
     .class(css::FILTER);
-    let toolbar = div()
-        .class(css::ELEMENTS_TOOLBAR)
-        .child(filter);
+    let toolbar = div().class(css::ELEMENTS_TOOLBAR).child(filter);
     let list = Node::reactive(move || {
         let tokens = inspect::tokens().get();
-        let needle = COLOR_FILTER
-            .with(Signal::get)
-            .to_lowercase();
+        let needle = COLOR_FILTER.with(Signal::get).to_lowercase();
         if tokens.is_empty() {
             inspect::request_tokens();
             return empty("Reading the stylesheet…");
         }
-        let mut out = StackProps::vertical()
-            .gap(0)
-            .full_width(false)
-            .build();
+        let mut out = StackProps::vertical().gap(0).full_width(false).build();
         for (name, value) in tokens.iter().filter(|(n, v)| {
             needle.is_empty()
                 || n.to_lowercase().contains(&needle)
@@ -1998,15 +1746,12 @@ fn colors_tab() -> Node {
                         .line_height((13.0_f32) * 1.25_f32)
                         .line_clamp(1_u32)
                         .build(),
-                    TextProps::styled(
-                        value.clone(),
-                        TextVariant::TEXT_XS_NORMAL,
-                    )
-                    .color(TEXT_SUBTLE)
-                    .line_height((12.0_f32) * 1.25_f32)
-                    .line_clamp(1_u32)
-                    .build()
-                    .class(css::LOG_SIZE),
+                    TextProps::styled(value.clone(), TextVariant::TEXT_XS_NORMAL)
+                        .color(TEXT_SUBTLE)
+                        .line_height((12.0_f32) * 1.25_f32)
+                        .line_clamp(1_u32)
+                        .build()
+                        .class(css::LOG_SIZE),
                 ]),
             );
         }
@@ -2020,32 +1765,25 @@ fn colors_tab() -> Node {
     ])
 }
 
-fn trigger_group(
-    title: &str,
-    description: &str,
-    buttons: Vec<Node>,
-) -> Node {
-    StackProps::vertical()
-        .full_width(false)
-        .build()
-        .children([
-            TextProps::styled(title, TextVariant::TEXT_MD_MEDIUM)
-                .color(TEXT_STRONG)
-                .line_height((16.0_f32) * 1.25_f32)
-                .line_clamp(1_u32)
-                .build(),
-            text(TextProps {
-                content: description.to_string(),
-                size: 14.0,
-                color: TEXT_SECONDARY,
-                ..Default::default()
-            }),
-            StackProps::horizontal()
-                .wrap(true)
-                .full_width(false)
-                .build()
-                .children(buttons),
-        ])
+fn trigger_group(title: &str, description: &str, buttons: Vec<Node>) -> Node {
+    StackProps::vertical().full_width(false).build().children([
+        TextProps::styled(title, TextVariant::TEXT_MD_MEDIUM)
+            .color(TEXT_STRONG)
+            .line_height((16.0_f32) * 1.25_f32)
+            .line_clamp(1_u32)
+            .build(),
+        text(TextProps {
+            content: description.to_string(),
+            size: 14.0,
+            color: TEXT_SECONDARY,
+            ..Default::default()
+        }),
+        StackProps::horizontal()
+            .wrap(true)
+            .full_width(false)
+            .build()
+            .children(buttons),
+    ])
 }
 
 fn triggers_tab() -> Node {
@@ -2056,12 +1794,12 @@ fn triggers_tab() -> Node {
             pill("Success toast", || {
                 context_menu::actions()
                     .toasts
-                    .show("This is a success toast.", ToastKind::Success);
+                    .show("This is a success toast.", ToastKind::Success)
             }),
             pill("Failure toast", || {
                 context_menu::actions()
                     .toasts
-                    .show("This is a failure toast.", ToastKind::Failure);
+                    .show("This is a failure toast.", ToastKind::Failure)
             }),
         ],
     );

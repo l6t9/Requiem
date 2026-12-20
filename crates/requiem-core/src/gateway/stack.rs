@@ -8,47 +8,35 @@ pub enum Stack {
 }
 
 impl Stack {
-    pub const ORDER: [Self; 3] = [Self::Desktop, Self::Web, Self::Plain];
+    pub const ORDER: [Stack; 3] = [Stack::Desktop, Stack::Web, Stack::Plain];
 
-    #[must_use]
-    pub const fn query(self) -> &'static str {
+    pub fn query(self) -> &'static str {
         match self {
-            Self::Desktop => "encoding=etf&v=9&compress=zstd-stream",
-            Self::Web => "encoding=json&v=9&compress=zlib-stream",
-            Self::Plain => "encoding=json&v=9",
+            Stack::Desktop => "encoding=etf&v=9&compress=zstd-stream",
+            Stack::Web => "encoding=json&v=9&compress=zlib-stream",
+            Stack::Plain => "encoding=json&v=9",
         }
     }
 
-    const fn key(self) -> &'static str {
+    fn key(self) -> &'static str {
         match self {
-            Self::Desktop => "desktop",
-            Self::Web => "web",
-            Self::Plain => "plain",
+            Stack::Desktop => "desktop",
+            Stack::Web => "web",
+            Stack::Plain => "plain",
         }
     }
 
-    fn from_key(key: &str) -> Option<Self> {
-        Self::ORDER
-            .into_iter()
-            .find(|s| s.key() == key)
+    fn from_key(key: &str) -> Option<Stack> {
+        Stack::ORDER.into_iter().find(|s| s.key() == key)
     }
 }
 
-#[must_use]
 pub fn is_fixed(url: &str) -> bool {
     url.split_once('?')
-        .is_some_and(|(_, query)| {
-            query
-                .split('&')
-                .any(|pair| pair.starts_with("encoding="))
-        })
+        .is_some_and(|(_, query)| query.split('&').any(|pair| pair.starts_with("encoding=")))
 }
 
-#[must_use]
-pub fn url_for(
-    base: &str,
-    stack: Stack,
-) -> String {
+pub fn url_for(base: &str, stack: Stack) -> String {
     format!("{}/?{}", base.trim_end_matches('/'), stack.query())
 }
 
@@ -56,32 +44,23 @@ fn meta_key(base: &str) -> String {
     format!("gateway_stack:{base}")
 }
 
-#[must_use]
 pub fn remembered(base: &str) -> Option<Stack> {
     requiem_db::Db::shared()
         .meta(&meta_key(base))
         .and_then(|key| Stack::from_key(&key))
 }
 
-#[must_use]
 pub fn candidates(base: &str) -> Vec<Stack> {
     ordered(remembered(base))
 }
 
 fn ordered(remembered: Option<Stack>) -> Vec<Stack> {
     let mut list: Vec<Stack> = remembered.into_iter().collect();
-    list.extend(
-        Stack::ORDER
-            .into_iter()
-            .filter(|s| Some(*s) != remembered),
-    );
+    list.extend(Stack::ORDER.into_iter().filter(|s| Some(*s) != remembered));
     list
 }
 
-pub fn remember(
-    base: &str,
-    stack: Stack,
-) {
+pub fn remember(base: &str, stack: Stack) {
     let db = requiem_db::Db::shared();
     if db.meta(&meta_key(base)).as_deref() != Some(stack.key()) {
         let _ = db.set_meta(&meta_key(base), stack.key());

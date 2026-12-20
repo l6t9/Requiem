@@ -1,34 +1,21 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    rc::Rc,
-};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
-use requiem_ui::{
-    signal::{
-        Signal,
-        signal,
-    },
-    widget::primitives::PresenceStatus,
-};
+use super::wire::{Activity, PresenceWire};
+use requiem_ui::signal::{Signal, signal};
+use requiem_ui::widget::primitives::PresenceStatus;
 
-use super::{
-    Action,
-    Store,
-    wire::PresenceWire,
-};
-use crate::{
-    models::{
-        Id,
-        id::marker::UserMarker,
-    },
-    presence::CustomStatus,
-};
+use super::{Action, Store};
+use crate::models::Id;
+use crate::models::id::marker::UserMarker;
+use crate::presence::CustomStatus;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct UserPresence {
     pub status: PresenceStatus,
     pub custom_status: Option<CustomStatus>,
+    pub activities: Vec<Activity>,
 }
 
 #[derive(Clone)]
@@ -40,12 +27,7 @@ pub struct PresenceStore {
 }
 
 fn parse(entry: &PresenceWire) -> (Id<UserMarker>, UserPresence) {
-    let status = PresenceStatus::from_gateway(
-        entry
-            .status
-            .as_deref()
-            .unwrap_or("offline"),
-    );
+    let status = PresenceStatus::from_gateway(entry.status.as_deref().unwrap_or("offline"));
     let custom_status = CustomStatus::from_activities(&entry.activities)
         .filter(|_| status != PresenceStatus::Offline);
     (
@@ -53,6 +35,7 @@ fn parse(entry: &PresenceWire) -> (Id<UserMarker>, UserPresence) {
         UserPresence {
             status,
             custom_status,
+            activities: entry.activities.clone(),
         },
     )
 }
@@ -64,7 +47,6 @@ impl Default for PresenceStore {
 }
 
 impl PresenceStore {
-    #[must_use]
     pub fn new() -> Self {
         Self {
             by_user: signal(HashMap::new()),
@@ -72,42 +54,26 @@ impl PresenceStore {
         }
     }
 
-    #[must_use]
-    pub fn of(
-        &self,
-        user_id: Id<UserMarker>,
-    ) -> UserPresence {
+    pub fn of(&self, user_id: Id<UserMarker>) -> UserPresence {
         self.watch(user_id).get()
     }
 
-    fn watch(
-        &self,
-        user_id: Id<UserMarker>,
-    ) -> Signal<UserPresence> {
+    fn watch(&self, user_id: Id<UserMarker>) -> Signal<UserPresence> {
         if let Some(existing) = self.watched.borrow().get(&user_id) {
             return existing.clone();
         }
-        let current = self.by_user.with_untracked(|all| {
-            all.get(&user_id)
-                .cloned()
-                .unwrap_or_default()
-        });
+        let current = self
+            .by_user
+            .with_untracked(|all| all.get(&user_id).cloned().unwrap_or_default());
         let watched = signal(current);
-        self.watched
-            .borrow_mut()
-            .insert(user_id, watched.clone());
+        self.watched.borrow_mut().insert(user_id, watched.clone());
         watched
     }
 
-    fn set(
-        &self,
-        id: Id<UserMarker>,
-        presence: UserPresence,
-    ) {
+    fn set(&self, id: Id<UserMarker>, presence: UserPresence) {
         if self.by_user.with_untracked(|all| {
             all.get(&id) != Some(&presence)
-                && (presence.status != PresenceStatus::Offline
-                    || all.contains_key(&id))
+                && (presence.status != PresenceStatus::Offline || all.contains_key(&id))
         }) {
             let watched = self.watched.borrow().get(&id).cloned();
             self.by_user.update(|all| {
@@ -121,20 +87,11 @@ impl PresenceStore {
 }
 
 impl Store for PresenceStore {
-    fn handle(
-        &self,
-        action: &Action,
-    ) {
+    fn handle(&self, action: &Action) {
         match action {
             Action::ReadySupplemental(friends) => {
-                log::debug!(
-                    "presences: {} from READY_SUPPLEMENTAL",
-                    friends.len()
-                );
-                for (id, presence) in friends
-                    .iter()
-                    .map(|friend| parse(&friend.presence))
-                {
+                log::debug!("presences: {} from READY_SUPPLEMENTAL", friends.len());
+                for (id, presence) in friends.iter().map(|friend| parse(&friend.presence)) {
                     self.set(id, presence);
                 }
             }

@@ -17,106 +17,52 @@ mod plugin_store;
 mod presence_store;
 mod read_state_store;
 mod relationship_store;
-mod self_presence_store;
 mod typing_store;
+mod self_presence_store;
+mod sticker_store;
 mod user_store;
 pub mod voice_state_store;
 pub mod wire;
 
-use std::iter;
-
-pub use action::{
-    Action,
-    GuildData,
-    MemberRoles,
-};
+pub use action::{Action, GuildData, MemberRoles};
 pub use channel_store::ChannelStore;
 pub use connection_store::ConnectionStore;
-pub use dm_store::{
-    DmChannel,
-    DmStore,
-};
+pub use dm_store::{DmChannel, DmStore};
 pub use draft_store::DraftStore;
 pub use emoji_store::EmojiStore;
-pub use guild_folder_store::{
-    GuildFolder,
-    GuildFolderStore,
-    RailEntry,
-};
-pub use guild_settings_store::{
-    ChannelOverride,
-    GuildSettings,
-    GuildSettingsStore,
-    Mute,
-};
+pub use guild_folder_store::{GuildFolder, GuildFolderStore, RailEntry};
+pub use guild_settings_store::{ChannelOverride, GuildSettings, GuildSettingsStore, Mute};
 pub use guild_store::GuildStore;
 pub use member_store::MemberStore;
 pub use message_store::MessageStore;
-pub use nav_store::{
-    FriendsTab,
-    NavEvent,
-    NavStore,
-};
+pub use nav_store::{FriendsTab, NavEvent, NavStore};
 pub use permission_store::PermissionStore;
-pub use pin_store::{
-    ChannelPins,
-    Pin,
-    PinStore,
-};
+pub use pin_store::{ChannelPins, Pin, PinStore};
 pub use plugin_store::{
-    ComposerRestore,
-    MODAL_CONTEXT as PLUGIN_MODAL_CONTEXT,
-    PluginStore,
-    PluginSurface,
+    ComposerRestore, MODAL_CONTEXT as PLUGIN_MODAL_CONTEXT, PluginStore, PluginSurface,
     refresh_guild as refresh_plugin_guild,
 };
-pub use presence_store::{
-    PresenceStore,
-    UserPresence,
-};
-pub use read_state_store::{
-    AckRequest,
-    ChannelBadge,
-    GuildBadge,
-    NewMarker,
-    ReadStateStore,
-};
-pub use relationship_store::{
-    Relationship,
-    RelationshipStore,
-};
-pub use self_presence_store::SelfPresenceStore;
+pub use presence_store::{PresenceStore, UserPresence};
 pub use typing_store::TypingStore;
+pub use read_state_store::{AckRequest, ChannelBadge, GuildBadge, NewMarker, ReadStateStore};
+pub use relationship_store::{Relationship, RelationshipStore};
+pub use self_presence_store::SelfPresenceStore;
+pub use sticker_store::StickerStore;
 pub use user_store::UserStore;
-pub use voice_state_store::{
-    ChannelVoiceInfo,
-    Rtc,
-    RtcState,
-    VoiceState,
-    VoiceStateStore,
-};
+pub use voice_state_store::{ChannelVoiceInfo, Rtc, RtcState, VoiceState, VoiceStateStore};
+use crate::gateway::member_requests;
+use crate::models::Permissions;
+use crate::models::permissions;
+use crate::models;
+use crate::ui::devtools;
+use std::iter;
 
-use crate::{
-    gateway::{
-        events::GatewayEvent,
-        member_requests,
-    },
-    models,
-    models::{
-        Id,
-        Message,
-        Permissions,
-        id::marker::ChannelMarker,
-        permissions,
-    },
-    ui::devtools,
-};
+use crate::gateway::events::GatewayEvent;
+use crate::models::id::marker::ChannelMarker;
+use crate::models::{Id, Message};
 
 pub trait Store {
-    fn handle(
-        &self,
-        action: &Action,
-    );
+    fn handle(&self, action: &Action);
 
     fn reset(&self);
 }
@@ -127,6 +73,7 @@ pub struct AppState {
     pub guilds: GuildStore,
     pub folders: GuildFolderStore,
     pub emojis: EmojiStore,
+    pub stickers: StickerStore,
     pub channels: ChannelStore,
     pub permissions: PermissionStore,
     pub messages: MessageStore,
@@ -153,7 +100,6 @@ impl Default for AppState {
 }
 
 impl AppState {
-    #[must_use]
     pub fn new() -> Self {
         let users = UserStore::new();
         let guilds = GuildStore::new();
@@ -178,6 +124,7 @@ impl AppState {
             guilds,
             folders: GuildFolderStore::new(),
             emojis: EmojiStore::new(),
+            stickers: StickerStore::new(),
             channels,
             permissions,
             messages,
@@ -198,12 +145,13 @@ impl AppState {
         }
     }
 
-    fn stores(&self) -> [&dyn Store; 21] {
+    fn stores(&self) -> [&dyn Store; 22] {
         [
             &self.users,
             &self.guilds,
             &self.folders,
             &self.emojis,
+            &self.stickers,
             &self.channels,
             &self.permissions,
             &self.messages,
@@ -225,104 +173,62 @@ impl AppState {
     }
 
     pub fn reset(&self) {
-        self.stores()
-            .iter()
-            .for_each(|store| store.reset());
+        self.stores().iter().for_each(|store| store.reset());
     }
 
-    fn request_unknown_members(
-        &self,
-        channel_id: Id<ChannelMarker>,
-        messages: &[Message],
-    ) {
-        let Some(guild_id) =
-            self.channels
-                .by_guild
-                .with_untracked(|by_guild| {
-                    by_guild
-                        .iter()
-                        .find(|(_, channels)| {
-                            channels
-                                .iter()
-                                .any(|c| c.id == channel_id)
-                        })
-                        .map(|(guild, _)| *guild)
-                })
-        else {
+    fn request_unknown_members(&self, channel_id: Id<ChannelMarker>, messages: &[Message]) {
+        let Some(guild_id) = self.channels.by_guild.with_untracked(|by_guild| {
+            by_guild
+                .iter()
+                .find(|(_, channels)| channels.iter().any(|c| c.id == channel_id))
+                .map(|(guild, _)| *guild)
+        }) else {
             return;
         };
-        let users = messages.iter().flat_map(|m| {
-            iter::once(m.author.id).chain(m.mentions.iter().map(|u| u.id))
+        let users = messages
+            .iter()
+            .flat_map(|m| iter::once(m.author.id).chain(m.mentions.iter().map(|u| u.id)));
+        member_requests::request(guild_id.get(), users.map(|u| u.get()), |user| {
+            self.members.is_member(guild_id, Id::new(user))
         });
-        member_requests::request(
-            guild_id.get(),
-            users.map(Id::get),
-            |user| {
-                self.members
-                    .is_member(guild_id, Id::new(user))
-            },
-        );
     }
 
-    pub fn set_history(
-        &self,
-        channel_id: Id<ChannelMarker>,
-        messages: Vec<Message>,
-    ) {
+    pub fn set_history(&self, channel_id: Id<ChannelMarker>, messages: Vec<Message>) {
         self.users.observe_messages(&messages);
         self.request_unknown_members(channel_id, &messages);
-        self.messages
-            .set_history(channel_id, messages);
+        self.messages.set_history(channel_id, messages);
         self.read_states.on_history(channel_id);
     }
 
     /// The history fetched when a channel is first opened. A jump can land its own window
     /// first; overwriting that with the latest page would pull the jump target out from
     /// under the highlight, so the late page is dropped.
-    pub fn set_initial_history(
-        &self,
-        channel_id: Id<ChannelMarker>,
-        messages: Vec<Message>,
-    ) {
+    pub fn set_initial_history(&self, channel_id: Id<ChannelMarker>, messages: Vec<Message>) {
         if self.messages.is_detached(channel_id) {
             return;
         }
         self.set_history(channel_id, messages);
     }
 
-    pub fn replace_window(
-        &self,
-        channel_id: Id<ChannelMarker>,
-        page: Vec<Message>,
-    ) {
+    pub fn replace_window(&self, channel_id: Id<ChannelMarker>, page: Vec<Message>) {
         self.users.observe_messages(&page);
         self.request_unknown_members(channel_id, &page);
-        self.messages
-            .replace_window(channel_id, page);
+        self.messages.replace_window(channel_id, page);
         self.read_states.on_history(channel_id);
     }
 
-    pub fn prepend_history(
-        &self,
-        channel_id: Id<ChannelMarker>,
-        page: Vec<Message>,
-    ) {
+    pub fn prepend_history(&self, channel_id: Id<ChannelMarker>, page: Vec<Message>) {
         self.users.observe_messages(&page);
         self.request_unknown_members(channel_id, &page);
-        self.messages
-            .prepend_history(channel_id, page);
+        self.messages.prepend_history(channel_id, page);
         self.read_states.on_history(channel_id);
     }
 
-    pub fn insert_message(
-        &self,
-        message: Message,
-    ) {
+    pub fn insert_message(&self, message: Message) {
         self.users.observe_messages([&message]);
         self.messages.insert(message);
     }
 
-    #[must_use]
     pub fn channel_permissions(
         &self,
         channel: &models::Channel,
@@ -337,47 +243,28 @@ impl AppState {
                 .channel_permissions_for(guild_id, owner, channel);
         }
         let parent = channel.parent_id.and_then(|parent_id| {
-            self.channels
-                .by_guild
-                .with_untracked(|all| {
-                    all.get(&guild_id).and_then(|list| {
-                        list.iter()
-                            .find(|c| c.id == parent_id)
-                            .cloned()
-                    })
-                })
+            self.channels.by_guild.with_untracked(|all| {
+                all.get(&guild_id)
+                    .and_then(|list| list.iter().find(|c| c.id == parent_id).cloned())
+            })
         });
-        self.permissions.channel_permissions_in(
-            guild_id,
-            owner,
-            channel,
-            parent.as_ref(),
-        )
+        self.permissions
+            .channel_permissions_in(guild_id, owner, channel, parent.as_ref())
     }
 
-    #[must_use]
     pub fn can(
         &self,
         channel: &models::Channel,
         permission: Permissions,
     ) -> bool {
-        self.channel_permissions(channel)
-            .contains(permission)
+        self.channel_permissions(channel).contains(permission)
     }
 
-    pub fn dispatch(
-        &self,
-        action: &Action,
-    ) {
-        self.stores()
-            .iter()
-            .for_each(|store| store.handle(action));
+    pub fn dispatch(&self, action: &Action) {
+        self.stores().iter().for_each(|store| store.handle(action));
     }
 
-    pub fn apply_event(
-        &self,
-        event: &GatewayEvent,
-    ) {
+    pub fn apply_event(&self, event: &GatewayEvent) {
         let action = Action::from_gateway(event);
         devtools::record_dispatch(event, action.is_some());
         if let Some(action) = action {
@@ -388,51 +275,31 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    use crate::models::Permissions as P;
     use requiem_ui::widget::primitives::PresenceStatus;
     use serde_json::json;
 
     use super::*;
-    use crate::{
-        models::{
-            Id,
-            Message,
-            Permissions as P,
-            id::marker::{
-                ChannelMarker,
-                GuildMarker,
-            },
-        },
-        state::message_store::TRUNCATED_VIEW_SIZE,
-    };
+    use crate::models::Id;
+    use crate::models::Message;
+    use crate::models::id::marker::{ChannelMarker, GuildMarker};
+    use crate::state::message_store::TRUNCATED_VIEW_SIZE;
 
-    fn edited(
-        event: GatewayEvent,
-        edit: impl FnOnce(&mut serde_json::Value),
-    ) -> GatewayEvent {
+    fn edited(event: GatewayEvent, edit: impl FnOnce(&mut serde_json::Value)) -> GatewayEvent {
         let mut value = event.value().clone();
         edit(&mut value);
-        GatewayEvent::new(event.name, value)
+        GatewayEvent::new(event.name.clone(), value)
     }
 
-    fn event(
-        name: &str,
-        data: serde_json::Value,
-    ) -> GatewayEvent {
+    fn event(name: &str, data: serde_json::Value) -> GatewayEvent {
         GatewayEvent::new(name, data)
     }
 
-    fn user(
-        id: u64,
-        name: &str,
-    ) -> serde_json::Value {
+    fn user(id: u64, name: &str) -> serde_json::Value {
         json!({ "id": id.to_string(), "username": name, "discriminator": "0", "global_name": null, "avatar": null })
     }
 
-    fn message(
-        id: u64,
-        channel: u64,
-        content: &str,
-    ) -> serde_json::Value {
+    fn message(id: u64, channel: u64, content: &str) -> serde_json::Value {
         json!({ "id": id.to_string(), "channel_id": channel.to_string(), "author": user(1, "me"), "content": content, "timestamp": "2026-01-01T00:00:00.000Z" })
     }
 
@@ -450,37 +317,20 @@ mod tests {
         )
     }
 
-    fn reactions_of(
-        state: &AppState,
-        channel: u64,
-        message: u64,
-    ) -> Vec<(String, u32, bool)> {
-        state
-            .messages
-            .by_channel
-            .with_untracked(|by_channel| {
-                by_channel[&Id::<ChannelMarker>::new(channel)]
-                    .iter()
-                    .find(|m| m.id.get() == message)
-                    .unwrap()
-                    .reactions
-                    .iter()
-                    .map(|r| {
-                        (
-                            r.emoji.name.clone().unwrap_or_default(),
-                            r.count,
-                            r.me,
-                        )
-                    })
-                    .collect()
-            })
+    fn reactions_of(state: &AppState, channel: u64, message: u64) -> Vec<(String, u32, bool)> {
+        state.messages.by_channel.with_untracked(|by_channel| {
+            by_channel[&Id::<ChannelMarker>::new(channel)]
+                .iter()
+                .find(|m| m.id.get() == message)
+                .unwrap()
+                .reactions
+                .iter()
+                .map(|r| (r.emoji.name.clone().unwrap_or_default(), r.count, r.me))
+                .collect()
+        })
     }
 
-    fn reaction_event(
-        name: &str,
-        user_id: u64,
-        glyph: &str,
-    ) -> GatewayEvent {
+    fn reaction_event(name: &str, user_id: u64, glyph: &str) -> GatewayEvent {
         event(
             name,
             json!({ "channel_id": "11", "message_id": "100", "user_id": user_id.to_string(), "emoji": { "id": null, "name": glyph } }),
@@ -511,9 +361,7 @@ mod tests {
             .by_guild
             .with_untracked(|all| all[&Id::<GuildMarker>::new(30)].clone());
         assert!(
-            channels
-                .iter()
-                .all(|c| c.guild_id == Some(Id::new(30))),
+            channels.iter().all(|c| c.guild_id == Some(Id::new(30))),
             "every nested channel knows its guild"
         );
         let visible: Vec<u64> = channels
@@ -528,27 +376,17 @@ mod tests {
         );
     }
 
-    fn stored_channel(
-        state: &AppState,
-        guild: u64,
-        id: u64,
-    ) -> models::Channel {
-        state
-            .channels
-            .by_guild
-            .with_untracked(|all| {
-                all[&Id::<GuildMarker>::new(guild)]
-                    .iter()
-                    .find(|c| c.id.get() == id)
-                    .cloned()
-                    .expect("stored channel")
-            })
+    fn stored_channel(state: &AppState, guild: u64, id: u64) -> models::Channel {
+        state.channels.by_guild.with_untracked(|all| {
+            all[&Id::<GuildMarker>::new(guild)]
+                .iter()
+                .find(|c| c.id.get() == id)
+                .cloned()
+                .expect("stored channel")
+        })
     }
 
-    fn permission_guild(
-        everyone: u64,
-        channels: serde_json::Value,
-    ) -> GatewayEvent {
+    fn permission_guild(everyone: u64, channels: serde_json::Value) -> GatewayEvent {
         event(
             "GUILD_CREATE",
             json!({ "id": "30", "properties": { "name": "Perms", "icon": null, "owner_id": "99" }, "roles": [{ "id": "30", "name": "@everyone", "permissions": everyone.to_string() }], "channels": channels }),
@@ -556,12 +394,10 @@ mod tests {
     }
 
     #[test]
-    fn threads_inherit_the_parents_overwrites_and_send_with_send_messages_in_threads()
-     {
+    fn threads_inherit_the_parents_overwrites_and_send_with_send_messages_in_threads() {
         let state = AppState::new();
         state.apply_event(&ready());
-        let view_send =
-            (P::VIEW_CHANNEL | P::SEND_MESSAGES | P::ATTACH_FILES).0;
+        let view_send = (P::VIEW_CHANNEL | P::SEND_MESSAGES | P::ATTACH_FILES).0;
         state.apply_event(&permission_guild(
             view_send,
             json!([
@@ -583,7 +419,8 @@ mod tests {
         assert!(!state.can(&stored_channel(&state, 30, 31), P::SEND_MESSAGES));
         assert!(state.can(&thread, P::SEND_MESSAGES | P::ATTACH_FILES));
 
-        let hidden = json!([{ "id": "30", "type": 0, "allow": "0", "deny": P::VIEW_CHANNEL.0.to_string() }]);
+        let hidden =
+            json!([{ "id": "30", "type": 0, "allow": "0", "deny": P::VIEW_CHANNEL.0.to_string() }]);
         state.apply_event(&event("CHANNEL_UPDATE", json!({ "id": "31", "guild_id": "30", "type": 0, "name": "general", "permission_overwrites": hidden })));
         assert_eq!(state.channel_permissions(&thread), P::NONE);
     }
@@ -603,12 +440,9 @@ mod tests {
             stored_channel(&state, 30, 31),
             stored_channel(&state, 30, 33),
         );
-        assert!(
-            state.can(&text, P::SEND_MESSAGES) && state.can(&voice, P::CONNECT)
-        );
+        assert!(state.can(&text, P::SEND_MESSAGES) && state.can(&voice, P::CONNECT));
 
-        let until =
-            (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+        let until = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
         state.apply_event(&event("GUILD_MEMBER_UPDATE", json!({ "guild_id": "30", "user": user(1, "me"), "roles": [], "communication_disabled_until": until })));
         assert_eq!(
             state.channel_permissions(&text),
@@ -621,14 +455,11 @@ mod tests {
         );
         let guild = state.guilds.find(Id::new(30)).unwrap();
         assert_eq!(
-            state
-                .permissions
-                .guild_permissions(&guild),
+            state.permissions.guild_permissions(&guild),
             P::VIEW_CHANNEL | P::READ_MESSAGE_HISTORY
         );
 
-        let past =
-            (chrono::Utc::now() - chrono::Duration::minutes(1)).to_rfc3339();
+        let past = (chrono::Utc::now() - chrono::Duration::minutes(1)).to_rfc3339();
         state.apply_event(&event("GUILD_MEMBER_UPDATE", json!({ "guild_id": "30", "user": user(1, "me"), "roles": [], "communication_disabled_until": past })));
         assert!(state.can(&text, P::SEND_MESSAGES));
         state.apply_event(&event("GUILD_MEMBER_UPDATE", json!({ "guild_id": "30", "user": user(1, "me"), "roles": [], "communication_disabled_until": until })));
@@ -643,14 +474,9 @@ mod tests {
     #[test]
     fn a_timeout_in_readys_merged_members_is_read() {
         let state = AppState::new();
-        let until =
-            (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+        let until = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
         state.apply_event(&edited(ready(), |v| v["merged_members"] = json!([[{ "guild_id": "10", "user_id": "1", "roles": [], "communication_disabled_until": until }]])));
-        assert!(
-            state
-                .permissions
-                .is_timed_out(Id::new(10))
-        );
+        assert!(state.permissions.is_timed_out(Id::new(10)));
     }
 
     #[test]
@@ -693,15 +519,8 @@ mod tests {
         );
 
         state.apply_event(&reaction_event("MESSAGE_REACTION_REMOVE", 2, "up"));
-        state.apply_event(&reaction_event(
-            "MESSAGE_REACTION_REMOVE",
-            2,
-            "laugh",
-        ));
-        assert_eq!(
-            reactions_of(&state, 11, 100),
-            [("up".to_string(), 1, true)]
-        );
+        state.apply_event(&reaction_event("MESSAGE_REACTION_REMOVE", 2, "laugh"));
+        assert_eq!(reactions_of(&state, 11, 100), [("up".to_string(), 1, true)]);
 
         state.apply_event(&reaction_event("MESSAGE_REACTION_REMOVE", 1, "up"));
         assert!(reactions_of(&state, 11, 100).is_empty());
@@ -716,10 +535,7 @@ mod tests {
         state.apply_event(&reaction_event("MESSAGE_REACTION_ADD", 2, "b"));
 
         state.apply_event(&event("MESSAGE_REACTION_REMOVE_EMOJI", json!({ "channel_id": "11", "message_id": "100", "emoji": { "id": null, "name": "a" } })));
-        assert_eq!(
-            reactions_of(&state, 11, 100),
-            [("b".to_string(), 1, false)]
-        );
+        assert_eq!(reactions_of(&state, 11, 100), [("b".to_string(), 1, false)]);
 
         state.apply_event(&event(
             "MESSAGE_REACTION_REMOVE_ALL",
@@ -738,7 +554,7 @@ mod tests {
         let open = edited(ready(), |v| {
             v["guilds"] = json!([guild_with_emojis(
                 json!([{ "id": "500", "name": "happy", "animated": false }, { "id": "501", "name": "wiggle", "animated": true, "available": false }])
-            )]);
+            )])
         });
         state.apply_event(&open);
         let listed = state
@@ -760,10 +576,7 @@ mod tests {
             Some((10, "<:happy:500>".to_string()))
         );
         assert_eq!(
-            state
-                .emojis
-                .find(Id::new(501))
-                .map(|(_, e)| e.markup()),
+            state.emojis.find(Id::new(501)).map(|(_, e)| e.markup()),
             Some("<a:wiggle:501>".to_string())
         );
 
@@ -771,18 +584,8 @@ mod tests {
             "GUILD_EMOJIS_UPDATE",
             json!({ "guild_id": "10", "emojis": [{ "id": "502", "name": "new" }] }),
         ));
-        assert!(
-            state
-                .emojis
-                .find(Id::new(500))
-                .is_none()
-        );
-        assert!(
-            state
-                .emojis
-                .find(Id::new(502))
-                .is_some()
-        );
+        assert!(state.emojis.find(Id::new(500)).is_none());
+        assert!(state.emojis.find(Id::new(502)).is_some());
     }
 
     #[test]
@@ -799,15 +602,10 @@ mod tests {
     #[test]
     fn user_update_refreshes_the_signed_in_user_and_keeps_caller_only_fields() {
         let state = AppState::new();
-        let me =
-            edited(ready(), |v| v["user"]["email"] = json!("me@example.com"));
+        let me = edited(ready(), |v| v["user"]["email"] = json!("me@example.com"));
         state.apply_event(&me);
         state.apply_event(&event("USER_UPDATE", json!({ "id": "1", "username": "me", "discriminator": "0", "global_name": "Mia", "avatar": "abc" })));
-        let current = state
-            .users
-            .current
-            .peek()
-            .expect("signed in");
+        let current = state.users.current.peek().expect("signed in");
         assert_eq!(current.global_name.as_deref(), Some("Mia"));
         assert_eq!(current.avatar.as_deref(), Some("abc"));
         assert_eq!(
@@ -823,11 +621,7 @@ mod tests {
         assert!(!state.connection.ready.peek());
         state.apply_event(&ready());
         assert_eq!(
-            state
-                .users
-                .current
-                .peek()
-                .map(|u| u.username),
+            state.users.current.peek().map(|u| u.username),
             Some("me".to_string())
         );
         assert_eq!(
@@ -845,11 +639,7 @@ mod tests {
             Some(1)
         );
         assert_eq!(
-            state
-                .connection
-                .auth_session_id_hash
-                .peek()
-                .as_deref(),
+            state.connection.auth_session_id_hash.peek().as_deref(),
             Some("abc")
         );
         assert!(state.connection.ready.peek());
@@ -863,26 +653,13 @@ mod tests {
         state.reset();
         assert!(state.users.current.peek().is_none());
         assert!(state.guilds.list.peek().is_empty());
-        assert!(
-            state
-                .channels
-                .by_guild
-                .peek()
-                .is_empty()
-        );
-        assert!(
-            state
-                .messages
-                .by_channel
-                .peek()
-                .is_empty()
-        );
+        assert!(state.channels.by_guild.peek().is_empty());
+        assert!(state.messages.by_channel.peek().is_empty());
         assert!(!state.connection.ready.peek());
     }
 
     #[test]
-    fn a_resumed_connection_is_ready_again_without_a_new_ready_and_keeps_what_it_had()
-     {
+    fn a_resumed_connection_is_ready_again_without_a_new_ready_and_keeps_what_it_had() {
         let state = AppState::new();
         state.apply_event(&ready());
         state.connection.ready.set(false);
@@ -894,15 +671,11 @@ mod tests {
     #[test]
     fn a_channels_revision_moves_only_for_its_own_messages() {
         let state = AppState::new();
-        let (open, other): (Id<ChannelMarker>, Id<ChannelMarker>) =
-            (Id::new(11), Id::new(12));
+        let (open, other): (Id<ChannelMarker>, Id<ChannelMarker>) = (Id::new(11), Id::new(12));
         let revision = state.messages.channel_revision(open);
         state.apply_event(&event("MESSAGE_CREATE", message(100, 11, "hi")));
         assert_eq!(revision.peek(), 1);
-        state.apply_event(&event(
-            "MESSAGE_CREATE",
-            message(200, 12, "elsewhere"),
-        ));
+        state.apply_event(&event("MESSAGE_CREATE", message(200, 12, "elsewhere")));
         state.apply_event(&event(
             "MESSAGE_UPDATE",
             message(200, 12, "edited elsewhere"),
@@ -951,9 +724,7 @@ mod tests {
     fn history_is_flipped_oldest_first_and_short_pages_mark_exhausted() {
         let state = AppState::new();
         let channel: Id<ChannelMarker> = Id::new(11);
-        let parse = |id, text| {
-            serde_json::from_value::<Message>(message(id, 11, text)).unwrap()
-        };
+        let parse = |id, text| serde_json::from_value::<Message>(message(id, 11, text)).unwrap();
         state
             .messages
             .set_history(channel, vec![parse(103, "c"), parse(102, "b")]);
@@ -963,11 +734,7 @@ mod tests {
             .collect();
         assert_eq!(contents, vec!["b", "c"]);
         assert!(
-            state
-                .messages
-                .exhausted
-                .peek()
-                .contains(&channel),
+            state.messages.exhausted.peek().contains(&channel),
             "a page shorter than the size asked for is the start of history"
         );
 
@@ -986,36 +753,18 @@ mod tests {
     }
 
     #[test]
-    fn loading_too_much_history_cuts_the_newest_end_back_and_detaches_the_channel()
-     {
+    fn loading_too_much_history_cuts_the_newest_end_back_and_detaches_the_channel() {
         let state = AppState::new();
         let channel: Id<ChannelMarker> = Id::new(11);
-        let parse = |id: u64| {
-            serde_json::from_value::<Message>(message(id, 11, "m")).unwrap()
-        };
-        let page = |from: u64| {
-            (from..from + 50)
-                .rev()
-                .map(parse)
-                .collect::<Vec<_>>()
-        };
+        let parse = |id: u64| serde_json::from_value::<Message>(message(id, 11, "m")).unwrap();
+        let page = |from: u64| (from..from + 50).rev().map(parse).collect::<Vec<_>>();
 
-        state
-            .messages
-            .set_history(channel, page(151));
+        state.messages.set_history(channel, page(151));
         for from in [101, 51, 1] {
-            state
-                .messages
-                .prepend_history(channel, page(from));
+            state.messages.prepend_history(channel, page(from));
         }
         assert_eq!(state.messages.by_channel.peek()[&channel].len(), 200);
-        assert!(
-            !state
-                .messages
-                .detached
-                .peek()
-                .contains(&channel)
-        );
+        assert!(!state.messages.detached.peek().contains(&channel));
 
         state.messages.prepend_history(
             channel,
@@ -1030,23 +779,11 @@ mod tests {
         );
         let loaded = state.messages.by_channel.peek()[&channel].clone();
         assert_eq!(loaded.len(), TRUNCATED_VIEW_SIZE);
-        assert!(
-            state
-                .messages
-                .detached
-                .peek()
-                .contains(&channel)
-        );
+        assert!(state.messages.detached.peek().contains(&channel));
         assert_eq!(loaded.first().map(|m| m.id.get()), Some(0));
-        state
-            .messages
-            .set_history(channel, page(151));
+        state.messages.set_history(channel, page(151));
         assert!(
-            !state
-                .messages
-                .detached
-                .peek()
-                .contains(&channel),
+            !state.messages.detached.peek().contains(&channel),
             "the present is loaded again"
         );
     }
@@ -1074,19 +811,13 @@ mod tests {
             "most recent first"
         );
         assert_eq!(
-            state
-                .users
-                .get(Id::new(2))
-                .map(|u| u.username),
+            state.users.get(Id::new(2)).map(|u| u.username),
             Some("ada".to_string())
         );
 
         state.apply_event(&event("READY_SUPPLEMENTAL", json!({ "merged_presences": { "friends": [{ "user": { "id": "2" }, "status": "dnd", "activities": [] }] } })));
         assert_eq!(
-            state
-                .user_presence
-                .of(Id::new(2))
-                .status,
+            state.user_presence.of(Id::new(2)).status,
             PresenceStatus::Dnd
         );
         state.apply_event(&event(
@@ -1094,10 +825,7 @@ mod tests {
             json!({ "user": { "id": "2" }, "status": "offline", "activities": [] }),
         ));
         assert_eq!(
-            state
-                .user_presence
-                .of(Id::new(2))
-                .status,
+            state.user_presence.of(Id::new(2)).status,
             PresenceStatus::Offline
         );
 
@@ -1120,33 +848,17 @@ mod tests {
             json!({ "id": "52", "type": 1, "recipients": [user(4, "cy")] }),
         ));
         assert_eq!(
-            state
-                .dms
-                .with_user(Id::new(4))
-                .map(|d| d.id.get()),
+            state.dms.with_user(Id::new(4)).map(|d| d.id.get()),
             Some(52)
         );
         state.reset();
-        assert!(
-            state
-                .relationships
-                .list
-                .peek()
-                .is_empty()
-                && state.dms.list.peek().is_empty()
-        );
+        assert!(state.relationships.list.peek().is_empty() && state.dms.list.peek().is_empty());
     }
 
     #[test]
     fn unknown_events_are_ignored() {
         let state = AppState::new();
         state.apply_event(&event("SOME_FUTURE_EVENT", json!({})));
-        assert!(
-            state
-                .messages
-                .by_channel
-                .peek()
-                .is_empty()
-        );
+        assert!(state.messages.by_channel.peek().is_empty());
     }
 }

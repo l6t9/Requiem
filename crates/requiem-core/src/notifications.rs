@@ -1,35 +1,19 @@
-use std::fmt::Write as _;
+use crate::rest::endpoints::relationships;
+use crate::ui::home;
+use crate::ui;
+use crate::utils::voice_settings;
 use requiem_ui::widget::primitives;
 use serde::Deserialize;
 
-use crate::{
-    gateway::events::GatewayEvent,
-    models::{
-        Channel,
-        Id,
-        Message,
-        id::marker::{
-            ChannelMarker,
-            GuildMarker,
-            MessageMarker,
-            RoleMarker,
-            UserMarker,
-        },
-    },
-    presence::OwnStatus,
-    rest::endpoints::relationships,
-    sounds::Sound,
-    state::{
-        AppState,
-        DmChannel,
-    },
-    ui,
-    ui::home,
-    utils::{
-        notification_settings,
-        voice_settings,
-    },
+use crate::gateway::events::GatewayEvent;
+use crate::models::id::marker::{
+    ChannelMarker, GuildMarker, MessageMarker, RoleMarker, UserMarker,
 };
+use crate::models::{Channel, Id, Message};
+use crate::presence::OwnStatus;
+use crate::sounds::Sound;
+use crate::state::AppState;
+use crate::utils::notification_settings;
 
 const SUPPRESS_NOTIFICATIONS: u64 = 1 << 12;
 
@@ -44,7 +28,7 @@ pub struct Context {
     pub selected_channel: Option<Id<ChannelMarker>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Notification {
     pub channel_id: Id<ChannelMarker>,
     pub guild_id: Option<Id<GuildMarker>>,
@@ -56,7 +40,7 @@ pub struct Notification {
     pub icon_url: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     Nothing,
 
@@ -108,10 +92,7 @@ struct Place {
     private: bool,
 }
 
-fn place(
-    state: &AppState,
-    channel_id: Id<ChannelMarker>,
-) -> Option<Place> {
+fn place(state: &AppState, channel_id: Id<ChannelMarker>) -> Option<Place> {
     if let Some(dm) = state.dms.find(channel_id) {
         return Some(Place {
             guild_id: None,
@@ -127,26 +108,16 @@ fn place(
     })
 }
 
-fn guild_default_level(
-    state: &AppState,
-    guild_id: Id<GuildMarker>,
-) -> u8 {
-    state
-        .guilds
-        .list
-        .with_untracked(|guilds| {
-            guilds
-                .iter()
-                .find(|g| g.id == guild_id)
-                .map_or(ALL_MESSAGES, |g| g.default_message_notifications)
-        })
+fn guild_default_level(state: &AppState, guild_id: Id<GuildMarker>) -> u8 {
+    state.guilds.list.with_untracked(|guilds| {
+        guilds
+            .iter()
+            .find(|g| g.id == guild_id)
+            .map_or(ALL_MESSAGES, |g| g.default_message_notifications)
+    })
 }
 
-fn eligible(
-    state: &AppState,
-    message: &Message,
-    place: &Place,
-) -> bool {
+fn eligible(state: &AppState, message: &Message, place: &Place) -> bool {
     let Some(me) = state
         .users
         .current
@@ -157,9 +128,7 @@ fn eligible(
     if message.author.id == me {
         return false;
     }
-    if state
-        .relationships
-        .kind_of(message.author.id)
+    if state.relationships.kind_of(message.author.id)
         == Some(relationships::BLOCKED)
     {
         return false;
@@ -169,14 +138,12 @@ fn eligible(
     }
 
     if let Some(guild_id) = place.guild_id {
-        let level = state
-            .guild_settings
-            .resolved_message_notifications(
-                Some(guild_id),
-                place.channel.id,
-                place.channel.parent_id,
-                guild_default_level(state, guild_id),
-            );
+        let level = state.guild_settings.resolved_message_notifications(
+            Some(guild_id),
+            place.channel.id,
+            place.channel.parent_id,
+            guild_default_level(state, guild_id),
+        );
         if level == NO_MESSAGES {
             return false;
         }
@@ -191,9 +158,7 @@ fn should_notify(
     context: &Context,
     include_selected: bool,
 ) -> bool {
-    if message.flags & SUPPRESS_NOTIFICATIONS != 0
-        || !eligible(state, message, place)
-    {
+    if message.flags & SUPPRESS_NOTIFICATIONS != 0 || !eligible(state, message, place) {
         return false;
     }
     if !include_selected && context.selected_channel == Some(place.channel.id) {
@@ -207,43 +172,31 @@ fn should_notify(
         {
             return false;
         }
-        let level = state
-            .guild_settings
-            .resolved_message_notifications(
-                None,
-                channel.id,
-                None,
-                ALL_MESSAGES,
-            );
+        let level = state.guild_settings.resolved_message_notifications(
+            None,
+            channel.id,
+            None,
+            ALL_MESSAGES,
+        );
         return level != NO_MESSAGES
-            && (level == ALL_MESSAGES
-                || state
-                    .read_states
-                    .pings_me(message, None));
+            && (level == ALL_MESSAGES || state.read_states.pings_me(message, None));
     }
     let guild_id = place.guild_id;
-    let level = state
-        .guild_settings
-        .resolved_message_notifications(
-            guild_id,
-            channel.id,
-            channel.parent_id,
-            guild_id.map_or(ALL_MESSAGES, |g| guild_default_level(state, g)),
-        );
-    let muted = state.guild_settings.is_channel_muted(
+    let level = state.guild_settings.resolved_message_notifications(
         guild_id,
         channel.id,
         channel.parent_id,
+        guild_id.map_or(ALL_MESSAGES, |g| guild_default_level(state, g)),
     );
+    let muted = state
+        .guild_settings
+        .is_channel_muted(guild_id, channel.id, channel.parent_id);
 
-    let all_applies =
-        !channel.is_thread() || context.selected_channel == Some(channel.id);
+    let all_applies = !channel.is_thread() || context.selected_channel == Some(channel.id);
     if level == ALL_MESSAGES && !muted && all_applies {
         return true;
     }
-    state
-        .read_states
-        .pings_me(message, guild_id)
+    state.read_states.pings_me(message, guild_id)
 }
 
 fn in_selected_channel(
@@ -252,8 +205,7 @@ fn in_selected_channel(
     place: &Place,
     context: &Context,
 ) -> bool {
-    context.selected_channel == Some(place.channel.id)
-        && eligible(state, message, place)
+    context.selected_channel == Some(place.channel.id) && eligible(state, message, place)
 }
 
 pub fn on_message_create(
@@ -278,15 +230,9 @@ pub fn on_message_create(
     };
     let settings = notification_settings::get();
 
-    let notify = should_notify(
-        state,
-        &message,
-        &place,
-        context,
-        !context.window_focused,
-    );
-    let selected = settings.notify_selected_channel
-        && in_selected_channel(state, &message, &place, context);
+    let notify = should_notify(state, &message, &place, context, !context.window_focused);
+    let selected =
+        settings.notify_selected_channel && in_selected_channel(state, &message, &place, context);
     if !notify && !selected {
         return Outcome::Nothing;
     }
@@ -322,10 +268,7 @@ pub fn on_message_create(
     }
 }
 
-fn channel_label(
-    channel: &Channel,
-    with_prefix: bool,
-) -> String {
+fn channel_label(channel: &Channel, with_prefix: bool) -> String {
     let name = channel.name.clone().unwrap_or_default();
     if with_prefix && !matches!(channel.kind, 2 | 4 | 13) {
         format!("#{name}")
@@ -334,28 +277,14 @@ fn channel_label(
     }
 }
 
-fn text(
-    state: &AppState,
-    message: &Message,
-    place: &Place,
-    extras: &Extras,
-) -> (String, String) {
-    let author_name = message.author.display_name(
-        extras
-            .member
-            .as_ref()
-            .and_then(|m| m.nick.as_deref()),
-    );
+fn text(state: &AppState, message: &Message, place: &Place, extras: &Extras) -> (String, String) {
+    let author_name = message
+        .author
+        .display_name(extras.member.as_ref().and_then(|m| m.nick.as_deref()));
     let channel = &place.channel;
     let title = if place.private {
-        match state
-            .dms
-            .find(channel.id)
-            .filter(DmChannel::is_group)
-        {
-            Some(dm) => {
-                format!("{author_name} ({})", home::dm_title(state, &dm))
-            }
+        match state.dms.find(channel.id).filter(|dm| dm.is_group()) {
+            Some(dm) => format!("{author_name} ({})", home::dm_title(state, &dm)),
             None => author_name,
         }
     } else {
@@ -374,17 +303,11 @@ fn text(
     };
 
     let body = if !extras.message_snapshots.is_empty() {
-        requiem_i18n::t!("notifications-forwarded")
+        requiem_i18n::t!("notifications-forwarded").to_string()
     } else if let Some(sticker) = extras.sticker_items.first() {
-        requiem_i18n::t!(
-            "notifications-sticker",
-            stickerName = sticker.name.clone()
-        )
+        requiem_i18n::t!("notifications-sticker", stickerName = sticker.name.clone()).to_string()
     } else if let Some(poll) = &extras.poll {
-        requiem_i18n::t!(
-            "notifications-poll",
-            question = poll.question.text.clone()
-        )
+        requiem_i18n::t!("notifications-poll", question = poll.question.text.clone()).to_string()
     } else {
         let content = unparse(state, &message.content, place.guild_id);
         if content.is_empty() {
@@ -399,18 +322,12 @@ fn text(
 fn fallback(message: &Message) -> String {
     if let Some(embed) = message.embeds.first() {
         match (&embed.title, &embed.description) {
-            (Some(title), Some(description)) => {
-                return format!("{title} {description}");
-            }
+            (Some(title), Some(description)) => return format!("{title} {description}"),
             (None, Some(description)) => return description.clone(),
             (Some(title), None) => return title.clone(),
             (None, None) => {}
         }
-        if let Some(field) = embed
-            .fields
-            .as_ref()
-            .and_then(|f| f.first())
-        {
+        if let Some(field) = embed.fields.as_ref().and_then(|f| f.first()) {
             return format!("{} {}", field.name, field.value);
         }
     }
@@ -418,19 +335,15 @@ fn fallback(message: &Message) -> String {
         return requiem_i18n::t!(
             "notifications-uploaded",
             filename = attachment.filename.clone()
-        );
+        )
+        .to_string();
     }
     String::new()
 }
 
 /// The message as plain text for a notification: markdown removed, and mentions, channels
 /// and custom emoji written out as `@Name`, `#channel` and `:name:`.
-#[must_use]
-pub fn unparse(
-    state: &AppState,
-    content: &str,
-    guild_id: Option<Id<GuildMarker>>,
-) -> String {
+pub fn unparse(state: &AppState, content: &str, guild_id: Option<Id<GuildMarker>>) -> String {
     // Tokens are swapped for placeholders (private-use marks around an index) so the
     // markdown pass can't read a `_` in `@some_name` as italics, then written back.
     let mut shielded = String::with_capacity(content.len());
@@ -448,18 +361,12 @@ pub fn unparse(
         let text = match replacement(state, inner, guild_id) {
             Some(text) => text,
             // `<https://...>` only hides the embed; the address is what reads.
-            None if inner.starts_with("http://")
-                || inner.starts_with("https://") =>
-            {
+            None if inner.starts_with("http://") || inner.starts_with("https://") => {
                 inner.to_string()
             }
             None => tail[..=end].to_string(),
         };
-        let _ = write!(
-            shielded,
-            "{PLACEHOLDER_OPEN}{}{PLACEHOLDER_CLOSE}",
-            tokens.len(),
-        );
+        shielded.push_str(&format!("{PLACEHOLDER_OPEN}{}{PLACEHOLDER_CLOSE}", tokens.len()));
         tokens.push(text);
         rest = &tail[end + 1..];
     }
@@ -467,10 +374,7 @@ pub fn unparse(
 
     let mut out = primitives::markdown_plain_text(&shielded);
     for (index, text) in tokens.iter().enumerate() {
-        out = out.replace(
-            &format!("{PLACEHOLDER_OPEN}{index}{PLACEHOLDER_CLOSE}"),
-            text,
-        );
+        out = out.replace(&format!("{PLACEHOLDER_OPEN}{index}{PLACEHOLDER_CLOSE}"), text);
     }
     out
 }
@@ -478,16 +382,8 @@ pub fn unparse(
 const PLACEHOLDER_OPEN: char = '\u{E000}';
 const PLACEHOLDER_CLOSE: char = '\u{E001}';
 
-fn replacement(
-    state: &AppState,
-    inner: &str,
-    guild_id: Option<Id<GuildMarker>>,
-) -> Option<String> {
-    let id = |s: &str| {
-        s.parse::<u64>()
-            .ok()
-            .filter(|id| *id != 0)
-    };
+fn replacement(state: &AppState, inner: &str, guild_id: Option<Id<GuildMarker>>) -> Option<String> {
+    let id = |s: &str| s.parse::<u64>().ok().filter(|id| *id != 0);
     if let Some(user) = inner
         .strip_prefix("@!")
         .or_else(|| inner.strip_prefix('@'))
@@ -495,14 +391,11 @@ fn replacement(
     {
         let user_id: Id<UserMarker> = Id::new(id(user)?);
         let nick = guild_id.and_then(|g| {
-            state
-                .members
-                .by_guild
-                .with_untracked(|all| {
-                    all.get(&g)
-                        .and_then(|m| m.get(&user_id))
-                        .and_then(|m| m.nick.clone())
-                })
+            state.members.by_guild.with_untracked(|all| {
+                all.get(&g)
+                    .and_then(|m| m.get(&user_id))
+                    .and_then(|m| m.nick.clone())
+            })
         });
         let name = nick.or_else(|| {
             state
@@ -540,10 +433,7 @@ mod tests {
 
     use super::*;
 
-    fn user(
-        id: u64,
-        name: &str,
-    ) -> serde_json::Value {
+    fn user(id: u64, name: &str) -> serde_json::Value {
         json!({ "id": id.to_string(), "username": name, "discriminator": "0", "global_name": null, "avatar": null })
     }
 
@@ -563,11 +453,7 @@ mod tests {
         state
     }
 
-    fn message(
-        channel: u64,
-        author: u64,
-        content: &str,
-    ) -> GatewayEvent {
+    fn message(channel: u64, author: u64, content: &str) -> GatewayEvent {
         GatewayEvent::new(
             "MESSAGE_CREATE",
             json!({ "id": "900", "channel_id": channel.to_string(), "author": user(author, if author == 2 { "pal" } else { "someone" }), "content": content, "timestamp": "2026-10-16T10:00:00+00:00", "mentions": [], "mention_roles": [], "attachments": [], "embeds": [] }),
@@ -600,18 +486,13 @@ mod tests {
     }
 
     #[test]
-    fn a_server_set_to_mentions_only_needs_a_mention_and_titles_with_channel_and_category()
-     {
+    fn a_server_set_to_mentions_only_needs_a_mention_and_titles_with_channel_and_category() {
         let state = state();
         assert_eq!(
-            on_message_create(&state, &message(42, 3, "hello"), &AWAY, |_| {
-                None
-            }),
+            on_message_create(&state, &message(42, 3, "hello"), &AWAY, |_| None),
             Outcome::Nothing
         );
-        let mut mention = message(42, 3, "hey <@1>")
-            .value()
-            .clone();
+        let mut mention = message(42, 3, "hey <@1>").value().clone();
         mention["mentions"] = json!([user(1, "me")]);
         let n = shown(on_message_create(
             &state,
@@ -635,9 +516,7 @@ mod tests {
             selected_channel: Some(Id::new(50)),
         };
         assert_eq!(
-            on_message_create(&state, &message(50, 2, "hi"), &reading, |_| {
-                None
-            }),
+            on_message_create(&state, &message(50, 2, "hi"), &reading, |_| None),
             Outcome::Nothing
         );
 
@@ -646,12 +525,7 @@ mod tests {
             selected_channel: Some(Id::new(50)),
         };
         assert!(matches!(
-            on_message_create(
-                &state,
-                &message(50, 2, "hi"),
-                &unfocused,
-                |_| None
-            ),
+            on_message_create(&state, &message(50, 2, "hi"), &unfocused, |_| None),
             Outcome::Show { .. }
         ));
     }
@@ -670,10 +544,7 @@ mod tests {
             ),
             Outcome::Nothing
         );
-        state
-            .presence
-            .status
-            .set(OwnStatus::Dnd);
+        state.presence.status.set(OwnStatus::Dnd);
         assert_eq!(
             on_message_create(&state, &message(50, 2, "hi"), &AWAY, |_| None),
             Outcome::Nothing
@@ -716,19 +587,10 @@ mod tests {
             plain("see [the docs](https://example.com/a_b_c) now"),
             "see the docs now"
         );
-        assert_eq!(
-            plain("hey <@2>, **read** <#42>"),
-            "hey @pal, read #general"
-        );
-        assert_eq!(
-            plain("# Title\n-# small\n> quoted"),
-            "Title\nsmall\nquoted"
-        );
+        assert_eq!(plain("hey <@2>, **read** <#42>"), "hey @pal, read #general");
+        assert_eq!(plain("# Title\n-# small\n> quoted"), "Title\nsmall\nquoted");
         assert_eq!(plain("a \\*star\\* b"), "a *star* b");
         assert_eq!(plain("<https://example.com/x>"), "https://example.com/x");
-        assert_eq!(
-            plain("plain https://example.com/a_b_c link"),
-            "plain https://example.com/a_b_c link"
-        );
+        assert_eq!(plain("plain https://example.com/a_b_c link"), "plain https://example.com/a_b_c link");
     }
 }

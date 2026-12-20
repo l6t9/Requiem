@@ -1,87 +1,44 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    collections::{
-        HashMap,
-        hash_map::DefaultHasher,
-    },
-    hash::{
-        Hash,
-        Hasher,
-    },
-    mem,
-    ops::Range,
-    rc::Rc,
-    time::{
-        Duration,
-        Instant,
-    },
+use crate::app;
+use crate::colors::{
+    BACKGROUND_MOD_SUBTLE, BRAND, SURFACE_HIGH, TEXT_ANCHOR, TEXT_MUTED, TEXT_SECONDARY,
+    TEXT_STRONG,
 };
+use crate::colors;
+use crate::icon_handle::IconPath;
+use crate::icons;
+use crate::paint as crate_paint;
+use crate::signal;
+use crate::timestamp;
+use skia_safe::surfaces;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
+use std::mem;
+use std::ops::Range;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
+use cosmic_text::fontdb::Weight as FdWeight;
 use cosmic_text::{
-    Attrs,
-    Buffer,
-    Color as CosmicColor,
-    Cursor,
-    Family,
-    FontSystem,
-    Metrics,
-    Shaping,
-    UnderlineStyle,
-    Wrap,
-    fontdb::Weight as FdWeight,
+    Attrs, Buffer, Color as CosmicColor, Cursor, Family, FontSystem, Metrics, Shaping,
+    UnderlineStyle, Wrap,
 };
-use skia_safe::{
-    Canvas,
-    Color,
-    Image,
-    Paint,
-    PaintStyle,
-    RRect,
-    Rect,
-    surfaces,
-};
-use taffy::{
-    AvailableSpace,
-    Size,
-};
+use skia_safe::{Canvas, Color, Image, Paint, PaintStyle, RRect, Rect};
+use taffy::{AvailableSpace, Size};
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::{
-    markdown::{
-        self,
-        MarkdownFeatures,
-        SpanAttrs,
-    },
-    message_text::{
-        CustomEmojiResolver,
-        EMOJI_PLACEHOLDER,
-        EMOJI_SCALE,
-        EmojiProvider,
-        custom_emoji_tokens,
-    },
+use super::markdown::{self, MarkdownFeatures, SpanAttrs};
+use super::message_text::{
+    CustomEmojiResolver, EMOJI_PLACEHOLDER, EMOJI_SCALE, EmojiProvider, custom_emoji_tokens,
 };
-use crate::{
-    app, clipboard, colors::{self, BACKGROUND_MOD_SUBTLE, BRAND, SURFACE_HIGH, TEXT_ANCHOR, TEXT_MUTED, TEXT_SECONDARY, TEXT_STRONG}, event::{
-        CursorIcon,
-        EventResult,
-        MouseButton,
-        NamedKey,
-        UiEvent,
-    }, font_system::{
-        GG_SANS_MONO_FAMILY,
-        gg_sans_family,
-    }, glyph_cache::{
-        GlyphCache,
-        SkiaDecorationRenderer,
-        paint_glyph,
-    }, icon_handle::IconPath, icons, paint as crate_paint, signal::{self, Signal}, style::ComputedStyle, timestamp, widget::{
-        AbsoluteRect,
-        Widget,
-    },
-};
+use crate::clipboard;
+use crate::event::{CursorIcon, EventResult, MouseButton, NamedKey, UiEvent};
+use crate::font_system::{GG_SANS_MONO_FAMILY, gg_sans_family};
+use crate::glyph_cache::{GlyphCache, SkiaDecorationRenderer, paint_glyph};
+use crate::style::ComputedStyle;
+use crate::widget::{AbsoluteRect, Widget};
 
 const MARKDOWN_CODE_FONT_SCALE: f32 = 0.85;
 
@@ -160,7 +117,7 @@ pub struct DynamicAutocomplete {
     pub search: Rc<dyn Fn(&str) -> Vec<DynamicMatch>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DynamicMatch {
     pub label: String,
 
@@ -252,7 +209,7 @@ const INSET_Y_MULTILINE: f32 = 8.0;
 
 const WRAP_PAD_Y: f32 = 8.0;
 
-const SELECTION_COLOR: Color = Color::from_argb(90, 0x58, 0x65, 0xF2);
+const SELECTION_COLOR: Color = Color::from_argb(90, 0x58, 0x65, 0xf2);
 
 pub struct TextInputWidget {
     text: String,
@@ -262,7 +219,7 @@ pub struct TextInputWidget {
 
     placeholder_font_size: Option<f32>,
 
-    placeholder_live: Option<Signal<String>>,
+    placeholder_live: Option<signal::Signal<String>>,
 
     live_placeholder_seen: RefCell<Option<String>>,
     color: Color,
@@ -278,8 +235,7 @@ pub struct TextInputWidget {
 
     size_changed: Cell<bool>,
 
-    highlight_cache:
-        RefCell<Vec<(String, String, Rc<Vec<(Range<usize>, Color)>>)>>,
+    highlight_cache: RefCell<Vec<(String, String, Rc<Vec<(Range<usize>, Color)>>)>>,
 
     submit_when_empty: Option<Rc<dyn Fn() -> bool>>,
 
@@ -292,7 +248,7 @@ pub struct TextInputWidget {
 
     auto_width: bool,
 
-    popup_frame: Option<Signal<AbsoluteRect>>,
+    popup_frame: Option<signal::Signal<AbsoluteRect>>,
 
     decorator: Option<Decorator>,
     decoration_styles: Vec<DecorationStyle>,
@@ -445,12 +401,7 @@ struct LayoutSeg {
 }
 
 impl LayoutMap {
-    fn push(
-        &mut self,
-        src: Range<usize>,
-        shown: &str,
-        atomic: bool,
-    ) {
+    fn push(&mut self, src: Range<usize>, shown: &str, atomic: bool) {
         self.hide_up_to(src.start);
         let start = self.text.len();
         self.text.push_str(shown);
@@ -461,14 +412,8 @@ impl LayoutMap {
         });
     }
 
-    fn hide_up_to(
-        &mut self,
-        src_end: usize,
-    ) {
-        let covered = self
-            .segs
-            .last()
-            .map_or(0, |s| s.src.end);
+    fn hide_up_to(&mut self, src_end: usize) {
+        let covered = self.segs.last().map_or(0, |s| s.src.end);
         if covered < src_end {
             let at = self.text.len();
             self.segs.push(LayoutSeg {
@@ -479,19 +424,12 @@ impl LayoutMap {
         }
     }
 
-    fn finish(
-        &mut self,
-        source_len: usize,
-    ) {
+    fn finish(&mut self, source_len: usize) {
         self.hide_up_to(source_len);
         self.source_len = source_len;
     }
 
-    fn to_layout(
-        &self,
-        byte: usize,
-        snap_end: bool,
-    ) -> usize {
+    fn to_layout(&self, byte: usize, snap_end: bool) -> usize {
         for seg in &self.segs {
             if seg.src.start <= byte && byte < seg.src.end {
                 return if seg.lay.is_empty() || byte == seg.src.start {
@@ -506,15 +444,8 @@ impl LayoutMap {
         self.text.len()
     }
 
-    fn to_source(
-        &self,
-        lay: usize,
-    ) -> usize {
-        for seg in self
-            .segs
-            .iter()
-            .filter(|s| !s.lay.is_empty())
-        {
+    fn to_source(&self, lay: usize) -> usize {
+        for seg in self.segs.iter().filter(|s| !s.lay.is_empty()) {
             if lay < seg.lay.end {
                 if lay <= seg.lay.start {
                     return seg.src.start;
@@ -532,11 +463,7 @@ impl LayoutMap {
         self.source_len
     }
 
-    fn cursor(
-        &self,
-        byte: usize,
-        snap_end: bool,
-    ) -> Cursor {
+    fn cursor(&self, byte: usize, snap_end: bool) -> Cursor {
         byte_to_cursor(&self.text, self.to_layout(byte, snap_end))
     }
 }
@@ -619,11 +546,7 @@ impl TextInputWidget {
         }
     }
 
-    #[must_use]
-    pub fn with_custom_emoji(
-        mut self,
-        resolver: CustomEmojiResolver,
-    ) -> Self {
+    pub fn with_custom_emoji(mut self, resolver: CustomEmojiResolver) -> Self {
         self.custom_emoji = Some(resolver);
         self
     }
@@ -644,45 +567,29 @@ impl TextInputWidget {
         false
     }
 
-    fn emoji_picture(
-        &self,
-        source: &str,
-    ) -> Option<(Image, (f32, f32, f32, f32))> {
+    fn emoji_picture(&self, source: &str) -> Option<(Image, (f32, f32, f32, f32))> {
         if source.starts_with('<') {
             let &(_, id, animated) = custom_emoji_tokens(source).first()?;
             let image = self.custom_emoji.as_ref()?(id, animated)?.image;
             let size = (image.width() as f32, image.height() as f32);
             return Some((image, (0.0, 0.0, size.0, size.1)));
         }
-        self.emoji_provider
-            .and_then(|provider| provider(source))
+        self.emoji_provider.and_then(|provider| provider(source))
     }
 
-    #[must_use]
-    pub fn with_emoji_provider(
-        mut self,
-        provider: EmojiProvider,
-    ) -> Self {
+    pub fn with_emoji_provider(mut self, provider: EmojiProvider) -> Self {
         self.emoji_provider = Some(provider);
         self
     }
 
-    #[must_use]
-    pub fn with_autocomplete(
-        mut self,
-        triggers: Vec<AutocompleteTrigger>,
-    ) -> Self {
+    pub fn with_autocomplete(mut self, triggers: Vec<AutocompleteTrigger>) -> Self {
         self.triggers = triggers;
         self.dynamic_sources.clear();
         self.refresh_popup();
         self
     }
 
-    #[must_use]
-    pub fn with_dynamic_autocomplete(
-        mut self,
-        source: DynamicAutocomplete,
-    ) -> Self {
+    pub fn with_dynamic_autocomplete(mut self, source: DynamicAutocomplete) -> Self {
         let index = self.triggers.len();
         self.triggers.push(AutocompleteTrigger {
             trigger_char: source.trigger_char,
@@ -694,67 +601,41 @@ impl TextInputWidget {
             multi_word: false,
             whole_text: false,
         });
-        self.dynamic_sources
-            .insert(index, source);
+        self.dynamic_sources.insert(index, source);
         self.refresh_popup();
         self
     }
 
-    #[must_use]
-    pub const fn with_markdown(
-        mut self,
-        markdown: MarkdownFeatures,
-    ) -> Self {
+    pub fn with_markdown(mut self, markdown: MarkdownFeatures) -> Self {
         self.markdown = markdown;
         self
     }
 
-    #[must_use]
-    pub fn with_on_change(
-        mut self,
-        on_change: impl FnMut(&str) + 'static,
-    ) -> Self {
+    pub fn with_on_change(mut self, on_change: impl FnMut(&str) + 'static) -> Self {
         self.on_change = Some(Box::new(on_change));
         self
     }
 
-    #[must_use]
-    pub fn with_submit_when_empty(
-        mut self,
-        allowed: Rc<dyn Fn() -> bool>,
-    ) -> Self {
+    pub fn with_submit_when_empty(mut self, allowed: Rc<dyn Fn() -> bool>) -> Self {
         self.submit_when_empty = Some(allowed);
         self
     }
 
-    #[must_use]
-    pub fn with_paste_override(
-        mut self,
-        hook: Rc<dyn Fn() -> bool>,
-    ) -> Self {
+    pub fn with_paste_override(mut self, hook: Rc<dyn Fn() -> bool>) -> Self {
         self.paste_override = Some(hook);
         self
     }
 
-    #[must_use]
-    pub fn with_on_submit(
-        mut self,
-        on_submit: impl FnMut(String) + 'static,
-    ) -> Self {
+    pub fn with_on_submit(mut self, on_submit: impl FnMut(String) + 'static) -> Self {
         self.on_submit = Some(Box::new(on_submit));
         self
     }
 
-    #[must_use]
-    pub fn with_code_highlighter(
-        mut self,
-        highlighter: CodeHighlighter,
-    ) -> Self {
+    pub fn with_code_highlighter(mut self, highlighter: CodeHighlighter) -> Self {
         self.code_highlighter = Some(highlighter);
         self
     }
 
-    #[must_use]
     pub fn with_edge_hook(
         mut self,
         hook: impl FnMut(NamedKey, bool, &str) -> bool + 'static,
@@ -763,25 +644,16 @@ impl TextInputWidget {
         self
     }
 
-    #[must_use]
-    pub const fn with_auto_width(
-        mut self,
-        on: bool,
-    ) -> Self {
+    pub fn with_auto_width(mut self, on: bool) -> Self {
         self.auto_width = on;
         self
     }
 
-    #[must_use]
-    pub fn with_popup_frame(
-        mut self,
-        frame: Signal<AbsoluteRect>,
-    ) -> Self {
+    pub fn with_popup_frame(mut self, frame: signal::Signal<AbsoluteRect>) -> Self {
         self.popup_frame = Some(frame);
         self
     }
 
-    #[must_use]
     pub fn with_key_hook(
         mut self,
         hook: impl FnMut(NamedKey, bool, &str) -> bool + 'static,
@@ -790,84 +662,54 @@ impl TextInputWidget {
         self
     }
 
-    #[must_use]
-    pub fn with_decorator(
-        mut self,
-        styles: Vec<DecorationStyle>,
-        decorator: Decorator,
-    ) -> Self {
+    pub fn with_decorator(mut self, styles: Vec<DecorationStyle>, decorator: Decorator) -> Self {
         self.decoration_styles = styles;
         self.decorator = Some(decorator);
         self
     }
 
-    #[must_use]
-    pub fn with_on_focus_change(
-        mut self,
-        on_focus_change: impl FnMut(bool) + 'static,
-    ) -> Self {
+    pub fn with_on_focus_change(mut self, on_focus_change: impl FnMut(bool) + 'static) -> Self {
         self.on_focus_change = Some(Box::new(on_focus_change));
         self
     }
 
-    #[must_use]
-    pub const fn with_password(mut self) -> Self {
+    pub fn with_password(mut self) -> Self {
         self.password = true;
         self
     }
 
-    #[must_use]
-    pub const fn with_read_only(mut self) -> Self {
+    pub fn with_read_only(mut self) -> Self {
         self.read_only = true;
         self
     }
 
-    #[must_use]
-    pub const fn with_disabled(mut self) -> Self {
+    pub fn with_disabled(mut self) -> Self {
         self.disabled = true;
         self
     }
 
-    #[must_use]
-    pub const fn with_max_length(
-        mut self,
-        max: usize,
-    ) -> Self {
+    pub fn with_max_length(mut self, max: usize) -> Self {
         self.max_length = Some(max);
         self
     }
 
-    #[must_use]
-    pub const fn with_clear_button(mut self) -> Self {
+    pub fn with_clear_button(mut self) -> Self {
         self.clearable = true;
         self.inset_right = CLEAR_ZONE;
         self
     }
 
-    #[must_use]
-    pub fn with_live_placeholder(
-        mut self,
-        live: Signal<String>,
-    ) -> Self {
+    pub fn with_live_placeholder(mut self, live: signal::Signal<String>) -> Self {
         self.placeholder_live = Some(live);
         self
     }
 
-    #[must_use]
-    pub const fn with_placeholder_font_size(
-        mut self,
-        size: f32,
-    ) -> Self {
+    pub fn with_placeholder_font_size(mut self, size: f32) -> Self {
         self.placeholder_font_size = Some(size);
         self
     }
 
-    #[must_use]
-    pub const fn with_insets(
-        mut self,
-        left: f32,
-        right: f32,
-    ) -> Self {
+    pub fn with_insets(mut self, left: f32, right: f32) -> Self {
         self.inset_left = left;
         self.inset_right = if self.clearable {
             right.max(CLEAR_ZONE)
@@ -877,17 +719,16 @@ impl TextInputWidget {
         self
     }
 
-    #[must_use]
-    pub const fn with_wrap(mut self) -> Self {
+    pub fn with_wrap(mut self) -> Self {
         self.wrap = true;
         self
     }
 
-    const fn wraps(&self) -> bool {
+    fn wraps(&self) -> bool {
         self.wrap || self.multiline
     }
 
-    const fn text_wrap_width(&self) -> Option<f32> {
+    fn text_wrap_width(&self) -> Option<f32> {
         if self.wraps() {
             self.wrap_width.get()
         } else {
@@ -895,10 +736,7 @@ impl TextInputWidget {
         }
     }
 
-    fn set_field_width(
-        &self,
-        width: f32,
-    ) {
+    fn set_field_width(&self, width: f32) {
         if self.wraps() {
             self.wrap_width.set(Some(
                 (width.round() - self.inset_left - self.inset_right).max(1.0),
@@ -906,10 +744,7 @@ impl TextInputWidget {
         }
     }
 
-    fn text_left(
-        &self,
-        rect: AbsoluteRect,
-    ) -> f32 {
+    fn text_left(&self, rect: AbsoluteRect) -> f32 {
         rect.x + self.inset_left - self.scroll_x.get()
     }
 
@@ -917,47 +752,29 @@ impl TextInputWidget {
         if self.multiline {
             INSET_Y_MULTILINE
         } else {
-            self.pad_y_override
-                .unwrap_or(WRAP_PAD_Y)
+            self.pad_y_override.unwrap_or(WRAP_PAD_Y)
         }
     }
 
-    #[must_use]
-    pub const fn with_line_height(
-        mut self,
-        px: f32,
-    ) -> Self {
+    pub fn with_line_height(mut self, px: f32) -> Self {
         self.line_height = Some(px);
         self
     }
 
-    #[must_use]
-    pub const fn with_vertical_padding(
-        mut self,
-        px: f32,
-    ) -> Self {
+    pub fn with_vertical_padding(mut self, px: f32) -> Self {
         self.pad_y_override = Some(px);
         self
     }
 
     fn line_height(&self) -> f32 {
-        self.line_height
-            .unwrap_or(self.font_size * 1.2)
+        self.line_height.unwrap_or(self.font_size * 1.2)
     }
 
-    fn emoji_line_height(
-        &self,
-        emoji_font_size: f32,
-    ) -> f32 {
-        self.line_height
-            .unwrap_or(emoji_font_size * 1.2)
+    fn emoji_line_height(&self, emoji_font_size: f32) -> f32 {
+        self.line_height.unwrap_or(emoji_font_size * 1.2)
     }
 
-    fn text_top(
-        &self,
-        rect: AbsoluteRect,
-        content_h: f32,
-    ) -> f32 {
+    fn text_top(&self, rect: AbsoluteRect, content_h: f32) -> f32 {
         if !self.wraps() {
             return rect.y + (rect.height - content_h) / 2.0;
         }
@@ -969,27 +786,17 @@ impl TextInputWidget {
         rect.y + pad - self.scroll_y.get()
     }
 
-    #[must_use]
-    pub const fn with_multiline(mut self) -> Self {
+    pub fn with_multiline(mut self) -> Self {
         self.multiline = true;
         self
     }
 
-    #[must_use]
-    pub const fn with_focus_border_color(
-        mut self,
-        color: Color,
-    ) -> Self {
+    pub fn with_focus_border_color(mut self, color: Color) -> Self {
         self.focus_border_color = color;
         self
     }
 
-    #[must_use]
-    pub const fn with_popup_outset(
-        mut self,
-        left: f32,
-        right: f32,
-    ) -> Self {
+    pub fn with_popup_outset(mut self, left: f32, right: f32) -> Self {
         self.popup_outset = (left, right);
         self
     }
@@ -1007,11 +814,7 @@ impl TextInputWidget {
         }
     }
 
-    fn record_history(
-        &mut self,
-        event: &UiEvent,
-        before: HistorySnapshot,
-    ) {
+    fn record_history(&mut self, event: &UiEvent, before: HistorySnapshot) {
         if mem::take(&mut self.skip_history) || self.text == before.text {
             return;
         }
@@ -1038,13 +841,9 @@ impl TextInputWidget {
         let continues_run = matches!(
             kind,
             EditKind::Insert | EditKind::DeleteBack | EditKind::DeleteForward
-        ) && before
-            .anchor
-            .is_none_or(|a| a == before.cursor)
+        ) && before.anchor.is_none_or(|a| a == before.cursor)
             && self.history.last == Some((kind, before.cursor))
-            && !(kind == EditKind::Insert
-                && self.history.last_ended_in_space
-                && !ends_in_space);
+            && !(kind == EditKind::Insert && self.history.last_ended_in_space && !ends_in_space);
         if !continues_run {
             self.history.undo.push(before);
             if self.history.undo.len() > HISTORY_LIMIT {
@@ -1056,35 +855,28 @@ impl TextInputWidget {
         self.history.last_ended_in_space = ends_in_space;
     }
 
-    pub const fn caret_state(&self) -> (usize, Option<usize>) {
+    pub fn caret_state(&self) -> (usize, Option<usize>) {
         (self.cursor, self.selection_anchor)
     }
 
-    pub fn set_caret_state(
-        &mut self,
-        (cursor, anchor): (usize, Option<usize>),
-    ) {
-        let ok =
-            |i: usize| i <= self.text.len() && self.text.is_char_boundary(i);
+    pub fn set_caret_state(&mut self, (cursor, anchor): (usize, Option<usize>)) {
+        let ok = |i: usize| i <= self.text.len() && self.text.is_char_boundary(i);
         if ok(cursor) {
             self.cursor = cursor;
             self.selection_anchor = anchor.filter(|a| ok(*a));
         }
     }
 
-    fn restore_snapshot(
-        &mut self,
-        snapshot: HistorySnapshot,
-    ) {
+    fn restore_snapshot(&mut self, snapshot: HistorySnapshot) {
         self.text = snapshot.text;
         let mut cursor = snapshot.cursor.min(self.text.len());
         while !self.text.is_char_boundary(cursor) {
             cursor -= 1;
         }
         self.cursor = cursor;
-        self.selection_anchor = snapshot.anchor.filter(|a| {
-            *a <= self.text.len() && self.text.is_char_boundary(*a)
-        });
+        self.selection_anchor = snapshot
+            .anchor
+            .filter(|a| *a <= self.text.len() && self.text.is_char_boundary(*a));
         self.ime_preedit.clear();
         self.history.last = None;
         self.skip_history = true;
@@ -1123,9 +915,7 @@ impl TextInputWidget {
     }
 
     fn selection_range(&self) -> Option<Range<usize>> {
-        let mut anchor = self
-            .selection_anchor?
-            .min(self.text.len());
+        let mut anchor = self.selection_anchor?.min(self.text.len());
         while !self.text.is_char_boundary(anchor) {
             anchor -= 1;
         }
@@ -1135,11 +925,11 @@ impl TextInputWidget {
         Some(anchor.min(self.cursor)..anchor.max(self.cursor))
     }
 
-    const fn clear_selection(&mut self) {
+    fn clear_selection(&mut self) {
         self.selection_anchor = None;
     }
 
-    const fn extend_selection(&mut self) {
+    fn extend_selection(&mut self) {
         if self.selection_anchor.is_none() {
             self.selection_anchor = Some(self.cursor);
         }
@@ -1151,11 +941,7 @@ impl TextInputWidget {
         self.popup = None;
     }
 
-    fn begin_click(
-        &mut self,
-        pos: usize,
-        shift: bool,
-    ) {
+    fn begin_click(&mut self, pos: usize, shift: bool) {
         if shift {
             self.extend_selection();
         } else {
@@ -1166,10 +952,7 @@ impl TextInputWidget {
         self.refresh_popup();
     }
 
-    fn select_word_at(
-        &mut self,
-        pos: usize,
-    ) {
+    fn select_word_at(&mut self, pos: usize) {
         let range = match self
             .atom_ranges()
             .into_iter()
@@ -1188,10 +971,7 @@ impl TextInputWidget {
         self.refresh_popup();
     }
 
-    fn select_line_at(
-        &mut self,
-        pos: usize,
-    ) {
+    fn select_line_at(&mut self, pos: usize) {
         let range = line_range_at(&self.text, pos);
         if range.is_empty() {
             self.selection_anchor = None;
@@ -1207,8 +987,7 @@ impl TextInputWidget {
         let Some(range) = self.selection_range() else {
             return false;
         };
-        self.text
-            .replace_range(range.clone(), "");
+        self.text.replace_range(range.clone(), "");
         self.cursor = range.start;
         self.selection_anchor = None;
         true
@@ -1240,11 +1019,7 @@ impl TextInputWidget {
         if self.read_only || self.disabled {
             return;
         }
-        if self
-            .paste_override
-            .as_ref()
-            .is_some_and(|hook| hook())
-        {
+        if self.paste_override.as_ref().is_some_and(|hook| hook()) {
             return;
         }
         let Some(pasted) = clipboard::get_text() else {
@@ -1258,10 +1033,7 @@ impl TextInputWidget {
         self.insert(&pasted);
     }
 
-    fn insert(
-        &mut self,
-        s: &str,
-    ) {
+    fn insert(&mut self, s: &str) {
         if self.read_only || self.disabled {
             return;
         }
@@ -1272,10 +1044,7 @@ impl TextInputWidget {
         let s = match self.max_length {
             Some(max) => {
                 let room = max.saturating_sub(self.text.chars().count());
-                &s[..s
-                    .char_indices()
-                    .nth(room)
-                    .map_or(s.len(), |(i, _)| i)]
+                &s[..s.char_indices().nth(room).map_or(s.len(), |(i, _)| i)]
             }
             None => s,
         };
@@ -1312,8 +1081,7 @@ impl TextInputWidget {
             .dynamic_sources
             .values()
             .filter(|source| {
-                source.trigger_char == ':'
-                    && name.chars().count() >= source.min_query_len
+                source.trigger_char == ':' && name.chars().count() >= source.min_query_len
             })
             .find_map(|source| {
                 (source.search)(&name)
@@ -1322,8 +1090,7 @@ impl TextInputWidget {
                     .map(|m| m.glyph)
             });
         if let Some(glyph) = glyph {
-            self.text
-                .replace_range(open..self.cursor, &glyph);
+            self.text.replace_range(open..self.cursor, &glyph);
             self.cursor = open + glyph.len();
         }
     }
@@ -1341,8 +1108,7 @@ impl TextInputWidget {
         if prev == self.cursor {
             return;
         }
-        self.text
-            .replace_range(prev..self.cursor, "");
+        self.text.replace_range(prev..self.cursor, "");
         self.cursor = prev;
         self.notify_change();
         self.refresh_popup();
@@ -1361,8 +1127,7 @@ impl TextInputWidget {
         if next == self.cursor {
             return;
         }
-        self.text
-            .replace_range(self.cursor..next, "");
+        self.text.replace_range(self.cursor..next, "");
         self.notify_change();
         self.refresh_popup();
     }
@@ -1375,11 +1140,8 @@ impl TextInputWidget {
         if self.caret_in_code_block() {
             return None;
         }
-        if let Some((trigger_index, trigger)) = self
-            .triggers
-            .iter()
-            .enumerate()
-            .find(|(_, t)| t.whole_text)
+        if let Some((trigger_index, trigger)) =
+            self.triggers.iter().enumerate().find(|(_, t)| t.whole_text)
         {
             if !self.focused {
                 return None;
@@ -1389,11 +1151,7 @@ impl TextInputWidget {
                 .candidates
                 .iter()
                 .enumerate()
-                .filter(|(_, c)| {
-                    c.display
-                        .to_lowercase()
-                        .contains(&query)
-                })
+                .filter(|(_, c)| c.display.to_lowercase().contains(&query))
                 .map(|(i, _)| i)
                 .collect();
             if filtered.is_empty() {
@@ -1412,18 +1170,14 @@ impl TextInputWidget {
 
         for (trigger_index, trigger) in self.triggers.iter().enumerate() {
             let candidate_pos = if trigger.only_at_message_start {
-                before_cursor
-                    .starts_with(trigger.trigger_char)
-                    .then_some(0)
+                before_cursor.starts_with(trigger.trigger_char).then_some(0)
             } else {
                 before_cursor.rfind(trigger.trigger_char)
             };
             let Some(pos) = candidate_pos else { continue };
 
             let query_start = pos + trigger.trigger_char.len_utf8();
-            if !trigger.multi_word
-                && before_cursor[query_start..].contains(char::is_whitespace)
-            {
+            if !trigger.multi_word && before_cursor[query_start..].contains(char::is_whitespace) {
                 continue;
             }
             if let Some(source) = self.dynamic_sources.get(&trigger_index) {
@@ -1432,10 +1186,7 @@ impl TextInputWidget {
                     .next_back()
                     .is_none_or(char::is_whitespace);
                 if !starts_word
-                    || before_cursor[query_start..]
-                        .chars()
-                        .count()
-                        < source.min_query_len
+                    || before_cursor[query_start..].chars().count() < source.min_query_len
                 {
                     continue;
                 }
@@ -1468,11 +1219,7 @@ impl TextInputWidget {
             .candidates
             .iter()
             .enumerate()
-            .filter(|(_, c)| {
-                c.display
-                    .to_lowercase()
-                    .starts_with(&query)
-            })
+            .filter(|(_, c)| c.display.to_lowercase().starts_with(&query))
             .map(|(i, _)| i)
             .collect();
         if filtered.is_empty() {
@@ -1488,17 +1235,13 @@ impl TextInputWidget {
         })
     }
 
-    const fn move_popup_selection(
-        &mut self,
-        delta: isize,
-    ) {
+    fn move_popup_selection(&mut self, delta: isize) {
         let Some(popup) = &mut self.popup else { return };
         let len = popup.filtered.len() as isize;
         if len == 0 {
             return;
         }
-        popup.selected =
-            (popup.selected as isize + delta).rem_euclid(len) as usize;
+        popup.selected = (popup.selected as isize + delta).rem_euclid(len) as usize;
     }
 
     fn complete_popup_selection(&mut self) {
@@ -1507,10 +1250,8 @@ impl TextInputWidget {
         };
         let trigger = &self.triggers[popup.trigger_index];
         if let Some(matches) = &popup.dynamic_matches {
-            let insertion =
-                format!("{} ", matches[popup.filtered[popup.selected]].glyph);
-            let replace_start =
-                popup.query_start - trigger.trigger_char.len_utf8();
+            let insertion = format!("{} ", matches[popup.filtered[popup.selected]].glyph);
+            let replace_start = popup.query_start - trigger.trigger_char.len_utf8();
             self.text
                 .replace_range(replace_start..self.cursor, &insertion);
             self.cursor = replace_start + insertion.len();
@@ -1524,8 +1265,7 @@ impl TextInputWidget {
                 self.cursor = 0;
             } else {
                 let start = popup.query_start - trigger.trigger_char.len_utf8();
-                self.text
-                    .replace_range(start..self.cursor, "");
+                self.text.replace_range(start..self.cursor, "");
                 self.cursor = start;
             }
             self.selection_anchor = None;
@@ -1533,8 +1273,7 @@ impl TextInputWidget {
             on_select();
             return;
         }
-        let (replace_start, insertion) = match (&candidate.token, candidate.id)
-        {
+        let (replace_start, insertion) = match (&candidate.token, candidate.id) {
             (Some(token), _) => (
                 popup.query_start - trigger.trigger_char.len_utf8(),
                 format!("{token} "),
@@ -1543,9 +1282,7 @@ impl TextInputWidget {
                 popup.query_start - trigger.trigger_char.len_utf8(),
                 format!("<{}{}> ", trigger.trigger_char, id),
             ),
-            (None, None) => {
-                (popup.query_start, format!("{} ", candidate.display))
-            }
+            (None, None) => (popup.query_start, format!("{} ", candidate.display)),
         };
         self.text
             .replace_range(replace_start..self.cursor, &insertion);
@@ -1574,23 +1311,17 @@ impl TextInputWidget {
         }
     }
 
-    fn build_layout(
-        &self,
-        text: &str,
-        cursor: usize,
-    ) -> Layout {
+    fn build_layout(&self, text: &str, cursor: usize) -> Layout {
         if text.is_empty() && self.ime_preedit.is_empty() {
             let live = self
                 .placeholder_live
                 .as_ref()
-                .map(Signal::peek)
+                .map(|s| s.peek())
                 .filter(|p| !p.is_empty());
             let full = self.build_flat_buffer_sized(
-                live.as_deref()
-                    .unwrap_or(&self.placeholder),
+                live.as_deref().unwrap_or(&self.placeholder),
                 colors::live(self.placeholder_color),
-                self.placeholder_font_size
-                    .unwrap_or(self.font_size),
+                self.placeholder_font_size.unwrap_or(self.font_size),
             );
             return Layout {
                 full,
@@ -1604,8 +1335,7 @@ impl TextInputWidget {
             let full = self.build_preedit_buffer(text, cursor);
             let mut caret_text = text[..cursor.min(text.len())].to_string();
             caret_text.push_str(&self.ime_preedit);
-            let caret =
-                self.build_flat_buffer(&caret_text, colors::live(self.color));
+            let caret = self.build_flat_buffer(&caret_text, colors::live(self.color));
             return Layout {
                 full,
                 map: None,
@@ -1623,10 +1353,7 @@ impl TextInputWidget {
         }
     }
 
-    fn markdown_run_attrs(
-        &self,
-        attrs: &SpanAttrs,
-    ) -> Attrs<'static> {
+    fn markdown_run_attrs(&self, attrs: &SpanAttrs) -> Attrs<'static> {
         if attrs.delimiter {
             let a = Attrs::new()
                 .weight(FdWeight::SEMIBOLD)
@@ -1643,10 +1370,7 @@ impl TextInputWidget {
                     .metrics(self.code_metrics())
                     .metadata(META_CODE)
             } else {
-                a.family(Family::Name(gg_sans_family(
-                    FdWeight::SEMIBOLD,
-                    false,
-                )))
+                a.family(Family::Name(gg_sans_family(FdWeight::SEMIBOLD, false)))
             };
         }
 
@@ -1701,10 +1425,7 @@ impl TextInputWidget {
         )
     }
 
-    fn chip_attrs(
-        &self,
-        trigger_index: usize,
-    ) -> Attrs<'static> {
+    fn chip_attrs(&self, trigger_index: usize) -> Attrs<'static> {
         let trigger = &self.triggers[trigger_index];
 
         let weight = if trigger.trigger_char == TIMESTAMP_TRIGGER_CHAR
@@ -1727,10 +1448,7 @@ impl TextInputWidget {
         a
     }
 
-    fn background_color_for_metadata(
-        &self,
-        meta: usize,
-    ) -> Option<Color> {
+    fn background_color_for_metadata(&self, meta: usize) -> Option<Color> {
         match meta {
             META_CODE => Some(colors::background_code()),
             META_SPOILER => Some(BACKGROUND_MOD_SUBTLE),
@@ -1748,24 +1466,19 @@ impl TextInputWidget {
         }
     }
 
-    const fn background_radius_for_metadata(meta: usize) -> f32 {
+    fn background_radius_for_metadata(meta: usize) -> f32 {
         match meta {
             META_SPOILER => 4.0,
             _ => 3.0,
         }
     }
 
-    const fn background_padding_for_metadata(meta: usize) -> f32 {
+    fn background_padding_for_metadata(meta: usize) -> f32 {
         if meta >= META_CHIP_BASE { 2.0 } else { 0.0 }
     }
 
-    fn build_rich_buffer(
-        &self,
-        text: &str,
-    ) -> (Buffer, LayoutMap, Vec<(Image, Rect)>) {
-        self.pending_custom_emoji
-            .borrow_mut()
-            .clear();
+    fn build_rich_buffer(&self, text: &str) -> (Buffer, LayoutMap, Vec<(Image, Rect)>) {
+        self.pending_custom_emoji.borrow_mut().clear();
         let mut font_system = self.font_system.borrow_mut();
         let metrics = Metrics::new(self.font_size, self.line_height());
         let mut buffer = Buffer::new(&mut font_system, metrics);
@@ -1778,10 +1491,7 @@ impl TextInputWidget {
         buffer.set_size(wrap_width, None);
 
         let hidden = if self.markdown.quotes {
-            markdown::quote_prefix_ranges_excluding(
-                text,
-                &self.code_contents(text),
-            )
+            markdown::quote_prefix_ranges_excluding(text, &self.code_contents(text))
         } else {
             Vec::new()
         };
@@ -1803,10 +1513,7 @@ impl TextInputWidget {
                     spans.push((
                         display.as_str(),
                         Attrs::new()
-                            .family(Family::Name(gg_sans_family(
-                                FdWeight::NORMAL,
-                                false,
-                            )))
+                            .family(Family::Name(gg_sans_family(FdWeight::NORMAL, false)))
                             .color(to_cosmic_color(self.color)),
                     ));
                 }
@@ -1814,16 +1521,14 @@ impl TextInputWidget {
                     trigger_index,
                     display,
                 } => {
-                    if hidden.iter().any(|h| {
-                        h.start <= run.range.start && run.range.end <= h.end
-                    }) {
+                    if hidden
+                        .iter()
+                        .any(|h| h.start <= run.range.start && run.range.end <= h.end)
+                    {
                         continue;
                     }
                     map.push(run.range.clone(), display, true);
-                    spans.push((
-                        display.as_str(),
-                        self.chip_attrs(*trigger_index),
-                    ));
+                    spans.push((display.as_str(), self.chip_attrs(*trigger_index)));
                 }
 
                 RunKind::Emoji => {
@@ -1832,11 +1537,9 @@ impl TextInputWidget {
                         let &(_, id, animated) = custom_emoji_tokens(source)
                             .first()
                             .filter(|_| source.starts_with('<'))?;
-                        self.pending_custom_emoji
-                            .borrow_mut()
-                            .push((id, animated));
-                        let blank = surfaces::raster_n32_premul((1, 1))?
-                            .image_snapshot();
+                        self.pending_custom_emoji.borrow_mut().push((id, animated));
+                        let blank =
+                            surfaces::raster_n32_premul((1, 1))?.image_snapshot();
                         Some((blank, (0.0, 0.0, 1.0, 1.0)))
                     });
                     let Some((image, src)) = picture else {
@@ -1844,25 +1547,16 @@ impl TextInputWidget {
                         spans.push((
                             source,
                             Attrs::new()
-                                .family(Family::Name(gg_sans_family(
-                                    FdWeight::NORMAL,
-                                    false,
-                                )))
+                                .family(Family::Name(gg_sans_family(FdWeight::NORMAL, false)))
                                 .color(to_cosmic_color(self.color)),
                         ));
                         continue;
                     };
                     let index = emoji_images.len();
-                    emoji_images.push((
-                        image,
-                        Rect::from_xywh(src.0, src.1, src.2, src.3),
-                    ));
+                    emoji_images.push((image.clone(), Rect::from_xywh(src.0, src.1, src.2, src.3)));
                     let emoji_font_size = self.font_size * EMOJI_SCALE;
                     let attrs = Attrs::new()
-                        .family(Family::Name(gg_sans_family(
-                            FdWeight::NORMAL,
-                            false,
-                        )))
+                        .family(Family::Name(gg_sans_family(FdWeight::NORMAL, false)))
                         .color(to_cosmic_color(self.color))
                         .metrics(Metrics::new(
                             emoji_font_size,
@@ -1873,40 +1567,23 @@ impl TextInputWidget {
                     spans.push((EMOJI_PLACEHOLDER, attrs));
                 }
                 RunKind::Plain => {
-                    map.push(
-                        run.range.clone(),
-                        &text[run.range.clone()],
-                        false,
-                    );
+                    map.push(run.range.clone(), &text[run.range.clone()], false);
                     spans.push((
                         &text[run.range.clone()],
                         Attrs::new()
-                            .family(Family::Name(gg_sans_family(
-                                FdWeight::MEDIUM,
-                                false,
-                            )))
+                            .family(Family::Name(gg_sans_family(FdWeight::MEDIUM, false)))
                             .weight(FdWeight::MEDIUM)
                             .color(to_cosmic_color(self.color)),
                     ));
                 }
                 RunKind::Decorated(index) => {
-                    let style = &self.decoration_styles[(*index).min(
-                        self.decoration_styles
-                            .len()
-                            .saturating_sub(1),
-                    )];
-                    map.push(
-                        run.range.clone(),
-                        &text[run.range.clone()],
-                        false,
-                    );
+                    let style = &self.decoration_styles
+                        [(*index).min(self.decoration_styles.len().saturating_sub(1))];
+                    map.push(run.range.clone(), &text[run.range.clone()], false);
                     spans.push((
                         &text[run.range.clone()],
                         Attrs::new()
-                            .family(Family::Name(gg_sans_family(
-                                FdWeight(style.weight),
-                                false,
-                            )))
+                            .family(Family::Name(gg_sans_family(FdWeight(style.weight), false)))
                             .weight(FdWeight(style.weight))
                             .color(to_cosmic_color(style.color))
                             .metadata(META_DECORATION_BASE + *index),
@@ -1914,35 +1591,22 @@ impl TextInputWidget {
                 }
                 RunKind::Markdown(_) | RunKind::Fence | RunKind::Code(_) => {
                     let run_attrs = match &run.kind {
-                        RunKind::Markdown(attrs) => {
-                            self.markdown_run_attrs(attrs)
-                        }
+                        RunKind::Markdown(attrs) => self.markdown_run_attrs(attrs),
 
                         RunKind::Fence => Attrs::new()
-                            .family(Family::Name(gg_sans_family(
-                                FdWeight::NORMAL,
-                                false,
-                            )))
+                            .family(Family::Name(gg_sans_family(FdWeight::NORMAL, false)))
                             .color(to_cosmic_color(TEXT_MUTED)),
                         RunKind::Code(color) => Attrs::new()
                             .family(Family::Name(GG_SANS_MONO_FAMILY))
                             .metrics(self.code_metrics())
-                            .color(to_cosmic_color(
-                                color.unwrap_or(self.color),
-                            )),
+                            .color(to_cosmic_color(color.unwrap_or(self.color))),
                         _ => unreachable!(),
                     };
-                    for visible in
-                        markdown::visible_subranges(run.range.clone(), &hidden)
-                    {
+                    for visible in markdown::visible_subranges(run.range.clone(), &hidden) {
                         if visible.is_empty() {
                             continue;
                         }
-                        map.push(
-                            visible.clone(),
-                            &text[visible.clone()],
-                            false,
-                        );
+                        map.push(visible.clone(), &text[visible.clone()], false);
                         spans.push((&text[visible], run_attrs.clone()));
                     }
                 }
@@ -1958,11 +1622,7 @@ impl TextInputWidget {
         (buffer, map, emoji_images)
     }
 
-    fn build_preedit_buffer(
-        &self,
-        text: &str,
-        cursor: usize,
-    ) -> Buffer {
+    fn build_preedit_buffer(&self, text: &str, cursor: usize) -> Buffer {
         let cursor = cursor.min(text.len());
         let mut font_system = self.font_system.borrow_mut();
         let metrics = Metrics::new(self.font_size, self.line_height());
@@ -1978,9 +1638,7 @@ impl TextInputWidget {
         let base = Attrs::new()
             .family(Family::Name(gg_sans_family(FdWeight::NORMAL, false)))
             .color(to_cosmic_color(colors::live(self.color)));
-        let preedit_attrs = base
-            .clone()
-            .underline(UnderlineStyle::Single);
+        let preedit_attrs = base.clone().underline(UnderlineStyle::Single);
         let spans = [
             (&text[..cursor], base.clone()),
             (self.ime_preedit.as_str(), preedit_attrs),
@@ -1991,26 +1649,13 @@ impl TextInputWidget {
         buffer
     }
 
-    fn build_flat_buffer(
-        &self,
-        text: &str,
-        color: Color,
-    ) -> Buffer {
+    fn build_flat_buffer(&self, text: &str, color: Color) -> Buffer {
         self.build_flat_buffer_sized(text, color, self.font_size)
     }
 
-    fn build_flat_buffer_sized(
-        &self,
-        text: &str,
-        color: Color,
-        font_size: f32,
-    ) -> Buffer {
+    fn build_flat_buffer_sized(&self, text: &str, color: Color, font_size: f32) -> Buffer {
         let mut font_system = self.font_system.borrow_mut();
-        let metrics = Metrics::new(
-            font_size,
-            self.line_height
-                .unwrap_or(font_size * 1.2),
-        );
+        let metrics = Metrics::new(font_size, self.line_height.unwrap_or(font_size * 1.2));
         let mut buffer = Buffer::new(&mut font_system, metrics);
         let wrap_width = self.text_wrap_width();
         buffer.set_wrap(if wrap_width.is_some() {
@@ -2027,25 +1672,16 @@ impl TextInputWidget {
         buffer
     }
 
-    fn cursor_index_for_point(
-        &self,
-        rect: AbsoluteRect,
-        x: f32,
-        y: f32,
-    ) -> usize {
+    fn cursor_index_for_point(&self, rect: AbsoluteRect, x: f32, y: f32) -> usize {
         if self.text.is_empty() {
             return 0;
         }
-        let measure_h =
-            self.with_layout(|layout| buffer_extent(&layout.full).1);
+        let measure_h = self.with_layout(|layout| buffer_extent(&layout.full).1);
         let text_y = self.text_top(rect, measure_h);
         self.cursor_index_for_local_point(x - self.text_left(rect), y - text_y)
     }
 
-    fn code_contents(
-        &self,
-        text: &str,
-    ) -> Vec<Range<usize>> {
+    fn code_contents(&self, text: &str) -> Vec<Range<usize>> {
         if !self.markdown.code {
             return Vec::new();
         }
@@ -2057,21 +1693,12 @@ impl TextInputWidget {
 
     fn caret_in_code_block(&self) -> bool {
         self.markdown.code
-            && markdown::composer_code_blocks(&self.text)
-                .iter()
-                .any(|b| {
-                    b.open.end <= self.cursor
-                        && b.close
-                            .as_ref()
-                            .is_none_or(|c| self.cursor <= c.start)
-                })
+            && markdown::composer_code_blocks(&self.text).iter().any(|b| {
+                b.open.end <= self.cursor && b.close.as_ref().is_none_or(|c| self.cursor <= c.start)
+            })
     }
 
-    fn code_runs(
-        &self,
-        text: &str,
-        block: &markdown::ComposerCodeBlock,
-    ) -> Vec<Run> {
+    fn code_runs(&self, text: &str, block: &markdown::ComposerCodeBlock) -> Vec<Run> {
         let content = block.content.clone();
         if content.is_empty() {
             return Vec::new();
@@ -2085,8 +1712,7 @@ impl TextInputWidget {
         let mut runs = Vec::new();
         let mut pos = content.start;
         for (range, color) in colors.iter() {
-            let range =
-                block.lines.start + range.start..block.lines.start + range.end;
+            let range = block.lines.start + range.start..block.lines.start + range.end;
             if range.start < pos
                 || range.end > content.end
                 || !text.is_char_boundary(range.start)
@@ -2124,10 +1750,7 @@ impl TextInputWidget {
         const SLOTS: usize = 8;
 
         let mut cache = self.highlight_cache.borrow_mut();
-        if let Some(index) = cache
-            .iter()
-            .position(|(l, c, _)| l == lang && c == code)
-        {
+        if let Some(index) = cache.iter().position(|(l, c, _)| l == lang && c == code) {
             let entry = cache.remove(index);
             let colors = entry.2.clone();
             cache.push(entry);
@@ -2142,31 +1765,22 @@ impl TextInputWidget {
         colors
     }
 
-    fn indent_code_lines(
-        &mut self,
-        dedent: bool,
-    ) -> bool {
+    fn indent_code_lines(&mut self, dedent: bool) -> bool {
         if !self.markdown.code || self.read_only || self.disabled {
             return false;
         }
-        let selection = self
-            .selection_range()
-            .unwrap_or(self.cursor..self.cursor);
+        let selection = self.selection_range().unwrap_or(self.cursor..self.cursor);
         let first_line = self.text[..selection.start]
             .rfind('\n')
             .map_or(0, |i| i + 1);
         let last_line_end = self.text[selection.end..]
             .find('\n')
             .map_or(self.text.len(), |i| selection.end + i);
-        let in_code = markdown::composer_code_blocks(&self.text)
-            .iter()
-            .any(|b| {
-                b.content.start <= first_line
-                    && last_line_end <= b.content.end
-                    && b.close
-                        .as_ref()
-                        .is_none_or(|c| last_line_end < c.start)
-            });
+        let in_code = markdown::composer_code_blocks(&self.text).iter().any(|b| {
+            b.content.start <= first_line
+                && last_line_end <= b.content.end
+                && b.close.as_ref().is_none_or(|c| last_line_end < c.start)
+        });
         if !in_code {
             return false;
         }
@@ -2185,8 +1799,7 @@ impl TextInputWidget {
         for &start in line_starts.iter().rev() {
             if dedent {
                 if self.text[start..].starts_with("  ") {
-                    self.text
-                        .replace_range(start..start + 2, "");
+                    self.text.replace_range(start..start + 2, "");
                     edits.push((start, -2));
                 }
             } else {
@@ -2210,19 +1823,14 @@ impl TextInputWidget {
                 .sum();
             (offset as isize + delta).max(0) as usize
         };
-        let anchor = self
-            .selection_anchor
-            .unwrap_or(self.cursor);
+        let anchor = self.selection_anchor.unwrap_or(self.cursor);
         self.selection_anchor = Some(shift(anchor).min(self.text.len()));
         self.cursor = shift(self.cursor).min(self.text.len());
         self.notify_change();
         true
     }
 
-    fn tokenize_runs(
-        &self,
-        text: &str,
-    ) -> Vec<Run> {
+    fn tokenize_runs(&self, text: &str) -> Vec<Run> {
         if let Some(decorator) = &self.decorator {
             let mut decorations = decorator(text);
             decorations.sort_by_key(|d| d.range.start);
@@ -2295,10 +1903,7 @@ impl TextInputWidget {
 
         for atom in atoms {
             if pos < atom.range.start {
-                for span in markdown::tokenize(
-                    &text[pos..atom.range.start],
-                    self.markdown,
-                ) {
+                for span in markdown::tokenize(&text[pos..atom.range.start], self.markdown) {
                     runs.push(Run {
                         range: pos + span.range.start..pos + span.range.end,
                         kind: RunKind::Markdown(span.attrs),
@@ -2319,10 +1924,7 @@ impl TextInputWidget {
         runs
     }
 
-    fn find_chip_ranges(
-        &self,
-        text: &str,
-    ) -> Vec<ChipMatch> {
+    fn find_chip_ranges(&self, text: &str) -> Vec<ChipMatch> {
         if self.password {
             return text
                 .char_indices()
@@ -2340,15 +1942,14 @@ impl TextInputWidget {
         matches.extend(self.scan_custom_emoji_tokens(text));
         matches.extend(self.scan_timestamp_tokens(text));
         if self.markdown.code {
-            let blocks: Vec<Range<usize>> =
-                markdown::composer_code_blocks(text)
-                    .iter()
-                    .map(|b| b.full(text.len()))
-                    .collect();
+            let blocks: Vec<Range<usize>> = markdown::composer_code_blocks(text)
+                .iter()
+                .map(|b| b.full(text.len()))
+                .collect();
             matches.retain(|m| {
-                !blocks.iter().any(|range| {
-                    range.start < m.range.end && m.range.start < range.end
-                })
+                !blocks
+                    .iter()
+                    .any(|range| range.start < m.range.end && m.range.start < range.end)
             });
         }
         matches.sort_by_key(|m| m.range.start);
@@ -2365,10 +1966,7 @@ impl TextInputWidget {
         merged
     }
 
-    fn prev_cursor_position(
-        &self,
-        pos: usize,
-    ) -> usize {
+    fn prev_cursor_position(&self, pos: usize) -> usize {
         let chips = self.find_chip_ranges(&self.text);
         if let Some(chip) = chips
             .iter()
@@ -2379,10 +1977,7 @@ impl TextInputWidget {
         prev_grapheme_boundary(&self.text, pos).unwrap_or(pos)
     }
 
-    fn next_cursor_position(
-        &self,
-        pos: usize,
-    ) -> usize {
+    fn next_cursor_position(&self, pos: usize) -> usize {
         let chips = self.find_chip_ranges(&self.text);
         if let Some(chip) = chips
             .iter()
@@ -2400,25 +1995,15 @@ impl TextInputWidget {
             .collect()
     }
 
-    fn prev_word_position(
-        &self,
-        pos: usize,
-    ) -> usize {
+    fn prev_word_position(&self, pos: usize) -> usize {
         prev_word_boundary(&self.text, &self.atom_ranges(), pos)
     }
 
-    fn next_word_position(
-        &self,
-        pos: usize,
-    ) -> usize {
+    fn next_word_position(&self, pos: usize) -> usize {
         next_word_boundary(&self.text, &self.atom_ranges(), pos, cfg!(windows))
     }
 
-    fn move_caret(
-        &mut self,
-        target: usize,
-        shift: bool,
-    ) {
+    fn move_caret(&mut self, target: usize, shift: bool) {
         if shift {
             self.extend_selection();
         } else {
@@ -2428,10 +2013,7 @@ impl TextInputWidget {
         self.refresh_popup();
     }
 
-    fn delete_word(
-        &mut self,
-        forward: bool,
-    ) {
+    fn delete_word(&mut self, forward: bool) {
         if self.read_only || self.disabled {
             return;
         }
@@ -2455,34 +2037,23 @@ impl TextInputWidget {
         self.with_layout(|layout| self.caret_in(layout))
     }
 
-    fn caret_in(
-        &self,
-        layout: &Layout,
-    ) -> (f32, f32, f32) {
+    fn caret_in(&self, layout: &Layout) -> (f32, f32, f32) {
         let cursor = self.cursor.min(self.text.len());
         if let Some(caret) = &layout.preedit_caret {
-            let prefix =
-                format!("{}{}", &self.text[..cursor], self.ime_preedit);
-            let (top, height) =
-                caret_line_from_buffer(caret, self.line_height());
+            let prefix = format!("{}{}", &self.text[..cursor], self.ime_preedit);
+            let (top, height) = caret_line_from_buffer(caret, self.line_height());
             return (caret_x_from_buffer(caret, &prefix), top, height);
         }
         match &layout.map {
-            Some(map) => caret_in_buffer(
-                &layout.full,
-                map.cursor(cursor, false),
-                self.line_height(),
-            ),
+            Some(map) => {
+                caret_in_buffer(&layout.full, map.cursor(cursor, false), self.line_height())
+            }
 
             None => (0.0, 0.0, self.line_height()),
         }
     }
 
-    fn cursor_index_for_local_point(
-        &self,
-        local_x: f32,
-        local_y: f32,
-    ) -> usize {
+    fn cursor_index_for_local_point(&self, local_x: f32, local_y: f32) -> usize {
         if self.text.is_empty() {
             return 0;
         }
@@ -2491,20 +2062,14 @@ impl TextInputWidget {
                 return self.text.len();
             };
             match layout.full.hit(local_x, local_y) {
-                Some(cursor) => {
-                    map.to_source(cursor_to_byte(&map.text, cursor))
-                }
+                Some(cursor) => map.to_source(cursor_to_byte(&map.text, cursor)),
                 None => self.text.len(),
             }
         });
         snap_to_grapheme_boundary(&self.text, pos)
     }
 
-    fn move_vertically(
-        &mut self,
-        down: bool,
-        shift: bool,
-    ) {
+    fn move_vertically(&mut self, down: bool, shift: bool) {
         let (caret_x, top, height) = self.caret_geometry();
         let goal = *self.goal_x.get_or_insert(caret_x);
         let text_h = self.with_layout(|layout| buffer_extent(&layout.full).1);
@@ -2526,20 +2091,13 @@ impl TextInputWidget {
         self.move_caret(target, shift);
     }
 
-    fn move_to_line_edge(
-        &mut self,
-        end: bool,
-        shift: bool,
-    ) {
+    fn move_to_line_edge(&mut self, end: bool, shift: bool) {
         let target = if !self.wraps() {
             if end { self.text.len() } else { 0 }
         } else {
             let (_, top, height) = self.caret_geometry();
             let y = top + height / 2.0;
-            let pos = self.cursor_index_for_local_point(
-                if end { 1.0e6 } else { -1.0e6 },
-                y,
-            );
+            let pos = self.cursor_index_for_local_point(if end { 1.0e6 } else { -1.0e6 }, y);
 
             let before = self.text[..pos].chars().next_back();
             if end
@@ -2554,10 +2112,7 @@ impl TextInputWidget {
         self.move_caret(target, shift);
     }
 
-    fn scan_mention_tokens(
-        &self,
-        text: &str,
-    ) -> Vec<ChipMatch> {
+    fn scan_mention_tokens(&self, text: &str) -> Vec<ChipMatch> {
         let mut matches = Vec::new();
         for (trigger_index, trigger) in self.triggers.iter().enumerate() {
             let open = format!("<{}", trigger.trigger_char);
@@ -2565,8 +2120,8 @@ impl TextInputWidget {
             while let Some(rel) = text[search_from..].find(open.as_str()) {
                 let start = search_from + rel;
 
-                let role = trigger.trigger_char == '@'
-                    && text[start + open.len()..].starts_with('&');
+                let role =
+                    trigger.trigger_char == '@' && text[start + open.len()..].starts_with('&');
                 let digits_start = start + open.len() + usize::from(role);
                 let digits_len = text[digits_start..]
                     .bytes()
@@ -2574,14 +2129,10 @@ impl TextInputWidget {
                     .count();
 
                 search_from = digits_start + digits_len;
-                if digits_len == 0
-                    || !text[digits_start + digits_len..].starts_with('>')
-                {
+                if digits_len == 0 || !text[digits_start + digits_len..].starts_with('>') {
                     continue;
                 }
-                let Ok(id) = text[digits_start..digits_start + digits_len]
-                    .parse::<u64>()
-                else {
+                let Ok(id) = text[digits_start..digits_start + digits_len].parse::<u64>() else {
                     continue;
                 };
                 let end = digits_start + digits_len + 1;
@@ -2597,9 +2148,7 @@ impl TextInputWidget {
                         .find(|c| c.id == Some(id) && c.token.is_none())
                 };
                 let display = match found {
-                    Some(candidate) => {
-                        format!("{}{}", trigger.trigger_char, candidate.display)
-                    }
+                    Some(candidate) => format!("{}{}", trigger.trigger_char, candidate.display),
                     None => format!("{}{}", trigger.trigger_char, id),
                 };
                 matches.push(ChipMatch {
@@ -2613,15 +2162,11 @@ impl TextInputWidget {
         matches
     }
 
-    fn scan_plaintext_matches(
-        &self,
-        text: &str,
-    ) -> Vec<ChipMatch> {
+    fn scan_plaintext_matches(&self, text: &str) -> Vec<ChipMatch> {
         let mut matches = Vec::new();
         for (trigger_index, trigger) in self.triggers.iter().enumerate() {
             let mut search_from = 0;
-            while let Some(rel) = text[search_from..].find(trigger.trigger_char)
-            {
+            while let Some(rel) = text[search_from..].find(trigger.trigger_char) {
                 let pos = search_from + rel;
                 let after = pos + trigger.trigger_char.len_utf8();
                 search_from = after;
@@ -2647,10 +2192,7 @@ impl TextInputWidget {
         matches
     }
 
-    fn scan_custom_emoji_tokens(
-        &self,
-        text: &str,
-    ) -> Vec<ChipMatch> {
+    fn scan_custom_emoji_tokens(&self, text: &str) -> Vec<ChipMatch> {
         if self.custom_emoji.is_none() {
             return Vec::new();
         }
@@ -2665,10 +2207,7 @@ impl TextInputWidget {
             .collect()
     }
 
-    fn scan_timestamp_tokens(
-        &self,
-        text: &str,
-    ) -> Vec<ChipMatch> {
+    fn scan_timestamp_tokens(&self, text: &str) -> Vec<ChipMatch> {
         let Some(trigger_index) = self
             .triggers
             .iter()
@@ -2689,10 +2228,7 @@ impl TextInputWidget {
             .collect()
     }
 
-    fn scan_emoji_graphemes(
-        &self,
-        text: &str,
-    ) -> Vec<ChipMatch> {
+    fn scan_emoji_graphemes(&self, text: &str) -> Vec<ChipMatch> {
         let Some(provider) = self.emoji_provider else {
             return Vec::new();
         };
@@ -2707,28 +2243,16 @@ impl TextInputWidget {
             .collect()
     }
 
-    fn with_layout<R>(
-        &self,
-        f: impl FnOnce(&Layout) -> R,
-    ) -> R {
+    fn with_layout<R>(&self, f: impl FnOnce(&Layout) -> R) -> R {
         let mut cache = self.cache.borrow_mut();
         let width_key = self.text_wrap_width().map(f32::to_bits);
-        let live = self
-            .placeholder_live
-            .as_ref()
-            .map(Signal::peek);
+        let live = self.placeholder_live.as_ref().map(|s| s.peek());
         let live_changed = *self.live_placeholder_seen.borrow() != live;
 
         let cursor_key = (!self.ime_preedit.is_empty()).then_some(self.cursor);
         let stale = live_changed
             || match &*cache {
-                Some((
-                    cached_text,
-                    cached_cursor,
-                    cached_preedit,
-                    cached_width,
-                    _,
-                )) => {
+                Some((cached_text, cached_cursor, cached_preedit, cached_width, _)) => {
                     cached_text != &self.text
                         || *cached_cursor != cursor_key
                         || cached_preedit != &self.ime_preedit
@@ -2747,16 +2271,11 @@ impl TextInputWidget {
             ));
             *self.live_placeholder_seen.borrow_mut() = live;
         }
-        let (.., layout) = cache
-            .as_ref()
-            .expect("just populated above");
+        let (.., layout) = cache.as_ref().expect("just populated above");
         f(layout)
     }
 
-    fn popup_slots(
-        &self,
-        popup: &PopupState,
-    ) -> Vec<RowSlot> {
+    fn popup_slots(&self, popup: &PopupState) -> Vec<RowSlot> {
         let mut slots = Vec::with_capacity(popup.filtered.len());
         let mut top = 0.0;
         let mut previous_section = None;
@@ -2771,10 +2290,8 @@ impl TextInputWidget {
                 top += POPUP_SMALL_ROW_HEIGHT;
                 continue;
             }
-            let section =
-                self.triggers[popup.trigger_index].candidates[index].section;
-            let starts_section =
-                previous_section.is_some_and(|previous| previous != section);
+            let section = self.triggers[popup.trigger_index].candidates[index].section;
+            let starts_section = previous_section.is_some_and(|previous| previous != section);
             let heading = starts_section
                 .then(|| {
                     self.triggers[popup.trigger_index].candidates[index]
@@ -2805,16 +2322,9 @@ impl TextInputWidget {
         slots
     }
 
-    fn popup_geometry(
-        &self,
-        rect: AbsoluteRect,
-        popup: &PopupState,
-    ) -> PopupGeometry {
+    fn popup_geometry(&self, rect: AbsoluteRect, popup: &PopupState) -> PopupGeometry {
         let (outset_left, outset_right) = self.popup_outset;
-        let rect = self
-            .popup_frame
-            .as_ref()
-            .map_or(rect, Signal::peek);
+        let rect = self.popup_frame.as_ref().map_or(rect, |frame| frame.peek());
         let row_height = if popup.dynamic_matches.is_some() {
             POPUP_SMALL_ROW_HEIGHT
         } else {
@@ -2834,49 +2344,32 @@ impl TextInputWidget {
         }
     }
 
-    fn popup_hit(
-        &self,
-        rect: AbsoluteRect,
-        x: f32,
-        y: f32,
-    ) -> Option<PopupHit> {
+    fn popup_hit(&self, rect: AbsoluteRect, x: f32, y: f32) -> Option<PopupHit> {
         let popup = self.popup.as_ref()?;
         let geometry = self.popup_geometry(rect, popup);
         let panel = geometry.panel;
-        if x < panel.left
-            || x >= panel.right
-            || y < panel.top
-            || y >= panel.bottom
-        {
+        if x < panel.left || x >= panel.right || y < panel.top || y >= panel.bottom {
             return None;
         }
         let inside = y - geometry.rows_top;
         let row = self
             .popup_slots(popup)
             .iter()
-            .position(|slot| {
-                inside >= slot.top && inside < slot.top + slot.height
-            });
+            .position(|slot| inside >= slot.top && inside < slot.top + slot.height);
         Some(row.map_or(PopupHit::Chrome, PopupHit::Row))
     }
 
-    fn paint_popup(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        popup: &PopupState,
-    ) {
+    fn paint_popup(&self, canvas: &Canvas, rect: AbsoluteRect, popup: &PopupState) {
         const ROW_INSET: f32 = 8.0;
 
         const ROW_PAD_X: f32 = 8.0;
         const FILL_RADIUS: f32 = 3.0;
         const AVATAR_SIZE: f32 = 24.0;
-        const RING: Color = Color::from_argb(0x14, 0xFF, 0xFF, 0xFF);
-        const DROP_SHADOW: Color = Color::from_argb(0x3D, 0x00, 0x00, 0x00);
+        const RING: Color = Color::from_argb(0x14, 0xff, 0xff, 0xff);
+        const DROP_SHADOW: Color = Color::from_argb(0x3d, 0x00, 0x00, 0x00);
 
         let trigger = &self.triggers[popup.trigger_index];
-        let query =
-            &self.text[popup.query_start..self.cursor.max(popup.query_start)];
+        let query = &self.text[popup.query_start..self.cursor.max(popup.query_start)];
         let geometry = self.popup_geometry(rect, popup);
         let panel_bounds = geometry.panel;
         let (panel_x, panel_y, panel_width) =
@@ -2906,8 +2399,7 @@ impl TextInputWidget {
         let mut bg_paint = Paint::default();
         bg_paint.set_color(SURFACE_HIGH);
         bg_paint.set_anti_alias(true);
-        canvas
-            .draw_rrect(RRect::new_rect_xy(panel_bounds, 5.0, 5.0), &bg_paint);
+        canvas.draw_rrect(RRect::new_rect_xy(panel_bounds, 5.0, 5.0), &bg_paint);
 
         let mut font_system = self.font_system.borrow_mut();
 
@@ -2927,7 +2419,7 @@ impl TextInputWidget {
             12.0,
             FdWeight::SEMIBOLD,
             TEXT_SECONDARY,
-            Some(ROW_PAD_X.mul_add(-2.0, panel_width)),
+            Some(panel_width - ROW_PAD_X * 2.0),
         );
         let (_, header_h) = buffer_extent(&header_buffer);
 
@@ -2957,7 +2449,7 @@ impl TextInputWidget {
                     12.0,
                     FdWeight::SEMIBOLD,
                     TEXT_SECONDARY,
-                    Some(ROW_PAD_X.mul_add(-2.0, panel_width)),
+                    Some(panel_width - ROW_PAD_X * 2.0),
                 );
                 let (_, heading_h) = buffer_extent(&heading);
                 Self::paint_flat_buffer(
@@ -2967,10 +2459,7 @@ impl TextInputWidget {
                     &heading,
                     (
                         panel_x + ROW_PAD_X,
-                        row_y - POPUP_HEADER_HEIGHT
-                            + 8.0
-                            + 4.0
-                            + (16.0 - heading_h) / 2.0,
+                        row_y - POPUP_HEADER_HEIGHT + 8.0 + 4.0 + (16.0 - heading_h) / 2.0,
                     ),
                     TEXT_SECONDARY,
                 );
@@ -2982,7 +2471,7 @@ impl TextInputWidget {
                     Rect::from_xywh(
                         panel_x + ROW_INSET,
                         row_y - POPUP_DIVIDER_HEIGHT / 2.0 - 0.5,
-                        ROW_INSET.mul_add(-2.0, panel_width),
+                        panel_width - ROW_INSET * 2.0,
                         1.0,
                     ),
                     &line,
@@ -2996,7 +2485,7 @@ impl TextInputWidget {
                 let fill = Rect::from_xywh(
                     panel_x + ROW_INSET,
                     row_y,
-                    ROW_INSET.mul_add(-2.0, panel_width),
+                    panel_width - ROW_INSET * 2.0,
                     row_height,
                 );
                 canvas.draw_rrect(
@@ -3013,9 +2502,7 @@ impl TextInputWidget {
                 const GLYPH_GAP: f32 = 8.0;
                 let found = &matches[candidate_index];
                 let mut text_x = content_x;
-                if let Some((atlas, (sx, sy, sw, sh))) =
-                    self.emoji_picture(&found.glyph)
-                {
+                if let Some((atlas, (sx, sy, sw, sh))) = self.emoji_picture(&found.glyph) {
                     let mut glyph_paint = Paint::default();
                     glyph_paint.set_anti_alias(true);
                     let dst = Rect::from_xywh(
@@ -3064,27 +2551,17 @@ impl TextInputWidget {
                     .next()
                     .map_or(String::new(), |c| c.to_uppercase().to_string());
                 let mut avatar = super::AvatarWidget::new(
-                    candidate
-                        .avatar
-                        .as_ref()
-                        .and_then(|resolve| resolve()),
+                    candidate.avatar.as_ref().and_then(|resolve| resolve()),
                     initial,
-                    candidate
-                        .avatar_color
-                        .unwrap_or(Color::TRANSPARENT),
+                    candidate.avatar_color.unwrap_or(Color::TRANSPARENT),
                     skia_safe::FontMgr::default()
-                        .legacy_make_typeface(
-                            None,
-                            skia_safe::FontStyle::normal(),
-                        )
+                        .legacy_make_typeface(None, skia_safe::FontStyle::normal())
                         .expect("a system typeface"),
                     super::AvatarShape::Circle,
                 )
                 .with_fallback_icon(candidate.fallback_icon);
                 if candidate.status.is_some() {
-                    avatar = avatar.with_status_cutout(Some(
-                        super::StatusCutout::ROUND_24,
-                    ));
+                    avatar = avatar.with_status_cutout(Some(super::StatusCutout::ROUND_24));
                 }
                 let style = ComputedStyle::default();
                 avatar.paint(
@@ -3137,14 +2614,9 @@ impl TextInputWidget {
                 );
             }
 
-            let has_avatar =
-                candidate.avatar_color.is_some() || candidate.avatar.is_some();
-            let primary_color = candidate
-                .name_color
-                .unwrap_or(TEXT_STRONG);
-            let primary_text = if (has_avatar && !candidate.show_trigger)
-                || trigger.whole_text
-            {
+            let has_avatar = candidate.avatar_color.is_some() || candidate.avatar.is_some();
+            let primary_color = candidate.name_color.unwrap_or(TEXT_STRONG);
+            let primary_text = if (has_avatar && !candidate.show_trigger) || trigger.whole_text {
                 candidate.display.clone()
             } else {
                 format!("{}{}", trigger.trigger_char, candidate.display)
@@ -3205,11 +2677,8 @@ impl TextInputWidget {
         canvas.scale((1.0 / scale_factor, 1.0 / scale_factor));
         for run in buffer.layout_runs() {
             for glyph in run.glyphs {
-                let physical_glyph = glyph
-                    .physical((0., run.line_y * scale_factor), scale_factor);
-                let glyph_color = glyph
-                    .color_opt
-                    .map_or(default_color, |c| c);
+                let physical_glyph = glyph.physical((0., run.line_y * scale_factor), scale_factor);
+                let glyph_color = glyph.color_opt.map_or(default_color, |c| c);
                 paint_glyph(
                     canvas,
                     glyph_cache,
@@ -3224,14 +2693,14 @@ impl TextInputWidget {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 enum TextDirection {
     LTR,
     RTL,
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn detect_text_direction(text: &str) -> TextDirection {
     for ch in text.chars() {
         let cp = ch as u32;
@@ -3253,16 +2722,13 @@ fn detect_text_direction(text: &str) -> TextDirection {
     TextDirection::LTR
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-#[allow(dead_code)]
-fn utf16_offset_to_byte(
-    text: &str,
-    utf16_offset: usize,
-) -> usize {
+#[cfg(test)]
+fn utf16_offset_to_byte(text: &str, utf16_offset: usize) -> usize {
     let mut seen = 0;
     for (byte_idx, ch) in text.char_indices() {
         if seen >= utf16_offset {
@@ -3273,10 +2739,7 @@ fn utf16_offset_to_byte(
     text.len()
 }
 
-fn word_range_at(
-    text: &str,
-    pos: usize,
-) -> Range<usize> {
+fn word_range_at(text: &str, pos: usize) -> Range<usize> {
     let pos = pos.min(text.len());
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     let Some(class_char) = text[pos..]
@@ -3288,8 +2751,7 @@ fn word_range_at(
     };
     let target_is_word = is_word(class_char);
 
-    if !target_is_word && !class_char.is_whitespace() && !class_char.is_ascii()
-    {
+    if !target_is_word && !class_char.is_whitespace() && !class_char.is_ascii() {
         let at = snap_to_grapheme_boundary(text, pos);
         let end = next_grapheme_boundary(text, at).unwrap_or(text.len());
         return if pos == text.len() {
@@ -3316,10 +2778,7 @@ fn word_range_at(
     start..end
 }
 
-fn caret_x_from_buffer(
-    caret_buffer: &Buffer,
-    prefix: &str,
-) -> f32 {
+fn caret_x_from_buffer(caret_buffer: &Buffer, prefix: &str) -> f32 {
     if prefix.is_empty() {
         return 0.0;
     }
@@ -3333,10 +2792,7 @@ fn caret_x_from_buffer(
     }
 }
 
-fn caret_line_from_buffer(
-    caret_buffer: &Buffer,
-    fallback_height: f32,
-) -> (f32, f32) {
+fn caret_line_from_buffer(caret_buffer: &Buffer, fallback_height: f32) -> (f32, f32) {
     caret_buffer
         .layout_runs()
         .last()
@@ -3345,31 +2801,19 @@ fn caret_line_from_buffer(
         })
 }
 
-fn caret_in_buffer(
-    buffer: &Buffer,
-    cursor: Cursor,
-    fallback_height: f32,
-) -> (f32, f32, f32) {
+fn caret_in_buffer(buffer: &Buffer, cursor: Cursor, fallback_height: f32) -> (f32, f32, f32) {
     let runs: Vec<_> = buffer
         .layout_runs()
         .filter(|run| run.line_i == cursor.line)
         .collect();
     let run = runs
         .iter()
-        .find(|run| {
-            run.glyphs
-                .iter()
-                .any(|g| g.start == cursor.index)
-        })
-        .or_else(|| {
-            runs.iter()
-                .find(|run| run.cursor_glyph(&cursor).is_some())
-        })
+        .find(|run| run.glyphs.iter().any(|g| g.start == cursor.index))
+        .or_else(|| runs.iter().find(|run| run.cursor_glyph(&cursor).is_some()))
         .or(runs.last());
     match run {
         Some(run) => (
-            run.cursor_position(&cursor)
-                .unwrap_or(0.0),
+            run.cursor_position(&cursor).unwrap_or(0.0),
             run.line_top,
             run.line_height,
         ),
@@ -3393,9 +2837,7 @@ fn selection_rects(
         }
         let mut spans: Vec<(f32, f32)> = run.highlight(start, end).collect();
 
-        let ends_source_line = runs
-            .get(i + 1)
-            .is_none_or(|next| next.line_i != run.line_i);
+        let ends_source_line = runs.get(i + 1).is_none_or(|next| next.line_i != run.line_i);
         if ends_source_line && run.line_i < end.line {
             let x = if run.rtl {
                 run.glyphs
@@ -3419,13 +2861,11 @@ fn selection_rects(
 }
 
 fn normalize_line_breaks(s: &str) -> String {
-    const BREAKS: [char; 6] =
-        ['\r', '\u{85}', '\u{2029}', '\u{1c}', '\u{1d}', '\u{1e}'];
+    const BREAKS: [char; 6] = ['\r', '\u{85}', '\u{2029}', '\u{1c}', '\u{1d}', '\u{1e}'];
     if !s.contains(BREAKS) {
         return s.to_string();
     }
-    s.replace("\r\n", "\n")
-        .replace(BREAKS, "\n")
+    s.replace("\r\n", "\n").replace(BREAKS, "\n")
 }
 
 fn to_cosmic_color(color: Color) -> CosmicColor {
@@ -3433,17 +2873,12 @@ fn to_cosmic_color(color: Color) -> CosmicColor {
 }
 
 fn buffer_extent(buffer: &Buffer) -> (f32, f32) {
-    buffer
-        .layout_runs()
-        .fold((0.0f32, 0.0f32), |(w, h), run| {
-            (w.max(run.line_w), h.max(run.line_top + run.line_height))
-        })
+    buffer.layout_runs().fold((0.0f32, 0.0f32), |(w, h), run| {
+        (w.max(run.line_w), h.max(run.line_top + run.line_height))
+    })
 }
 
-fn cursor_to_byte(
-    text: &str,
-    cursor: Cursor,
-) -> usize {
+fn cursor_to_byte(text: &str, cursor: Cursor) -> usize {
     let mut offset = 0;
     for (i, line) in text.split('\n').enumerate() {
         if i == cursor.line {
@@ -3454,10 +2889,7 @@ fn cursor_to_byte(
     text.len()
 }
 
-fn byte_to_cursor(
-    text: &str,
-    byte: usize,
-) -> Cursor {
+fn byte_to_cursor(text: &str, byte: usize) -> Cursor {
     let mut offset = 0;
     for (i, line) in text.split('\n').enumerate() {
         let line_end = offset + line.len();
@@ -3472,10 +2904,7 @@ fn byte_to_cursor(
     }
 }
 
-fn prev_grapheme_boundary(
-    s: &str,
-    from: usize,
-) -> Option<usize> {
+fn prev_grapheme_boundary(s: &str, from: usize) -> Option<usize> {
     let from = from.min(s.len());
     s[..from]
         .graphemes(true)
@@ -3483,37 +2912,23 @@ fn prev_grapheme_boundary(
         .map(|g| from - g.len())
 }
 
-fn next_grapheme_boundary(
-    s: &str,
-    from: usize,
-) -> Option<usize> {
+fn next_grapheme_boundary(s: &str, from: usize) -> Option<usize> {
     if from >= s.len() {
         return None;
     }
-    s[from..]
-        .graphemes(true)
-        .next()
-        .map(|g| from + g.len())
+    s[from..].graphemes(true).next().map(|g| from + g.len())
 }
 
-fn snap_to_grapheme_boundary(
-    s: &str,
-    pos: usize,
-) -> usize {
+fn snap_to_grapheme_boundary(s: &str, pos: usize) -> usize {
     let mut pos = pos.min(s.len());
     while !s.is_char_boundary(pos) {
         pos -= 1;
     }
-    let mut cursor =
-        unicode_segmentation::GraphemeCursor::new(pos, s.len(), true);
+    let mut cursor = unicode_segmentation::GraphemeCursor::new(pos, s.len(), true);
     if cursor.is_boundary(s, 0).unwrap_or(true) {
         pos
     } else {
-        cursor
-            .prev_boundary(s, 0)
-            .ok()
-            .flatten()
-            .unwrap_or(0)
+        cursor.prev_boundary(s, 0).ok().flatten().unwrap_or(0)
     }
 }
 
@@ -3530,39 +2945,28 @@ enum WordClass {
 fn classify_segment(seg: &str) -> WordClass {
     if seg.chars().all(char::is_whitespace) {
         WordClass::Space
-    } else if seg.chars().any(char::is_alphanumeric) {
+    } else if seg.chars().any(|c| c.is_alphanumeric()) {
         WordClass::Word
-    } else if seg
-        .chars()
-        .all(|c| c.is_ascii_punctuation())
-    {
+    } else if seg.chars().all(|c| c.is_ascii_punctuation()) {
         WordClass::Punct
     } else {
         WordClass::Symbol
     }
 }
 
-fn word_segments(
-    text: &str,
-    atoms: &[Range<usize>],
-) -> Vec<(Range<usize>, WordClass)> {
+fn word_segments(text: &str, atoms: &[Range<usize>]) -> Vec<(Range<usize>, WordClass)> {
     let mut segments: Vec<(Range<usize>, WordClass)> = Vec::new();
-    let push_text = |segments: &mut Vec<(Range<usize>, WordClass)>,
-                     base: usize,
-                     chunk: &str| {
+    let push_text = |segments: &mut Vec<(Range<usize>, WordClass)>, base: usize, chunk: &str| {
         for (offset, seg) in chunk.split_word_bound_indices() {
             let range = base + offset..base + offset + seg.len();
             let class = classify_segment(seg);
             match segments.last_mut() {
                 Some((last, last_class))
                     if *last_class == class
-                        && matches!(
-                            class,
-                            WordClass::Space | WordClass::Punct
-                        )
+                        && matches!(class, WordClass::Space | WordClass::Punct)
                         && last.end == range.start =>
                 {
-                    last.end = range.end;
+                    last.end = range.end
                 }
                 _ => segments.push((range, class)),
             }
@@ -3581,16 +2985,9 @@ fn word_segments(
     segments
 }
 
-fn prev_word_boundary(
-    text: &str,
-    atoms: &[Range<usize>],
-    pos: usize,
-) -> usize {
+fn prev_word_boundary(text: &str, atoms: &[Range<usize>], pos: usize) -> usize {
     let segments = word_segments(text, atoms);
-    let Some(mut i) = segments
-        .iter()
-        .rposition(|(r, _)| r.start < pos)
-    else {
+    let Some(mut i) = segments.iter().rposition(|(r, _)| r.start < pos) else {
         return 0;
     };
     while segments[i].1 == WordClass::Space {
@@ -3609,10 +3006,7 @@ fn next_word_boundary(
     windows_style: bool,
 ) -> usize {
     let segments = word_segments(text, atoms);
-    let Some(mut i) = segments
-        .iter()
-        .position(|(r, _)| r.end > pos)
-    else {
+    let Some(mut i) = segments.iter().position(|(r, _)| r.end > pos) else {
         return text.len();
     };
     if windows_style {
@@ -3622,9 +3016,7 @@ fn next_word_boundary(
         while i < segments.len() && segments[i].1 == WordClass::Space {
             i += 1;
         }
-        segments
-            .get(i)
-            .map_or(text.len(), |(r, _)| r.start)
+        segments.get(i).map_or(text.len(), |(r, _)| r.start)
     } else {
         while segments[i].1 == WordClass::Space {
             i += 1;
@@ -3636,17 +3028,10 @@ fn next_word_boundary(
     }
 }
 
-fn line_range_at(
-    text: &str,
-    pos: usize,
-) -> Range<usize> {
+fn line_range_at(text: &str, pos: usize) -> Range<usize> {
     let pos = pos.min(text.len());
-    let start = text[..pos]
-        .rfind('\n')
-        .map_or(0, |i| i + 1);
-    let end = text[pos..]
-        .find('\n')
-        .map_or(text.len(), |i| pos + i);
+    let start = text[..pos].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[pos..].find('\n').map_or(text.len(), |i| pos + i);
     start..end
 }
 
@@ -3656,15 +3041,14 @@ impl Widget for TextInputWidget {
         known_dimensions: Size<Option<f32>>,
         available_space: Size<AvailableSpace>,
     ) -> Size<f32> {
-        let width =
-            known_dimensions
-                .width
-                .unwrap_or(match available_space.width {
-                    AvailableSpace::Definite(w) => w,
+        let width = known_dimensions
+            .width
+            .unwrap_or(match available_space.width {
+                AvailableSpace::Definite(w) => w,
 
-                    AvailableSpace::MinContent => 0.0,
-                    AvailableSpace::MaxContent => 10_000.0,
-                });
+                AvailableSpace::MinContent => 0.0,
+                AvailableSpace::MaxContent => 10_000.0,
+            });
 
         if known_dimensions.width.is_some()
             || matches!(available_space.width, AvailableSpace::Definite(_))
@@ -3680,33 +3064,21 @@ impl Widget for TextInputWidget {
             };
             Size {
                 width,
-                height: 2.0f32.mul_add(self.pad_y(), h.max(
-                    self.line_height
-                        .unwrap_or(self.font_size * 1.4),
-                )),
+                height: h.max(self.line_height.unwrap_or(self.font_size * 1.4))
+                    + 2.0 * self.pad_y(),
             }
         })
     }
 
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         if let Some(bg) = style.background {
             let mut paint = Paint::default();
             paint.set_color(bg);
             paint.set_anti_alias(true);
-            let bounds =
-                Rect::from_xywh(rect.x, rect.y, rect.width, rect.height);
+            let bounds = Rect::from_xywh(rect.x, rect.y, rect.width, rect.height);
             if style.corner_radius > 0.0 {
                 canvas.draw_rrect(
-                    RRect::new_rect_xy(
-                        bounds,
-                        style.corner_radius,
-                        style.corner_radius,
-                    ),
+                    RRect::new_rect_xy(bounds, style.corner_radius, style.corner_radius),
                     &paint,
                 );
             } else {
@@ -3714,8 +3086,8 @@ impl Widget for TextInputWidget {
             }
         }
 
-        if let (Some(color), width) = (style.border_color, style.border_width)
-            && width > 0.0 {
+        if let (Some(color), width) = (style.border_color, style.border_width) {
+            if width > 0.0 {
                 let ringed = self.focused && !self.read_only;
                 let color = if ringed {
                     self.focus_border_color
@@ -3728,19 +3100,16 @@ impl Widget for TextInputWidget {
                 paint.set_anti_alias(true);
                 paint.set_style(PaintStyle::Stroke);
                 paint.set_stroke_width(width);
-                let bounds =
-                    Rect::from_xywh(rect.x, rect.y, rect.width, rect.height);
+                let bounds = Rect::from_xywh(rect.x, rect.y, rect.width, rect.height);
                 let inset = bounds.with_inset((width / 2.0, width / 2.0));
                 if style.corner_radius > 0.0 {
                     let radius = (style.corner_radius - width / 2.0).max(0.0);
-                    canvas.draw_rrect(
-                        RRect::new_rect_xy(inset, radius, radius),
-                        &paint,
-                    );
+                    canvas.draw_rrect(RRect::new_rect_xy(inset, radius, radius), &paint);
                 } else {
                     canvas.draw_rect(inset, &paint);
                 }
             }
+        }
 
         self.set_field_width(rect.width);
         self.with_layout(|layout| {
@@ -3749,8 +3118,7 @@ impl Widget for TextInputWidget {
             let (_, full_h) = buffer_extent(full);
             let (caret_x, caret_top, caret_h) = self.caret_in(layout);
             if !self.wraps() && !self.auto_width {
-                let visible =
-                    (rect.width - self.inset_left - self.inset_right).max(1.0);
+                let visible = (rect.width - self.inset_left - self.inset_right).max(1.0);
                 let (full_w, _) = buffer_extent(full);
                 let max_scroll = (full_w + 2.0 - visible).max(0.0);
                 let follow = (self.cursor, self.text.len());
@@ -3763,11 +3131,8 @@ impl Widget for TextInputWidget {
                     }
                     self.scroll_x.set(scroll);
                 }
-                self.scroll_x.set(
-                    self.scroll_x
-                        .get()
-                        .clamp(0.0, max_scroll),
-                );
+                self.scroll_x
+                    .set(self.scroll_x.get().clamp(0.0, max_scroll));
 
                 let clip_left = if self.scroll_x.get() > 0.0 {
                     rect.x + self.inset_left
@@ -3787,12 +3152,11 @@ impl Widget for TextInputWidget {
                 );
             }
             if self.wraps() {
-                let max_scroll =
-                    (2.0f32.mul_add(self.pad_y(), full_h) - rect.height).max(0.0);
+                let max_scroll = (full_h + 2.0 * self.pad_y() - rect.height).max(0.0);
                 self.max_scroll.set(max_scroll);
                 let follow = (self.cursor, self.text.len());
                 if self.scroll_follow.replace(Some(follow)) != Some(follow) {
-                    let visible = 2.0f32.mul_add(-self.pad_y(), rect.height);
+                    let visible = rect.height - 2.0 * self.pad_y();
                     let mut scroll = self.scroll_y.get();
                     if caret_top < scroll {
                         scroll = caret_top;
@@ -3801,11 +3165,8 @@ impl Widget for TextInputWidget {
                     }
                     self.scroll_y.set(scroll);
                 }
-                self.scroll_y.set(
-                    self.scroll_y
-                        .get()
-                        .clamp(0.0, max_scroll),
-                );
+                self.scroll_y
+                    .set(self.scroll_y.get().clamp(0.0, max_scroll));
                 canvas.save();
                 canvas.clip_rect(
                     Rect::from_xywh(rect.x, rect.y, rect.width, rect.height),
@@ -3815,9 +3176,7 @@ impl Widget for TextInputWidget {
             }
             let text_y = self.text_top(rect, full_h);
 
-            if let (Some(range), Some(map)) =
-                (self.selection_range(), &layout.map)
-            {
+            if let (Some(range), Some(map)) = (self.selection_range(), &layout.map) {
                 let mut sel_paint = Paint::default();
                 sel_paint.set_color(SELECTION_COLOR);
                 sel_paint.set_anti_alias(true);
@@ -3828,12 +3187,7 @@ impl Widget for TextInputWidget {
                     self.font_size * NEWLINE_SELECTION_EM,
                 ) {
                     canvas.draw_rect(
-                        Rect::from_xywh(
-                            self.text_left(rect) + x,
-                            text_y + top,
-                            w,
-                            h,
-                        ),
+                        Rect::from_xywh(self.text_left(rect) + x, text_y + top, w, h),
                         &sel_paint,
                     );
                 }
@@ -3844,10 +3198,7 @@ impl Widget for TextInputWidget {
             let quoted = if self.text.is_empty() || !self.markdown.quotes {
                 Vec::new()
             } else {
-                markdown::quoted_lines_excluding(
-                    &self.text,
-                    &self.code_contents(&self.text),
-                )
+                markdown::quoted_lines_excluding(&self.text, &self.code_contents(&self.text))
             };
 
             let scale_factor = app::current_scale_factor();
@@ -3872,9 +3223,7 @@ impl Widget for TextInputWidget {
                         x_max = x_max.max(glyphs[j].x + glyphs[j].w);
                         j += 1;
                     }
-                    if let Some(color) =
-                        self.background_color_for_metadata(meta)
-                    {
+                    if let Some(color) = self.background_color_for_metadata(meta) {
                         let mut paint = Paint::default();
                         paint.set_color(color);
                         paint.set_anti_alias(true);
@@ -3890,30 +3239,21 @@ impl Widget for TextInputWidget {
                             ),
                         };
                         let bg_rect = Rect::from_xywh(
-                            f32::mul_add((x_min - pad_left), scale_factor, origin_px.0),
-                            f32::mul_add(run.line_top, scale_factor, origin_px.1),
-                            (x_max - x_min + pad_left + pad_right)
-                                * scale_factor,
+                            origin_px.0 + (x_min - pad_left) * scale_factor,
+                            origin_px.1 + run.line_top * scale_factor,
+                            (x_max - x_min + pad_left + pad_right) * scale_factor,
                             run.line_height * scale_factor,
                         );
                         match decoration {
                             Some(d) => {
-                                let radii: [skia_safe::Point; 4] =
-                                    d.radii.map(|r| {
-                                        skia_safe::Point::new(
-                                            r * scale_factor,
-                                            r * scale_factor,
-                                        )
-                                    });
-                                canvas.draw_rrect(
-                                    RRect::new_rect_radii(bg_rect, &radii),
-                                    &paint,
-                                );
+                                let radii: [skia_safe::Point; 4] = d.radii.map(|r| {
+                                    skia_safe::Point::new(r * scale_factor, r * scale_factor)
+                                });
+                                canvas.draw_rrect(RRect::new_rect_radii(bg_rect, &radii), &paint);
                             }
                             None => {
                                 let radius =
-                                    Self::background_radius_for_metadata(meta)
-                                        * scale_factor;
+                                    Self::background_radius_for_metadata(meta) * scale_factor;
                                 canvas.draw_rrect(
                                     RRect::new_rect_xy(bg_rect, radius, radius),
                                     &paint,
@@ -3929,11 +3269,9 @@ impl Widget for TextInputWidget {
                         if let Some((image, src)) =
                             emoji_images.get(glyph.metadata - META_EMOJI_BASE)
                         {
-                            let target =
-                                self.font_size * EMOJI_SCALE * scale_factor;
-                            let box_x = f32::mul_add(glyph.x, scale_factor, origin_px.0);
-                            let box_y =
-                                f32::mul_add(run.line_top, scale_factor, origin_px.1);
+                            let target = self.font_size * EMOJI_SCALE * scale_factor;
+                            let box_x = origin_px.0 + glyph.x * scale_factor;
+                            let box_y = origin_px.1 + run.line_top * scale_factor;
                             let box_w = glyph.w * scale_factor;
                             let box_h = run.line_height * scale_factor;
                             let dst = Rect::from_xywh(
@@ -3944,20 +3282,15 @@ impl Widget for TextInputWidget {
                             );
                             let mut paint = Paint::default();
                             paint.set_anti_alias(true);
-                            super::draw_atlas_tile(
-                                canvas, image, *src, dst, &paint,
-                            );
+                            super::draw_atlas_tile(canvas, image, *src, dst, &paint);
                         }
                         continue;
                     }
-                    let physical_glyph = glyph.physical(
-                        (0., run.line_y * scale_factor),
-                        scale_factor,
-                    );
-                    let glyph_color = glyph.color_opt.map_or(
-                        to_cosmic_color(colors::live(self.color)),
-                        |c| c,
-                    );
+                    let physical_glyph =
+                        glyph.physical((0., run.line_y * scale_factor), scale_factor);
+                    let glyph_color = glyph
+                        .color_opt
+                        .map_or(to_cosmic_color(colors::live(self.color)), |c| c);
                     paint_glyph(
                         canvas,
                         &self.glyph_cache,
@@ -3978,18 +3311,14 @@ impl Widget for TextInputWidget {
                     to_cosmic_color(colors::live(self.color)),
                 );
 
-                if quoted
-                    .get(run.line_i)
-                    .copied()
-                    .unwrap_or(false)
-                {
+                if quoted.get(run.line_i).copied().unwrap_or(false) {
                     let mut bar_paint = Paint::default();
                     bar_paint.set_color(QUOTE_BAR_COLOR);
                     bar_paint.set_anti_alias(true);
                     let bar_width = QUOTE_BAR_WIDTH * scale_factor;
                     let bar_rect = Rect::from_xywh(
-                        4.0f32.mul_add(-scale_factor, origin_px.0 - bar_width),
-                        f32::mul_add(run.line_top, scale_factor, origin_px.1),
+                        origin_px.0 - bar_width - 4.0 * scale_factor,
+                        origin_px.1 + run.line_top * scale_factor,
                         bar_width,
                         run.line_height * scale_factor,
                     );
@@ -4002,63 +3331,41 @@ impl Widget for TextInputWidget {
             canvas.restore();
 
             if self.focused {
-                let phase = self.focused_since.elapsed().as_millis()
-                    / BLINK_INTERVAL.as_millis();
+                let phase = self.focused_since.elapsed().as_millis() / BLINK_INTERVAL.as_millis();
                 let caret_x_px = self.text_left(rect) + caret_x;
-                let caret_rect = Rect::from_xywh(
-                    caret_x_px,
-                    text_y + caret_top,
-                    1.5,
-                    caret_h,
-                );
+                let caret_rect = Rect::from_xywh(caret_x_px, text_y + caret_top, 1.5, caret_h);
                 if phase.is_multiple_of(2) {
                     let mut paint = Paint::default();
                     paint.set_color(colors::live(self.color));
                     canvas.draw_rect(caret_rect, &paint);
                 }
 
-                let next_flip =
-                    self.focused_since + BLINK_INTERVAL * (phase as u32 + 1);
+                let next_flip = self.focused_since + BLINK_INTERVAL * (phase as u32 + 1);
                 crate_paint::animate_region_at(canvas, caret_rect, next_flip);
             }
 
             canvas.restore();
         });
 
-        if self.clearable
-            && !self.text.is_empty()
-            && !self.disabled
-            && !self.read_only
-            && let Some(art) = IconPath::art(&icons::X_SMALL) {
+        if self.clearable && !self.text.is_empty() && !self.disabled && !self.read_only {
+            if let Some(art) = IconPath::art(&icons::X_SMALL) {
                 let size = 16.0;
-                let x = rect.x + rect.width - CLEAR_ZONE
-                    + (CLEAR_ZONE - 4.0 - size) / 2.0;
+                let x = rect.x + rect.width - CLEAR_ZONE + (CLEAR_ZONE - 4.0 - size) / 2.0;
                 let y = rect.y + (rect.height - size) / 2.0;
-                art.draw_fitted(
-                    canvas,
-                    (x, y, size, size),
-                    TEXT_SECONDARY,
-                    1.0,
-                );
+                art.draw_fitted(canvas, (x, y, size, size), TEXT_SECONDARY, 1.0);
             }
+        }
 
         if let Some(popup) = &self.popup {
             self.paint_popup(canvas, rect, popup);
         }
     }
 
-    fn relayout_after(
-        &self,
-        _event: &UiEvent,
-    ) -> bool {
+    fn relayout_after(&self, _event: &UiEvent) -> bool {
         self.size_changed.get()
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, rect: AbsoluteRect) -> EventResult {
         let content_before = self.content_key();
 
         self.skip_history = false;
@@ -4094,9 +3401,7 @@ impl Widget for TextInputWidget {
             match event {
                 UiEvent::MouseMoved { x, y } => {
                     if let Some(hit) = self.popup_hit(rect, *x, *y) {
-                        if let (PopupHit::Row(row), Some(popup)) =
-                            (hit, self.popup.as_mut())
-                        {
+                        if let (PopupHit::Row(row), Some(popup)) = (hit, self.popup.as_mut()) {
                             popup.selected = row;
                         }
                         return EventResult::Handled;
@@ -4125,7 +3430,8 @@ impl Widget for TextInputWidget {
                 button: MouseButton::Left,
                 ..
             } = event
-                && self.clearable
+            {
+                if self.clearable
                     && !self.read_only
                     && !self.text.is_empty()
                     && *x >= rect.x + rect.width - CLEAR_ZONE
@@ -4137,6 +3443,7 @@ impl Widget for TextInputWidget {
                     self.refresh_popup();
                     return EventResult::Handled;
                 }
+            }
             if !matches!(
                 event,
                 UiEvent::KeyDown {
@@ -4241,10 +3548,11 @@ impl Widget for TextInputWidget {
                     EventResult::Handled
                 }
                 UiEvent::KeyDown { key, shift } => {
-                    if let Some(hook) = &mut self.key_hook
-                        && hook(*key, *shift, &self.text) {
+                    if let Some(hook) = &mut self.key_hook {
+                        if hook(*key, *shift, &self.text) {
                             return EventResult::Handled;
                         }
+                    }
 
                     if self.popup.is_some() {
                         match key {
@@ -4274,11 +3582,13 @@ impl Widget for TextInputWidget {
                             EventResult::Handled
                         }
                         NamedKey::Backspace => {
-                            if self.text.is_empty()
-                                && let Some(hook) = &mut self.edge_hook
-                                    && hook(*key, *shift, &self.text) {
+                            if self.text.is_empty() {
+                                if let Some(hook) = &mut self.edge_hook {
+                                    if hook(*key, *shift, &self.text) {
                                         return EventResult::Handled;
                                     }
+                                }
+                            }
                             self.backspace();
                             EventResult::Handled
                         }
@@ -4288,12 +3598,13 @@ impl Widget for TextInputWidget {
                         }
 
                         NamedKey::ArrowLeft => {
-                            if self.cursor == 0
-                                && self.selection_range().is_none()
-                                && let Some(hook) = &mut self.edge_hook
-                                    && hook(*key, *shift, &self.text) {
+                            if self.cursor == 0 && self.selection_range().is_none() {
+                                if let Some(hook) = &mut self.edge_hook {
+                                    if hook(*key, *shift, &self.text) {
                                         return EventResult::Handled;
                                     }
+                                }
+                            }
                             let target = match self.selection_range() {
                                 Some(sel) if !*shift => sel.start,
                                 _ => self.prev_cursor_position(self.cursor),
@@ -4302,12 +3613,13 @@ impl Widget for TextInputWidget {
                             EventResult::Handled
                         }
                         NamedKey::ArrowRight => {
-                            if self.cursor == self.text.len()
-                                && self.selection_range().is_none()
-                                && let Some(hook) = &mut self.edge_hook
-                                    && hook(*key, *shift, &self.text) {
+                            if self.cursor == self.text.len() && self.selection_range().is_none() {
+                                if let Some(hook) = &mut self.edge_hook {
+                                    if hook(*key, *shift, &self.text) {
                                         return EventResult::Handled;
                                     }
+                                }
+                            }
                             let target = match self.selection_range() {
                                 Some(sel) if !*shift => sel.end,
                                 _ => self.next_cursor_position(self.cursor),
@@ -4338,10 +3650,7 @@ impl Widget for TextInputWidget {
                             if !self.wraps() {
                                 return EventResult::Ignored;
                             }
-                            self.move_vertically(
-                                *key == NamedKey::ArrowDown,
-                                *shift,
-                            );
+                            self.move_vertically(*key == NamedKey::ArrowDown, *shift);
                             EventResult::Handled
                         }
                         NamedKey::Home => {
@@ -4387,14 +3696,8 @@ impl Widget for TextInputWidget {
                         NamedKey::Enter => {
                             let in_open_block = self.wrap
                                 && self.markdown.code
-                                && markdown::has_open_code_block_before(
-                                    &self.text,
-                                    self.cursor,
-                                );
-                            if self.multiline
-                                || (*shift && self.wrap)
-                                || in_open_block
-                            {
+                                && markdown::has_open_code_block_before(&self.text, self.cursor);
+                            if self.multiline || (*shift && self.wrap) || in_open_block {
                                 self.insert("\n");
                             } else if *shift {
                             } else {
@@ -4415,10 +3718,11 @@ impl Widget for TextInputWidget {
                         }
 
                         NamedKey::Tab => {
-                            if let Some(hook) = &mut self.edge_hook
-                                && hook(*key, *shift, &self.text) {
+                            if let Some(hook) = &mut self.edge_hook {
+                                if hook(*key, *shift, &self.text) {
                                     return EventResult::Handled;
                                 }
+                            }
                             if self.indent_code_lines(*shift) {
                                 EventResult::Handled
                             } else {
@@ -4444,15 +3748,11 @@ impl Widget for TextInputWidget {
         {
             self.focused_since = Instant::now();
         }
-        self.size_changed
-            .set(self.content_key() != content_before);
+        self.size_changed.set(self.content_key() != content_before);
         result
     }
 
-    fn extra_hit_rect(
-        &self,
-        rect: AbsoluteRect,
-    ) -> Option<AbsoluteRect> {
+    fn extra_hit_rect(&self, rect: AbsoluteRect) -> Option<AbsoluteRect> {
         let popup = self.popup.as_ref()?;
         let panel = self.popup_geometry(rect, popup).panel;
         Some(AbsoluteRect {
@@ -4475,17 +3775,10 @@ impl Widget for TextInputWidget {
         self.dragging
     }
 
-    fn on_focus_change(
-        &mut self,
-        focused: bool,
-    ) {
+    fn on_focus_change(&mut self, focused: bool) {
         self.focused = focused;
         self.focused_since = Instant::now();
-        if self
-            .triggers
-            .iter()
-            .any(|t| t.whole_text)
-        {
+        if self.triggers.iter().any(|t| t.whole_text) {
             self.refresh_popup();
         }
         if let Some(callback) = &mut self.on_focus_change {
@@ -4497,12 +3790,7 @@ impl Widget for TextInputWidget {
         Some(CursorIcon::Text)
     }
 
-    fn cursor_icon_at(
-        &self,
-        rect: AbsoluteRect,
-        x: f32,
-        y: f32,
-    ) -> Option<CursorIcon> {
+    fn cursor_icon_at(&self, rect: AbsoluteRect, x: f32, y: f32) -> Option<CursorIcon> {
         if matches!(self.popup_hit(rect, x, y), Some(PopupHit::Row(_))) {
             return Some(CursorIcon::Pointer);
         }
@@ -4512,8 +3800,8 @@ impl Widget for TextInputWidget {
 
 #[cfg(test)]
 mod mention_tests {
-    use super::*;
     use crate::font_system;
+    use super::*;
 
     fn test_fonts() -> (Rc<RefCell<FontSystem>>, Rc<GlyphCache>) {
         (
@@ -4585,16 +3873,15 @@ mod mention_tests {
 
     #[test]
     fn mention_tokens_inside_fenced_code_stay_literal() {
-        let widget =
-            widget_with_mention_trigger().with_markdown(MarkdownFeatures::ALL);
+        let widget = widget_with_mention_trigger().with_markdown(MarkdownFeatures::ALL);
         let text = "```\n<@42>\n```";
         assert!(widget.find_chip_ranges(text).is_empty());
         let runs = widget.tokenize_runs(text);
-        assert!(runs.iter().any(|run| matches!(
-            &run.kind,
-            RunKind::Code(None)
-        )
-            && text[run.range.clone()].contains("<@42>")));
+        assert!(
+            runs.iter()
+                .any(|run| matches!(&run.kind, RunKind::Code(None))
+                    && text[run.range.clone()].contains("<@42>"))
+        );
     }
 
     #[test]
@@ -4602,7 +3889,8 @@ mod mention_tests {
         let highlighter: CodeHighlighter = Rc::new(|lang: &str, code: &str| {
             assert_eq!(lang, "rust");
             code.find("fn")
-                .map_or_default(|i| vec![(i..i + 2, Color::RED)])
+                .map(|i| vec![(i..i + 2, Color::RED)])
+                .unwrap_or_default()
         });
         let widget = widget_with_mention_trigger()
             .with_markdown(MarkdownFeatures::ALL)
@@ -4619,10 +3907,7 @@ fn main() **x**
                     RunKind::Code(Some(_)) => "hl".to_string(),
                     RunKind::Code(None) => "code".to_string(),
                     RunKind::Markdown(attrs) => {
-                        format!(
-                            "md{}",
-                            if attrs.delimiter { "-delim" } else { "" }
-                        )
+                        format!("md{}", if attrs.delimiter { "-delim" } else { "" })
                     }
                     _ => "other".to_string(),
                 };
@@ -4678,8 +3963,7 @@ fn main() **x**
 
     #[test]
     fn tab_indents_and_dedents_code_lines_only() {
-        let mut widget =
-            widget_with_mention_trigger().with_markdown(MarkdownFeatures::ALL);
+        let mut widget = widget_with_mention_trigger().with_markdown(MarkdownFeatures::ALL);
         widget.text = "```
 a
 b
@@ -4724,8 +4008,7 @@ b
 
     #[test]
     fn autocomplete_is_closed_inside_fenced_code() {
-        let mut widget =
-            widget_with_mention_trigger().with_markdown(MarkdownFeatures::ALL);
+        let mut widget = widget_with_mention_trigger().with_markdown(MarkdownFeatures::ALL);
         widget.text = "```\n@exa".to_string();
         widget.cursor = widget.text.len();
         assert!(widget.detect_trigger().is_none());
@@ -4759,8 +4042,7 @@ b
 
     #[test]
     fn layout_map_skips_hidden_quote_markers() {
-        let widget =
-            widget_with_mention_trigger().with_markdown(MarkdownFeatures::ALL);
+        let widget = widget_with_mention_trigger().with_markdown(MarkdownFeatures::ALL);
         let text = "a
 > quoted
 b";
@@ -4829,31 +4111,21 @@ b"
 
 #[cfg(test)]
 mod selection_tests {
-    use std::{
-        any,
-        slice,
-    };
-
+    use crate::control;
+    use crate::font_system;
+    use crate::node::Node;
+    use crate::paint as crate_paint;
+    use crate::signal::flush;
+    use crate::signal::signal;
+    use crate::style::ComputedStyle;
+    use crate::widget::WidgetTree;
+    use crate::widget::primitives::BoxWidget;
+    use std::any;
+    use std::slice;
     use super::*;
-    use crate::{
-        control,
-        font_system,
-        node::Node,
-        paint as crate_paint,
-        signal::{
-            flush,
-            signal,
-        },
-        style::ComputedStyle,
-        widget::{
-            WidgetTree,
-            primitives::BoxWidget,
-        },
-    };
 
     fn plain_widget() -> TextInputWidget {
-        let font_system =
-            Rc::new(RefCell::new(font_system::make_font_system()));
+        let font_system = Rc::new(RefCell::new(font_system::make_font_system()));
         let glyph_cache = Rc::new(GlyphCache::new(1024 * 1024));
         TextInputWidget::new(
             "",
@@ -4917,16 +4189,14 @@ mod selection_tests {
 
     #[test]
     fn typing_into_a_field_whose_section_rebuilds_keeps_focus_and_caret() {
-        let mut tree =
-            WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
+        let mut tree = WidgetTree::new(Box::new(BoxWidget), ComputedStyle::default());
         let root = tree.root;
         let text = signal(String::new());
         let (read, write) = (text.clone(), text.clone());
         let _section = control::section(&mut tree, root, move || {
             let value = read.get();
             let write = write.clone();
-            let mut widget = plain_widget()
-                .with_on_change(move |t| write.set(t.to_string()));
+            let mut widget = plain_widget().with_on_change(move |t| write.set(t.to_string()));
             widget.text = value.clone();
             widget.cursor = value.len();
             Node::new("div", widget)
@@ -5015,10 +4285,7 @@ mod selection_tests {
             },
             AbsoluteRect::default(),
         );
-        assert_eq!(
-            single.text, "hi",
-            "a single-line field ignores Shift+Enter"
-        );
+        assert_eq!(single.text, "hi", "a single-line field ignores Shift+Enter");
 
         let mut composer = plain_widget().with_wrap();
         composer.insert("hi");
@@ -5039,9 +4306,7 @@ mod selection_tests {
         let sink = submitted.clone();
         let mut composer = plain_widget()
             .with_wrap()
-            .with_on_submit(move |text: String| {
-                *sink.borrow_mut() = Some(text);
-            });
+            .with_on_submit(move |text: String| *sink.borrow_mut() = Some(text));
         composer.insert("send me");
         composer.handle_event(
             &UiEvent::KeyDown {
@@ -5198,8 +4463,7 @@ mod selection_tests {
     }
 
     #[test]
-    fn word_range_at_selects_the_whole_whitespace_run_for_a_click_on_whitespace()
-     {
+    fn word_range_at_selects_the_whole_whitespace_run_for_a_click_on_whitespace() {
         assert_eq!(word_range_at("a    b", 3), 1..5);
     }
 
@@ -5305,8 +4569,7 @@ mod selection_tests {
             height: 30.0,
         };
 
-        let result = widget
-            .handle_event(&UiEvent::MouseMoved { x: 100.0, y: 15.0 }, rect);
+        let result = widget.handle_event(&UiEvent::MouseMoved { x: 100.0, y: 15.0 }, rect);
         assert_eq!(result, EventResult::Ignored);
         assert_eq!(
             widget.cursor, 0,
@@ -5349,14 +4612,8 @@ mod selection_tests {
     fn emoji_are_single_grapheme_and_single_word_stops() {
         let text = "hi \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} \u{1F44D}\u{1F3FD}\u{1F44D}";
         let family = 3..3 + "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}".len();
-        assert_eq!(
-            next_grapheme_boundary(text, family.start),
-            Some(family.end)
-        );
-        assert_eq!(
-            prev_grapheme_boundary(text, family.end),
-            Some(family.start)
-        );
+        assert_eq!(next_grapheme_boundary(text, family.start), Some(family.end));
+        assert_eq!(prev_grapheme_boundary(text, family.end), Some(family.start));
         assert_eq!(
             snap_to_grapheme_boundary(text, family.start + 4),
             family.start
@@ -5396,10 +4653,7 @@ mod selection_tests {
         let mut widget = plain_widget();
         widget.insert("one two three");
         let key = |widget: &mut TextInputWidget, key, shift| {
-            widget.handle_event(
-                &UiEvent::KeyDown { key, shift },
-                AbsoluteRect::default(),
-            );
+            widget.handle_event(&UiEvent::KeyDown { key, shift }, AbsoluteRect::default());
         };
         key(&mut widget, NamedKey::WordLeft, false);
         assert_eq!(widget.cursor, 8);
@@ -5448,10 +4702,7 @@ mod selection_tests {
         widget.set_field_width(120.0);
         widget.insert("alpha beta gamma delta epsilon zeta eta theta");
         let key = |widget: &mut TextInputWidget, key, shift| {
-            widget.handle_event(
-                &UiEvent::KeyDown { key, shift },
-                AbsoluteRect::default(),
-            );
+            widget.handle_event(&UiEvent::KeyDown { key, shift }, AbsoluteRect::default());
         };
         let end = widget.text.len();
         assert_eq!(widget.cursor, end);
@@ -5486,10 +4737,7 @@ mod selection_tests {
         assert_eq!(widget.cursor, 0);
     }
 
-    fn type_text(
-        widget: &mut TextInputWidget,
-        text: &str,
-    ) {
+    fn type_text(widget: &mut TextInputWidget, text: &str) {
         for c in text.chars() {
             widget.handle_event(
                 &UiEvent::TextInput {
@@ -5500,10 +4748,7 @@ mod selection_tests {
         }
     }
 
-    fn press(
-        widget: &mut TextInputWidget,
-        key: NamedKey,
-    ) {
+    fn press(widget: &mut TextInputWidget, key: NamedKey) {
         widget.handle_event(
             &UiEvent::KeyDown { key, shift: false },
             AbsoluteRect::default(),
@@ -5606,10 +4851,7 @@ mod selection_tests {
             "one character after the colon is too short"
         );
         type_text(&mut widget, "m");
-        let popup = widget
-            .popup
-            .as_ref()
-            .expect("popup after :sm");
+        let popup = widget.popup.as_ref().expect("popup after :sm");
         let labels: Vec<&str> = popup
             .dynamic_matches
             .as_ref()
@@ -5659,20 +4901,12 @@ mod selection_tests {
         let mut widget = emoji_widget();
         type_text(&mut widget, "hi :smi");
         let rect = composer_rect();
-        let geometry =
-            widget.popup_geometry(rect, widget.popup.as_ref().unwrap());
-        let row_center = |row: usize| {
-            geometry.row_height.mul_add(row as f32 + 0.5, geometry.rows_top)
-        };
+        let geometry = widget.popup_geometry(rect, widget.popup.as_ref().unwrap());
+        let row_center = |row: usize| geometry.rows_top + geometry.row_height * (row as f32 + 0.5);
         let x = rect.x + 20.0;
 
-        let extra = widget
-            .extra_hit_rect(rect)
-            .expect("popup open");
-        assert!(
-            extra.contains(x, row_center(0))
-                && !rect.contains(x, row_center(0))
-        );
+        let extra = widget.extra_hit_rect(rect).expect("popup open");
+        assert!(extra.contains(x, row_center(0)) && !rect.contains(x, row_center(0)));
         assert!(
             !extra.contains(x, rect.y + 10.0),
             "the input itself isn't part of the extra area"
@@ -5723,7 +4957,7 @@ mod selection_tests {
         let rect = composer_rect();
         let popup = widget.popup.as_ref().unwrap();
         let geometry = widget.popup_geometry(rect, popup);
-        let rows_bottom = geometry.row_height.mul_add(popup.filtered.len() as f32, geometry.rows_top);
+        let rows_bottom = geometry.rows_top + geometry.row_height * popup.filtered.len() as f32;
         assert_eq!(geometry.panel.bottom - rows_bottom, 8.0);
         assert_eq!(
             rect.y - geometry.panel.bottom,
@@ -5739,20 +4973,15 @@ mod selection_tests {
         assert_eq!(widget.text, "go \u{1F525}");
         let mut partial = emoji_widget();
         type_text(&mut partial, "go :fir:");
-        assert_eq!(
-            partial.text, "go :fir:",
-            "only an exact shortcode converts"
-        );
+        assert_eq!(partial.text, "go :fir:", "only an exact shortcode converts");
     }
 }
 
 #[cfg(test)]
 mod layout_invariant_tests {
+    use crate::font_system;
+    use crate::widget::Widget;
     use super::*;
-    use crate::{
-        font_system,
-        widget::Widget,
-    };
 
     const LINE: f32 = 22.0;
     const WIDTHS: [f32; 4] = [180.0, 320.0, 560.0, 1000.0];
@@ -5777,12 +5006,8 @@ mod layout_invariant_tests {
         RTL,
     ];
 
-    fn composer(
-        text: &str,
-        width: f32,
-    ) -> TextInputWidget {
-        let font_system =
-            Rc::new(RefCell::new(font_system::make_font_system()));
+    fn composer(text: &str, width: f32) -> TextInputWidget {
+        let font_system = Rc::new(RefCell::new(font_system::make_font_system()));
         let glyph_cache = Rc::new(GlyphCache::new(1024 * 1024));
         let trigger = AutocompleteTrigger {
             trigger_char: '@',
@@ -5799,13 +5024,12 @@ mod layout_invariant_tests {
             whole_text: false,
         };
 
-        let highlighter: CodeHighlighter =
-            Rc::new(|_lang: &str, code: &str| {
-                code.match_indices(|c: char| c.is_alphabetic())
-                    .step_by(3)
-                    .map(|(i, c)| (i..i + c.len(), Color::RED))
-                    .collect()
-            });
+        let highlighter: CodeHighlighter = Rc::new(|_lang: &str, code: &str| {
+            code.match_indices(|c: char| c.is_alphabetic())
+                .step_by(3)
+                .map(|(i, c)| (i..i + c.len(), Color::RED))
+                .collect()
+        });
         let widget = TextInputWidget::new(
             text,
             "",
@@ -5841,15 +5065,10 @@ mod layout_invariant_tests {
         out
     }
 
-    fn label(
-        text: &str,
-        width: f32,
-    ) -> String {
+    fn label(text: &str, width: f32) -> String {
         format!(
             "width {width}, text {:?}",
-            text.chars()
-                .take(40)
-                .collect::<String>()
+            text.chars().take(40).collect::<String>()
         )
     }
 
@@ -5867,7 +5086,7 @@ mod layout_invariant_tests {
                             label(text, width)
                         );
                         assert!(
-                            (i as f32).mul_add(-LINE, run.line_top).abs() < 0.01,
+                            (run.line_top - i as f32 * LINE).abs() < 0.01,
                             "line {i} top {} ({})",
                             run.line_top,
                             label(text, width)
@@ -5879,14 +5098,13 @@ mod layout_invariant_tests {
     }
 
     #[test]
-    // FIXME: failing :(
-    #[ignore = "FIXME"]
     fn baselines_are_consistent_per_line_kind() {
         for text in SAMPLES {
             for width in WIDTHS {
                 let widget = composer(text, width);
                 widget.with_layout(|layout| {
-                    let mut by_kind: HashMap<u32, f32> = HashMap::new();
+                    let mut by_kind: HashMap<(u32, cosmic_text::fontdb::ID), f32> =
+                        HashMap::new();
                     for run in layout.full.layout_runs() {
                         let Some(first) = run.glyphs.first() else {
                             continue;
@@ -5903,7 +5121,7 @@ mod layout_invariant_tests {
                             .iter()
                             .all(|g| g.font_size == first.font_size && g.font_id == first.font_id)
                         {
-                            let kind = first.font_size.to_bits();
+                            let kind = (first.font_size.to_bits(), first.font_id);
                             let seen = *by_kind.entry(kind).or_insert(baseline);
                             assert!(
                                 (seen - baseline).abs() < 0.01,
@@ -5926,30 +5144,19 @@ mod layout_invariant_tests {
                 for pos in stops(&widget) {
                     widget.cursor = pos;
                     let (x, top, h) = widget.caret_geometry();
-                    assert_eq!(
-                        h,
-                        LINE,
-                        "caret height at {pos} ({})",
-                        label(text, width)
-                    );
-                    let hit =
-                        widget.cursor_index_for_local_point(x, top + h / 2.0);
+                    assert_eq!(h, LINE, "caret height at {pos} ({})", label(text, width));
+                    let hit = widget.cursor_index_for_local_point(x, top + h / 2.0);
                     let same_spot = widget.with_layout(|layout| {
                         let map = layout.map.as_ref().unwrap();
-                        let (a, b) =
-                            (map.cursor(hit, false), map.cursor(pos, false));
+                        let (a, b) = (map.cursor(hit, false), map.cursor(pos, false));
 
                         let bidi = layout.full.layout_runs().any(|r| {
-                            r.line_i == b.line
-                                && r.glyphs
-                                    .iter()
-                                    .any(|g| g.level.is_rtl())
+                            r.line_i == b.line && r.glyphs.iter().any(|g| g.level.is_rtl())
                         });
                         if bidi {
                             a.line == b.line
                         } else {
-                            map.to_layout(hit, false)
-                                == map.to_layout(pos, false)
+                            map.to_layout(hit, false) == map.to_layout(pos, false)
                         }
                     });
                     assert!(
@@ -6005,9 +5212,10 @@ mod layout_invariant_tests {
                     let ok = widget.with_layout(|layout| {
                         let map = layout.map.as_ref().unwrap();
                         let line = map.cursor(pos, false).line;
-                        layout.full.layout_runs().any(|run| {
-                            run.line_i == line && run.line_top == top
-                        })
+                        layout
+                            .full
+                            .layout_runs()
+                            .any(|run| run.line_i == line && run.line_top == top)
                     });
                     assert!(
                         ok,
@@ -6035,19 +5243,13 @@ mod layout_invariant_tests {
                     let runs: Vec<_> = layout.full.layout_runs().collect();
                     let last_line = runs.last().map_or(0, |r| r.line_i);
                     for run in &runs {
-                        let row: Vec<_> = rects
-                            .iter()
-                            .filter(|r| r.1 == run.line_top)
-                            .collect();
+                        let row: Vec<_> = rects.iter().filter(|r| r.1 == run.line_top).collect();
                         assert!(
                             row.iter().all(|r| r.3 == LINE),
                             "rect height ({})",
                             label(text, width)
                         );
-                        let left = row
-                            .iter()
-                            .map(|r| r.0)
-                            .fold(f32::INFINITY, f32::min);
+                        let left = row.iter().map(|r| r.0).fold(f32::INFINITY, f32::min);
                         let right = row
                             .iter()
                             .map(|r| r.0 + r.2)
@@ -6072,8 +5274,7 @@ mod layout_invariant_tests {
                         if !run.rtl
                             && run.line_i < last_line
                             && runs
-                                .iter()
-                                .rfind(|r| r.line_i == run.line_i)
+                                .iter().rfind(|r| r.line_i == run.line_i)
                                 .is_some_and(|r| r.line_top == run.line_top)
                         {
                             assert!(
@@ -6102,9 +5303,7 @@ mod layout_invariant_tests {
         assert_eq!(widget.text, "```rust\nfn main() {}\n```\ndone\nx");
         let blocks = markdown::composer_code_blocks(&widget.text);
         assert_eq!(blocks[0].lang.as_deref(), Some("rust"));
-        widget.with_layout(|layout| {
-            assert_eq!(layout.full.layout_runs().count(), 5);
-        });
+        widget.with_layout(|layout| assert_eq!(layout.full.layout_runs().count(), 5));
     }
 
     #[test]
@@ -6138,25 +5337,13 @@ mod layout_invariant_tests {
             rect,
         );
         assert_eq!(
-            widget.handle_event(
-                &UiEvent::MouseMoved { x: 300.0, y: 120.0 },
-                rect
-            ),
+            widget.handle_event(&UiEvent::MouseMoved { x: 300.0, y: 120.0 }, rect),
             EventResult::Handled
         );
-        assert!(
-            !widget.relayout_after(&UiEvent::MouseMoved { x: 300.0, y: 120.0 })
-        );
-        assert!(
-            widget
-                .selection_range()
-                .is_some_and(|r| !r.is_empty())
-        );
+        assert!(!widget.relayout_after(&UiEvent::MouseMoved { x: 300.0, y: 120.0 }));
+        assert!(widget.selection_range().is_some_and(|r| !r.is_empty()));
         assert_eq!(
-            widget.handle_event(
-                &UiEvent::MouseMoved { x: 300.4, y: 120.0 },
-                rect
-            ),
+            widget.handle_event(&UiEvent::MouseMoved { x: 300.4, y: 120.0 }, rect),
             EventResult::Ignored
         );
     }

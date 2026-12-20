@@ -1,32 +1,13 @@
+use requiem_ui::app;
+use requiem_ui::components::div;
+use requiem_ui::event::{CursorIcon, EventResult, MouseButton, UiEvent};
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Signal, signal};
+use requiem_ui::style::ComputedStyle;
+use requiem_ui::widget::anim::ColorTransition;
+use requiem_ui::widget::{AbsoluteRect, Widget};
+use skia_safe::{Canvas, Color, Paint, Rect};
 use std::time::Duration;
-
-use requiem_ui::{
-    app,
-    components::div,
-    event::{
-        CursorIcon,
-        EventResult,
-        MouseButton,
-        UiEvent,
-    },
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-        anim::ColorTransition,
-    },
-};
-use skia_safe::{
-    Canvas,
-    Color,
-    Paint,
-    Rect,
-};
 
 pub const MIN_WIDTH: f32 = 240.0;
 
@@ -48,9 +29,8 @@ pub fn panel_style() -> Signal<String> {
     PANEL_STYLE.with(Clone::clone)
 }
 
-#[must_use]
 pub fn width() -> f32 {
-    WIDTH.with(Signal::peek)
+    WIDTH.with(|w| w.peek())
 }
 
 fn set_width(width: f32) {
@@ -71,17 +51,10 @@ struct ResizeHandle {
 }
 
 impl Widget for ResizeHandle {
-    fn paint(
-        &self,
-        canvas: &Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
-        let color = self.fade.animate(
-            style
-                .background
-                .unwrap_or(Color::TRANSPARENT),
-        );
+    fn paint(&self, canvas: &Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
+        let color = self
+            .fade
+            .animate(style.background.unwrap_or(Color::TRANSPARENT));
         if color.a() > 0 {
             let mut paint = Paint::default();
             paint.set_color(color);
@@ -92,11 +65,7 @@ impl Widget for ResizeHandle {
         }
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UiEvent,
-        _rect: AbsoluteRect,
-    ) -> EventResult {
+    fn handle_event(&mut self, event: &UiEvent, _rect: AbsoluteRect) -> EventResult {
         match *event {
             UiEvent::MouseDown {
                 x,
@@ -110,9 +79,7 @@ impl Widget for ResizeHandle {
             UiEvent::MouseMoved { x, .. } if self.dragging => {
                 let max = (app::current_window_size().0 - 72.0 - 400.0)
                     .clamp(MIN_WIDTH, MAX_WIDTH);
-                set_width(
-                    (self.start.1 + (x - self.start.0)).clamp(MIN_WIDTH, max),
-                );
+                set_width((self.start.1 + (x - self.start.0)).clamp(MIN_WIDTH, max));
                 EventResult::Handled
             }
             UiEvent::MouseUp { .. } if self.dragging => {
@@ -132,7 +99,6 @@ impl Widget for ResizeHandle {
     }
 }
 
-#[must_use]
 pub fn handle() -> Node {
     Node::new(
         "div",
@@ -145,7 +111,6 @@ pub fn handle() -> Node {
     .class(super::classes::sidebar_resize::HANDLE)
 }
 
-#[must_use]
 pub fn container() -> Node {
     div()
         .class(super::classes::channel_sidebar::CHANNEL_SIDEBAR)

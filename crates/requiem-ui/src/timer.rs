@@ -1,13 +1,5 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    time::{
-        Duration,
-        Instant,
-    },
-};
+use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
 struct Pending {
     id: u64,
@@ -23,17 +15,11 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimeoutHandle(u64);
 
-pub fn set_timeout(
-    delay: Duration,
-    callback: impl FnOnce() + 'static,
-) -> TimeoutHandle {
+pub fn set_timeout(delay: Duration, callback: impl FnOnce() + 'static) -> TimeoutHandle {
     set_deadline(Instant::now() + delay, callback)
 }
 
-pub fn set_deadline(
-    deadline: Instant,
-    callback: impl FnOnce() + 'static,
-) -> TimeoutHandle {
+pub fn set_deadline(deadline: Instant, callback: impl FnOnce() + 'static) -> TimeoutHandle {
     let id = NEXT_ID.with(|n| {
         let id = n.get();
         n.set(id + 1);
@@ -44,32 +30,24 @@ pub fn set_deadline(
             id,
             deadline,
             callback: Box::new(callback),
-        });
+        })
     });
     TimeoutHandle(id)
 }
 
-pub fn request_animation_frame(
-    callback: impl FnOnce() + 'static
-) -> TimeoutHandle {
+pub fn request_animation_frame(callback: impl FnOnce() + 'static) -> TimeoutHandle {
     set_timeout(Duration::ZERO, callback)
 }
 
 pub fn clear_timeout(handle: TimeoutHandle) {
-    QUEUE.with(|q| {
-        q.borrow_mut()
-            .retain(|p| p.id != handle.0);
-    });
+    QUEUE.with(|q| q.borrow_mut().retain(|p| p.id != handle.0));
 }
 
-#[must_use]
 pub fn run_due() -> bool {
     let now = Instant::now();
     let mut due: Vec<Pending> = QUEUE.with(|q| {
         let mut q = q.borrow_mut();
-        let (due, rest): (Vec<_>, Vec<_>) = q
-            .drain(..)
-            .partition(|p| p.deadline <= now);
+        let (due, rest): (Vec<_>, Vec<_>) = q.drain(..).partition(|p| p.deadline <= now);
         *q = rest;
         due
     });
@@ -82,19 +60,13 @@ pub fn run_due() -> bool {
 }
 
 pub(crate) fn next_deadline() -> Option<Instant> {
-    QUEUE.with(|q| {
-        q.borrow()
-            .iter()
-            .map(|p| p.deadline)
-            .min()
-    })
+    QUEUE.with(|q| q.borrow().iter().map(|p| p.deadline).min())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
-
     use super::*;
+    use std::rc::Rc;
 
     #[test]
     fn runs_only_due_and_respects_clear() {
@@ -102,8 +74,7 @@ mod tests {
         let h = hits.clone();
         set_timeout(Duration::ZERO, move || h.set(h.get() + 1));
         let h = hits.clone();
-        let cancelled =
-            set_timeout(Duration::ZERO, move || h.set(h.get() + 10));
+        let cancelled = set_timeout(Duration::ZERO, move || h.set(h.get() + 10));
         let h = hits.clone();
         set_timeout(Duration::from_secs(3600), move || h.set(h.get() + 100));
         clear_timeout(cancelled);

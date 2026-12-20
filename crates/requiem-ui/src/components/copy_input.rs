@@ -1,38 +1,20 @@
-use std::{
-    cell::Cell,
-    rc::Rc,
-    time::Duration,
-};
+use crate::classes::copy_input as cls;
+use crate::clipboard;
+use crate::font_system;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
 
-use super::{
-    button::{
-        ButtonProps,
-        ButtonVariant,
-    },
-    container::div,
-    text::TextProps,
-};
-use crate::{
-    classes::copy_input as cls,
-    clipboard,
-    colors::{
-        INPUT_PLACEHOLDER,
-        TEXT_DEFAULT,
-    },
-    font_system,
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-    timer::{
-        TimeoutHandle,
-        clear_timeout,
-        set_timeout,
-    },
-    typography::TextVariant,
-    widget::primitives::TextInputWidget,
-};
+use crate::colors::{INPUT_PLACEHOLDER, TEXT_DEFAULT};
+use crate::node::Node;
+use crate::signal::{Signal, signal};
+use crate::timer::{TimeoutHandle, clear_timeout, set_timeout};
+use crate::typography::TextVariant;
+use crate::widget::primitives::TextInputWidget;
+
+use super::button::{ButtonProps, ButtonVariant};
+use super::container::div;
+use super::text::TextProps;
 
 const COPIED_FOR: Duration = Duration::from_millis(1000);
 
@@ -53,31 +35,21 @@ impl CopyInputProps {
         }
     }
 
-    #[must_use]
-    pub fn on_copy(
-        mut self,
-        f: impl Fn(&str) + 'static,
-    ) -> Self {
+    pub fn on_copy(mut self, f: impl Fn(&str) + 'static) -> Self {
         self.on_copy = Some(Rc::new(f));
         self
     }
 
-    #[must_use]
-    pub const fn disabled(
-        mut self,
-        disabled: bool,
-    ) -> Self {
+    pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         copy_input(self)
     }
 }
 
-#[must_use]
 pub fn copy_input(props: CopyInputProps) -> Node {
     let copied: Signal<bool> = signal(false);
     let timer: Rc<Cell<Option<TimeoutHandle>>> = Rc::new(Cell::new(None));
@@ -96,7 +68,7 @@ pub fn copy_input(props: CopyInputProps) -> Node {
             TEXT_DEFAULT,
             INPUT_PLACEHOLDER,
             fonts.font_system.clone(),
-            fonts.glyph_cache,
+            fonts.glyph_cache.clone(),
             false,
         )
         .with_read_only()
@@ -136,9 +108,7 @@ pub fn copy_input(props: CopyInputProps) -> Node {
                     clear_timeout(previous);
                 }
                 let reset = copied.clone();
-                timer.set(Some(set_timeout(COPIED_FOR, move || {
-                    reset.set(false);
-                })));
+                timer.set(Some(set_timeout(COPIED_FOR, move || reset.set(false))));
                 if let Some(hook) = &copy_hook {
                     hook(&copy_value);
                 }

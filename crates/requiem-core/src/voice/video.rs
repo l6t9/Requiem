@@ -1,47 +1,31 @@
-use std::{
-    collections::{
-        HashMap,
-        hash_map::Entry,
-    },
-    mem,
-    sync::mpsc,
-    thread,
-    thread::Builder,
-    time::{
-        Duration,
-        Instant,
-    },
-};
-
-use ffmpeg_next::{
-    Rational,
-    codec::{
-        Id,
-        context::Context,
-        decoder,
-        encoder,
-    },
-    error,
-    format::Pixel,
-    frame::Video as VideoFrame,
-    packet::Packet,
-    software::scaling::{
-        Context as ScaleCtx,
-        flag::Flags,
-    },
-};
-use tokio::sync::{
-    mpsc as sync_mpsc,
-    mpsc::UnboundedReceiver,
-};
-
+use std::collections::HashMap;
 use crate::utils::voice_settings;
+use ffmpeg_next::codec::Id;
+use ffmpeg_next::error;
+use std::collections::hash_map::Entry;
+use std::mem;
+use std::sync::mpsc;
+use std::thread::Builder;
+use std::thread;
+use std::time::Duration;
+use std::time::Instant;
+use tokio::sync::mpsc as sync_mpsc;
+
+use tokio::sync::mpsc::UnboundedReceiver;
+
+use ffmpeg_next::Rational;
+use ffmpeg_next::codec::context::Context;
+use ffmpeg_next::codec::{decoder, encoder};
+use ffmpeg_next::format::Pixel;
+use ffmpeg_next::frame::Video as VideoFrame;
+use ffmpeg_next::packet::Packet;
+use ffmpeg_next::software::scaling::Context as ScaleCtx;
+use ffmpeg_next::software::scaling::flag::Flags;
 
 pub const VP8_PAYLOAD_TYPE: u8 = 103;
 
 const VP8_MAX_PAYLOAD: usize = 1100;
 
-#[must_use]
 pub fn packetize_vp8(frame: &[u8]) -> Vec<Vec<u8>> {
     frame
         .chunks(VP8_MAX_PAYLOAD)
@@ -83,12 +67,7 @@ pub struct Vp8Depacketizer {
 }
 
 impl Vp8Depacketizer {
-    pub fn push(
-        &mut self,
-        seq: u16,
-        marker: bool,
-        payload: &[u8],
-    ) -> Option<Vec<u8>> {
+    pub fn push(&mut self, seq: u16, marker: bool, payload: &[u8]) -> Option<Vec<u8>> {
         let (start, data) = strip_vp8_descriptor(payload)?;
         if start {
             self.frame.clear();
@@ -134,11 +113,7 @@ impl Vp8Decoder {
             .send_packet(&Packet::copy(vp8))
             .map_err(|e| e.to_string())?;
         let mut yuv = VideoFrame::empty();
-        if self
-            .decoder
-            .receive_frame(&mut yuv)
-            .is_err()
-        {
+        if self.decoder.receive_frame(&mut yuv).is_err() {
             return Ok(None);
         }
         let (w, h) = (yuv.width(), yuv.height());
@@ -147,16 +122,8 @@ impl Vp8Decoder {
             .as_ref()
             .is_none_or(|(_, sw, sh)| (*sw, *sh) != (w, h))
         {
-            let scaler = ScaleCtx::get(
-                yuv.format(),
-                w,
-                h,
-                Pixel::RGBA,
-                w,
-                h,
-                Flags::BILINEAR,
-            )
-            .map_err(|e| e.to_string())?;
+            let scaler = ScaleCtx::get(yuv.format(), w, h, Pixel::RGBA, w, h, Flags::BILINEAR)
+                .map_err(|e| e.to_string())?;
             self.scaler = Some((scaler, w, h));
         }
         let mut rgba = VideoFrame::empty();
@@ -180,13 +147,13 @@ impl Vp8Decoder {
     }
 }
 
-#[must_use]
 pub fn spawn_decoder() -> mpsc::Sender<(u64, Vec<u8>)> {
     let (tx, rx) = mpsc::channel::<(u64, Vec<u8>)>();
     let spawned = Builder::new()
         .name("video-decode".into())
         .spawn(move || {
-            let mut decoders: HashMap<u64, Vp8Decoder> = HashMap::new();
+            let mut decoders: HashMap<u64, Vp8Decoder> =
+                HashMap::new();
             while let Ok((user_id, vp8)) = rx.recv() {
                 let decoder = match decoders.entry(user_id) {
                     Entry::Occupied(e) => e.into_mut(),
@@ -212,29 +179,18 @@ pub fn spawn_decoder() -> mpsc::Sender<(u64, Vec<u8>)> {
 }
 
 pub mod frames {
-    use std::{
-        collections::HashMap,
-        sync::{
-            Arc,
-            atomic::{
-                AtomicU64,
-                Ordering,
-            },
-        },
-    };
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     use parking_lot::Mutex;
 
     use super::super::capture::preview::PreviewFrame;
 
-    static LATEST: Mutex<Option<HashMap<u64, (u64, Arc<PreviewFrame>)>>> =
-        Mutex::new(None);
+    static LATEST: Mutex<Option<HashMap<u64, (u64, Arc<PreviewFrame>)>>> = Mutex::new(None);
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-    pub fn publish(
-        user_id: u64,
-        frame: PreviewFrame,
-    ) {
+    pub fn publish(user_id: u64, frame: PreviewFrame) {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         LATEST
             .lock()
@@ -243,11 +199,7 @@ pub mod frames {
     }
 
     pub fn latest(user_id: u64) -> Option<(u64, Arc<PreviewFrame>)> {
-        LATEST
-            .lock()
-            .as_ref()?
-            .get(&user_id)
-            .cloned()
+        LATEST.lock().as_ref()?.get(&user_id).cloned()
     }
 
     pub fn clear(user_id: u64) {
@@ -265,8 +217,7 @@ pub const FRAME_RATE: u32 = 30;
 
 const RTP_TS_PER_FRAME: u32 = 90_000 / FRAME_RATE;
 
-const FRAME_DURATION: Duration =
-    Duration::from_millis(1000 / FRAME_RATE as u64);
+const FRAME_DURATION: Duration = Duration::from_millis(1000 / FRAME_RATE as u64);
 
 pub struct Vp8Encoder {
     encoder: encoder::video::Encoder,
@@ -280,12 +231,8 @@ pub struct Vp8Encoder {
 }
 
 impl Vp8Encoder {
-    pub fn new(
-        width: u32,
-        height: u32,
-    ) -> Result<Self, String> {
-        let codec = encoder::find_by_name("libvpx")
-            .ok_or("libvpx encoder not found")?;
+    pub fn new(width: u32, height: u32) -> Result<Self, String> {
+        let codec = encoder::find_by_name("libvpx").ok_or("libvpx encoder not found")?;
         let mut ctx = Context::new_with_codec(codec);
         ctx.set_time_base(Rational::new(1, FRAME_RATE as i32));
 
@@ -298,9 +245,7 @@ impl Vp8Encoder {
         video.set_format(Pixel::YUV420P);
         video.set_gop(FRAME_RATE * 4);
         video.set_max_b_frames(0);
-        let encoder = video
-            .open()
-            .map_err(|e| e.to_string())?;
+        let encoder = video.open().map_err(|e| e.to_string())?;
 
         let scaler = ScaleCtx::get(
             Pixel::RGB24,
@@ -324,20 +269,15 @@ impl Vp8Encoder {
         })
     }
 
-    #[must_use]
-    pub const fn width(&self) -> u32 {
+    pub fn width(&self) -> u32 {
         self.width
     }
 
-    #[must_use]
-    pub const fn height(&self) -> u32 {
+    pub fn height(&self) -> u32 {
         self.height
     }
 
-    pub fn encode(
-        &mut self,
-        rgb: &[u8],
-    ) -> Result<Option<Vec<u8>>, String> {
+    pub fn encode(&mut self, rgb: &[u8]) -> Result<Option<Vec<u8>>, String> {
         let expected = self.row_bytes * self.height as usize;
         if rgb.len() < expected {
             return Err(format!(
@@ -348,10 +288,7 @@ impl Vp8Encoder {
 
         let stride = self.rgb_frame.stride(0);
         let data = self.rgb_frame.data_mut(0);
-        for (row, src) in rgb[..expected]
-            .chunks_exact(self.row_bytes)
-            .enumerate()
-        {
+        for (row, src) in rgb[..expected].chunks_exact(self.row_bytes).enumerate() {
             let start = row * stride;
             data[start..start + self.row_bytes].copy_from_slice(src);
         }
@@ -367,15 +304,8 @@ impl Vp8Encoder {
 
         let mut packet = Packet::empty();
         match self.encoder.receive_packet(&mut packet) {
-            Ok(()) => Ok(Some(
-                packet
-                    .data()
-                    .unwrap_or_default()
-                    .to_vec(),
-            )),
-            Err(ffmpeg_next::Error::Other { errno })
-                if errno == error::EAGAIN =>
-            {
+            Ok(()) => Ok(Some(packet.data().unwrap_or_default().to_vec())),
+            Err(ffmpeg_next::Error::Other { errno }) if errno == error::EAGAIN => {
                 Ok(None)
             }
             Err(e) => Err(e.to_string()),
@@ -387,14 +317,9 @@ pub fn spawn_camera() -> Option<UnboundedReceiver<(Vec<u8>, u32)>> {
     spawn_source("camera-capture", super::capture::CameraSource::open, None)
 }
 
-#[must_use]
-pub fn spawn_camera_with_self_view(
-    self_view: u64
-) -> Option<UnboundedReceiver<(Vec<u8>, u32)>> {
+pub fn spawn_camera_with_self_view(self_view: u64) -> Option<UnboundedReceiver<(Vec<u8>, u32)>> {
     let open = || {
-        super::capture::CameraSource::open_named(
-            voice_settings::get().video_device,
-        )
+        super::capture::CameraSource::open_named(voice_settings::get().video_device)
     };
     spawn_source("camera-capture", open, Some(self_view))
 }
@@ -427,10 +352,7 @@ fn spawn_source<F: super::capture::FrameSource + 'static>(
                     return;
                 }
             };
-            let mut encoder = match Vp8Encoder::new(
-                first.width.max(2),
-                first.height.max(2),
-            ) {
+            let mut encoder = match Vp8Encoder::new(first.width.max(2), first.height.max(2)) {
                 Ok(e) => e,
                 Err(e) => {
                     log::warn!("voice: {name} encoder: {e}");
@@ -510,11 +432,7 @@ mod tests {
         let mut depacketizer = Vp8Depacketizer::default();
         let mut out = None;
         for (i, payload) in packets.iter().enumerate() {
-            out = depacketizer.push(
-                10 + i as u16,
-                i == packets.len() - 1,
-                payload,
-            );
+            out = depacketizer.push(10 + i as u16, i == packets.len() - 1, payload);
         }
         assert_eq!(out, Some(frame));
 
@@ -526,15 +444,9 @@ mod tests {
     #[test]
     fn decodes_what_the_encoder_made() {
         let mut enc = Vp8Encoder::new(64, 48).expect("libvpx encoder");
-        let vp8 = enc
-            .encode(&vec![0x40u8; 64 * 48 * 3])
-            .unwrap()
-            .unwrap();
+        let vp8 = enc.encode(&vec![0x40u8; 64 * 48 * 3]).unwrap().unwrap();
         let mut dec = Vp8Decoder::new().expect("vp8 decoder");
-        let frame = dec
-            .decode(&vp8)
-            .unwrap()
-            .expect("a frame");
+        let frame = dec.decode(&vp8).unwrap().expect("a frame");
         assert_eq!((frame.width, frame.height), (64, 48));
         assert_eq!(frame.rgba.len(), 64 * 48 * 4);
     }

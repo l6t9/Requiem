@@ -1,18 +1,11 @@
-use std::{
-    io,
-    mem,
-};
-
 use serde_json::Value;
+use std::io;
+use std::mem;
 use wreq::ws::message::Message as WsMessage;
-use zstd::stream::{
-    raw,
-    raw::{
-        InBuffer,
-        Operation,
-        OutBuffer,
-    },
-};
+use zstd::stream::raw::InBuffer;
+use zstd::stream::raw::Operation;
+use zstd::stream::raw::OutBuffer;
+use zstd::stream::raw;
 
 use super::etf;
 
@@ -40,28 +33,23 @@ enum Compression {
     Zlib(Box<flate2::Decompress>, Vec<u8>),
 }
 
-const ZLIB_SUFFIX: [u8; 4] = [0x00, 0x00, 0xFF, 0xFF];
+const ZLIB_SUFFIX: [u8; 4] = [0x00, 0x00, 0xff, 0xff];
 
 impl Codec {
-    #[must_use]
     pub fn for_url(url: &str) -> Self {
-        let query = url
-            .split_once('?')
-            .map_or("", |(_, q)| q);
+        let query = url.split_once('?').map_or("", |(_, q)| q);
         let param = |name: &str| {
-            query.split('&').find_map(|pair| {
-                pair.strip_prefix(name)?
-                    .strip_prefix('=')
-            })
+            query
+                .split('&')
+                .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
         };
         let compression = match param("compress") {
             Some("zstd-stream") => {
                 Compression::Zstd(raw::Decoder::new().expect("zstd decoder"))
             }
-            Some("zlib-stream") => Compression::Zlib(
-                Box::new(flate2::Decompress::new(true)),
-                Vec::new(),
-            ),
+            Some("zlib-stream") => {
+                Compression::Zlib(Box::new(flate2::Decompress::new(true)), Vec::new())
+            }
             _ => Compression::None,
         };
         Self {
@@ -70,11 +58,7 @@ impl Codec {
         }
     }
 
-    #[must_use]
-    pub fn encode(
-        &self,
-        payload: &Value,
-    ) -> WsMessage {
+    pub fn encode(&self, payload: &Value) -> WsMessage {
         if self.etf {
             WsMessage::binary(etf::encode(payload))
         } else {
@@ -82,10 +66,7 @@ impl Codec {
         }
     }
 
-    pub fn decode(
-        &mut self,
-        message: WsMessage,
-    ) -> Result<Option<String>, CodecError> {
+    pub fn decode(&mut self, message: WsMessage) -> Result<Option<String>, CodecError> {
         match message {
             WsMessage::Text(text) => Ok(Some(text.as_str().to_string())),
             WsMessage::Binary(bytes) => {
@@ -128,11 +109,7 @@ fn inflate(
             return Ok(out);
         }
         out.reserve(16 * 1024);
-        inflater.decompress_vec(
-            &input[consumed..],
-            &mut out,
-            flate2::FlushDecompress::Sync,
-        )?;
+        inflater.decompress_vec(&input[consumed..], &mut out, flate2::FlushDecompress::Sync)?;
         let consumed = (inflater.total_in() - start) as usize;
         if consumed >= input.len() && out.capacity() > out.len() {
             return Ok(out);
@@ -162,10 +139,8 @@ fn decompress(
 #[cfg(test)]
 mod tests {
     use std::io::Write;
-
-    use serde_json::json;
-
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn the_url_chooses_the_wire_format() {
@@ -180,10 +155,7 @@ mod tests {
         let plain = Codec::for_url("wss://example.org/?v=9&encoding=json");
         assert!(!plain.etf && matches!(plain.compression, Compression::None));
         assert!(matches!(
-            Codec::for_url(
-                "wss://example.org/?encoding=json&v=9&compress=zlib-stream"
-            )
-            .compression,
+            Codec::for_url("wss://example.org/?encoding=json&v=9&compress=zlib-stream").compression,
             Compression::Zlib(..)
         ));
         assert!(!Codec::for_url("wss://example.org").etf);
@@ -204,29 +176,22 @@ mod tests {
 
     #[test]
     fn a_zstd_stream_of_etf_frames_decodes_frame_by_frame() {
-        let mut encoder =
-            zstd::stream::write::Encoder::new(Vec::new(), 3).unwrap();
+        let mut encoder = zstd::stream::write::Encoder::new(Vec::new(), 3).unwrap();
         let mut frames = Vec::new();
         for payload in [
             json!({ "op": 10, "d": { "heartbeat_interval": 41250 } }),
             json!({ "op": 0, "t": "READY", "s": 1, "d": { "session_id": "abc", "users": [] } }),
         ] {
-            encoder
-                .write_all(&etf::encode(&payload))
-                .unwrap();
+            encoder.write_all(&etf::encode(&payload)).unwrap();
             encoder.flush().unwrap();
             frames.push(mem::take(encoder.get_mut()));
         }
-        let mut codec =
-            Codec::for_url("wss://x/?encoding=etf&compress=zstd-stream");
+        let mut codec = Codec::for_url("wss://x/?encoding=etf&compress=zstd-stream");
         for (frame, expected) in frames.into_iter().zip([
             r#"{"op":10,"d":{"heartbeat_interval":41250}}"#,
             r#"{"op":0,"t":"READY","s":1,"d":{"session_id":"abc","users":[]}}"#,
         ]) {
-            let text = codec
-                .decode(WsMessage::binary(frame))
-                .unwrap()
-                .unwrap();
+            let text = codec.decode(WsMessage::binary(frame)).unwrap().unwrap();
             assert_eq!(
                 serde_json::from_str::<Value>(&text).unwrap(),
                 serde_json::from_str::<Value>(expected).unwrap()
@@ -235,10 +200,8 @@ mod tests {
     }
 
     #[test]
-    fn a_zlib_stream_decodes_message_by_message_even_when_a_message_arrives_in_pieces()
-     {
-        let mut compressor =
-            flate2::Compress::new(flate2::Compression::default(), true);
+    fn a_zlib_stream_decodes_message_by_message_even_when_a_message_arrives_in_pieces() {
+        let mut compressor = flate2::Compress::new(flate2::Compression::default(), true);
         let mut messages = Vec::new();
         for payload in [
             json!({ "op": 10, "d": { "heartbeat_interval": 41250 } }),
@@ -247,17 +210,12 @@ mod tests {
             let input = payload.to_string();
             let mut out = Vec::with_capacity(input.len() + 64);
             compressor
-                .compress_vec(
-                    input.as_bytes(),
-                    &mut out,
-                    flate2::FlushCompress::Sync,
-                )
+                .compress_vec(input.as_bytes(), &mut out, flate2::FlushCompress::Sync)
                 .unwrap();
             assert!(out.ends_with(&ZLIB_SUFFIX));
             messages.push((out, payload));
         }
-        let mut codec =
-            Codec::for_url("wss://x/?encoding=json&compress=zlib-stream");
+        let mut codec = Codec::for_url("wss://x/?encoding=json&compress=zlib-stream");
         let (first, first_payload) = &messages[0];
         let text = codec
             .decode(WsMessage::binary(first.clone()))

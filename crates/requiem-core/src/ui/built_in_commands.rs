@@ -1,34 +1,18 @@
-use serde_json::{
-    Value,
-    json,
-};
+use crate::rest::endpoints::users;
+use crate::rest;
+use crate::utils::time;
+use serde_json::{Value, json};
 
-use super::{
-    context_menus::MenuEnv,
-    slash_commands::Invocation,
+use super::context_menus::MenuEnv;
+use super::slash_commands::Invocation;
+use crate::models::application_command::{
+    ApplicationCommand, CommandChoice, CommandEntry, CommandOption, option_type,
 };
-use crate::{
-    models::{
-        Channel,
-        Id,
-        Permissions,
-        application_command::{
-            ApplicationCommand,
-            CommandChoice,
-            CommandEntry,
-            CommandOption,
-            option_type,
-        },
-        id::marker::ApplicationMarker,
-    },
-    rest,
-    rest::endpoints::users,
-    utils::time,
-};
+use crate::models::id::marker::ApplicationMarker;
+use crate::models::{Channel, Id, Permissions};
 
 pub const APPLICATION_ID: Id<ApplicationMarker> = Id::new(u64::MAX);
 
-#[must_use]
 pub fn is_built_in(entry: &CommandEntry) -> bool {
     entry.command.application_id == APPLICATION_ID
 }
@@ -37,12 +21,7 @@ fn text(key: &str) -> String {
     requiem_i18n::text(key)
 }
 
-fn option(
-    command: &str,
-    name: &str,
-    kind: u8,
-    required: bool,
-) -> CommandOption {
+fn option(command: &str, name: &str, kind: u8, required: bool) -> CommandOption {
     CommandOption {
         kind,
         name: name.to_string(),
@@ -61,11 +40,7 @@ fn choices(list: &[(&str, i64)]) -> Vec<CommandChoice> {
         .collect()
 }
 
-fn entry(
-    id: u64,
-    name: &str,
-    options: Vec<CommandOption>,
-) -> CommandEntry {
+fn entry(id: u64, name: &str, options: Vec<CommandOption>) -> CommandEntry {
     let description = text(&format!("built-in-{name}"));
     CommandEntry {
         command: ApplicationCommand {
@@ -83,15 +58,9 @@ fn entry(
     }
 }
 
-#[must_use]
-pub fn entries(
-    env: &MenuEnv,
-    channel: &Channel,
-) -> Vec<CommandEntry> {
+pub fn entries(env: &MenuEnv, channel: &Channel) -> Vec<CommandEntry> {
     let in_guild = channel.guild_id.is_some();
-    let can = |permission: Permissions| {
-        in_guild && env.state.can(channel, permission)
-    };
+    let can = |permission: Permissions| in_guild && env.state.can(channel, permission);
     let text_command = |id: u64, name: &str, required: bool| {
         entry(
             id,
@@ -127,8 +96,7 @@ pub fn entries(
         ));
     }
     if can(Permissions::BAN_MEMBERS) {
-        let mut delete =
-            option("ban", "delete_messages", option_type::INTEGER, true);
+        let mut delete = option("ban", "delete_messages", option_type::INTEGER, true);
         delete.choices = choices(&[
             ("built-in-delete-none", 0),
             ("built-in-delete-hour", 3600),
@@ -149,8 +117,7 @@ pub fn entries(
         ));
     }
     if can(Permissions::MODERATE_MEMBERS) {
-        let mut duration =
-            option("timeout", "duration", option_type::INTEGER, true);
+        let mut duration = option("timeout", "duration", option_type::INTEGER, true);
         duration.choices = choices(&[
             ("built-in-timeout-60-secs", 60),
             ("built-in-timeout-5-mins", 300),
@@ -172,10 +139,7 @@ pub fn entries(
     all
 }
 
-fn string(
-    invocation: &Invocation,
-    name: &str,
-) -> String {
+fn string(invocation: &Invocation, name: &str) -> String {
     invocation
         .values
         .iter()
@@ -184,10 +148,7 @@ fn string(
         .unwrap_or_default()
 }
 
-fn number(
-    invocation: &Invocation,
-    name: &str,
-) -> i64 {
+fn number(invocation: &Invocation, name: &str) -> i64 {
     invocation
         .values
         .iter()
@@ -210,11 +171,7 @@ fn message_for(invocation: &Invocation) -> Option<String> {
     Some(content.trim().to_string())
 }
 
-pub fn run(
-    env: &MenuEnv,
-    channel: &Channel,
-    invocation: &Invocation,
-) {
+pub fn run(env: &MenuEnv, channel: &Channel, invocation: &Invocation) {
     let Some(http) = env.http.clone() else { return };
     let channel_id = channel.id;
     let failure = |key: &str| text(key);
@@ -307,9 +264,8 @@ pub fn run(
                 text("built-in-timed-out"),
                 failure("built-in-timeout-failed"),
                 move || async move {
-                    let until = (chrono::Utc::now()
-                        + chrono::Duration::seconds(seconds))
-                    .to_rfc3339();
+                    let until =
+                        (chrono::Utc::now() + chrono::Duration::seconds(seconds)).to_rfc3339();
                     let body = json!({ "communication_disabled_until": until });
                     http.request_with(
                         "PATCH /guilds/:id/members/:id",
@@ -331,17 +287,10 @@ pub fn run(
 mod tests {
     use super::*;
 
-    fn invocation(
-        name: &str,
-        message: &str,
-    ) -> Invocation {
+    fn invocation(name: &str, message: &str) -> Invocation {
         Invocation {
             entry: entry(u64::MAX, name, Vec::new()),
-            values: vec![(
-                option_type::STRING,
-                "message".to_string(),
-                json!(message),
-            )],
+            values: vec![(option_type::STRING, "message".to_string(), json!(message))],
         }
     }
 

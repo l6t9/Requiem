@@ -1,22 +1,11 @@
-use std::{
-    collections::HashSet,
-    mem,
-    sync::{
-        Mutex,
-        PoisonError,
-        atomic::{
-            AtomicBool,
-            Ordering,
-        },
-    },
-};
-
-use serde_json::{
-    Map,
-    Value,
-    json,
-};
+use std::collections::HashSet;
+use std::mem;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use tokio::sync::mpsc;
+
+use serde_json::{Map, Value, json};
 
 use super::opcodes;
 
@@ -30,20 +19,13 @@ const FRAME_LIMIT: usize = 15_360;
 
 pub type Ranges = Vec<(u32, u32)>;
 
-#[must_use]
 pub fn default_ranges() -> Ranges {
     vec![(0, MINIMUM_RANGE - 1)]
 }
 
-#[must_use]
-pub fn ranges_for_dimensions(
-    y: f32,
-    height: f32,
-    row_height: f32,
-) -> Ranges {
-    let to_index = |n: f32, buffer: i64| -> i64 {
-        ((n / row_height).ceil() as i64 + buffer).max(0)
-    };
+pub fn ranges_for_dimensions(y: f32, height: f32, row_height: f32) -> Ranges {
+    let to_index =
+        |n: f32, buffer: i64| -> i64 { ((n / row_height).ceil() as i64 + buffer).max(0) };
     let mut ranges = Ranges::new();
     let mut push_range = |start: i64| -> i64 {
         let end = start + i64::from(MINIMUM_RANGE) - 1;
@@ -86,68 +68,37 @@ pub struct GuildSubscriptions {
 }
 
 fn ranges_json(ranges: &Ranges) -> Value {
-    Value::Array(
-        ranges
-            .iter()
-            .map(|(a, b)| json!([a, b]))
-            .collect(),
-    )
+    Value::Array(ranges.iter().map(|(a, b)| json!([a, b])).collect())
 }
 
 impl GuildSubscriptions {
-    fn enqueue(
-        &mut self,
-        guild: u64,
-        key: &str,
-        value: Value,
-    ) {
-        let entry = match self
-            .pending
-            .iter()
-            .position(|(g, _)| *g == guild)
-        {
+    fn enqueue(&mut self, guild: u64, key: &str, value: Value) {
+        let entry = match self.pending.iter().position(|(g, _)| *g == guild) {
             Some(i) => &mut self.pending[i].1,
             None => {
                 self.pending.push((guild, Map::new()));
-                &mut self
-                    .pending
-                    .last_mut()
-                    .expect("just pushed")
-                    .1
+                &mut self.pending.last_mut().expect("just pushed").1
             }
         };
         entry.insert(key.to_string(), value);
     }
 
-    fn channels_of(
-        &self,
-        guild: u64,
-    ) -> Option<&Vec<(u64, Ranges)>> {
+    fn channels_of(&self, guild: u64) -> Option<&Vec<(u64, Ranges)>> {
         self.channels
             .iter()
             .find(|(g, _)| *g == guild)
             .map(|(_, c)| c)
     }
 
-    fn channels_json(
-        &self,
-        guild: u64,
-    ) -> Value {
+    fn channels_json(&self, guild: u64) -> Value {
         let mut map = Map::new();
-        for (channel, ranges) in self
-            .channels_of(guild)
-            .into_iter()
-            .flatten()
-        {
+        for (channel, ranges) in self.channels_of(guild).into_iter().flatten() {
             map.insert(channel.to_string(), ranges_json(ranges));
         }
         Value::Object(map)
     }
 
-    pub fn subscribe_to_guild(
-        &mut self,
-        guild: u64,
-    ) {
+    pub fn subscribe_to_guild(&mut self, guild: u64) {
         if self.typing.insert(guild) {
             self.enqueue(guild, "typing", json!(true));
         }
@@ -159,17 +110,8 @@ impl GuildSubscriptions {
         }
     }
 
-    pub fn subscribe_channel(
-        &mut self,
-        guild: u64,
-        channel: u64,
-        ranges: Ranges,
-    ) -> bool {
-        let index = match self
-            .channels
-            .iter()
-            .position(|(g, _)| *g == guild)
-        {
+    pub fn subscribe_channel(&mut self, guild: u64, channel: u64, ranges: Ranges) -> bool {
+        let index = match self.channels.iter().position(|(g, _)| *g == guild) {
             Some(i) => i,
             None => {
                 self.channels.push((guild, Vec::new()));
@@ -196,21 +138,14 @@ impl GuildSubscriptions {
         true
     }
 
-    fn subscribe(
-        &mut self,
-        guild: u64,
-        channel: u64,
-    ) {
+    fn subscribe(&mut self, guild: u64, channel: u64) {
         self.subscribe_to_guild(guild);
         if self.members_visible {
             self.subscribe_channel(guild, channel, default_ranges());
         }
     }
 
-    fn get(
-        &self,
-        guild: u64,
-    ) -> Value {
+    fn get(&self, guild: u64) -> Value {
         json!({
             "typing": self.typing.contains(&guild),
             "threads": self.threads.contains(&guild),
@@ -222,15 +157,10 @@ impl GuildSubscriptions {
         })
     }
 
-    fn clear_without_flushing(
-        &mut self,
-        guild: u64,
-    ) {
+    fn clear_without_flushing(&mut self, guild: u64) {
         self.subscribed.retain(|g| *g != guild);
-        self.pending
-            .retain(|(g, _)| *g != guild);
-        self.channels
-            .retain(|(g, _)| *g != guild);
+        self.pending.retain(|(g, _)| *g != guild);
+        self.channels.retain(|(g, _)| *g != guild);
         self.typing.remove(&guild);
         self.threads.remove(&guild);
         self.activities.remove(&guild);
@@ -251,20 +181,13 @@ impl GuildSubscriptions {
         )
     }
 
-    pub fn select_channel(
-        &mut self,
-        guild: u64,
-        channel: u64,
-    ) -> Vec<Value> {
+    pub fn select_channel(&mut self, guild: u64, channel: u64) -> Vec<Value> {
         self.selected = Some(Selected { guild, channel });
         self.subscribe(guild, channel);
         self.flush()
     }
 
-    pub fn set_members_visible(
-        &mut self,
-        visible: bool,
-    ) -> Vec<Value> {
+    pub fn set_members_visible(&mut self, visible: bool) -> Vec<Value> {
         if self.members_visible == visible {
             return Vec::new();
         }
@@ -278,11 +201,7 @@ impl GuildSubscriptions {
         }
     }
 
-    pub fn member_list_scrolled(
-        &mut self,
-        y: f32,
-        height: f32,
-    ) -> Vec<Value> {
+    pub fn member_list_scrolled(&mut self, y: f32, height: f32) -> Vec<Value> {
         let Some(s) = self.selected else {
             return Vec::new();
         };
@@ -297,10 +216,7 @@ impl GuildSubscriptions {
         self.flush()
     }
 
-    pub fn connection_open(
-        &mut self,
-        fresh: bool,
-    ) -> Vec<Value> {
+    pub fn connection_open(&mut self, fresh: bool) -> Vec<Value> {
         if fresh {
             let keep = self.selected.map(|s| s.guild);
             for guild in self.subscribed.clone() {
@@ -351,9 +267,7 @@ static OUTGOING: Mutex<Option<mpsc::UnboundedSender<Value>>> = Mutex::new(None);
 static ESTABLISHED: AtomicBool = AtomicBool::new(false);
 
 pub fn set_outgoing(tx: mpsc::UnboundedSender<Value>) {
-    *OUTGOING
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some(tx);
+    *OUTGOING.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
 }
 
 pub(crate) fn set_established(up: bool) {
@@ -361,9 +275,7 @@ pub(crate) fn set_established(up: bool) {
 }
 
 fn with<R>(f: impl FnOnce(&mut GuildSubscriptions) -> R) -> R {
-    let mut guard = STATE
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     f(guard.get_or_insert_with(GuildSubscriptions::default))
 }
 
@@ -375,21 +287,14 @@ fn send(frames: Vec<Value>) {
     if frames.is_empty() || !ESTABLISHED.load(Ordering::Relaxed) {
         return;
     }
-    if let Some(tx) = OUTGOING
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-    {
+    if let Some(tx) = OUTGOING.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         for frame in frames {
             let _ = tx.send(frame);
         }
     }
 }
 
-pub fn select_channel(
-    guild: impl Into<u64>,
-    channel: impl Into<u64>,
-) {
+pub fn select_channel(guild: impl Into<u64>, channel: impl Into<u64>) {
     send(with(|s| s.select_channel(guild.into(), channel.into())));
 }
 
@@ -397,10 +302,7 @@ pub fn set_members_visible(visible: bool) {
     send(with(|s| s.set_members_visible(visible)));
 }
 
-pub fn member_list_scrolled(
-    y: f32,
-    height: f32,
-) {
+pub fn member_list_scrolled(y: f32, height: f32) {
     send(with(|s| s.member_list_scrolled(y, height)));
 }
 
@@ -480,8 +382,7 @@ mod tests {
             r#"{"op":37,"d":{"subscriptions":{"1":{"channels":{"2":[[0,99],[100,199]]}}}}}"#
         );
         assert!(
-            s.member_list_scrolled(5000.0, 800.0)
-                .is_empty(),
+            s.member_list_scrolled(5000.0, 800.0).is_empty(),
             "same ranges"
         );
     }
@@ -494,11 +395,7 @@ mod tests {
             s.select_channel(1, channel);
         }
         let last = s.get(1);
-        let keys: Vec<&String> = last["channels"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .collect();
+        let keys: Vec<&String> = last["channels"].as_object().unwrap().keys().collect();
         assert_eq!(keys, ["6", "5", "4", "3", "2"]);
     }
 
@@ -510,10 +407,7 @@ mod tests {
             one(&out),
             r#"{"op":37,"d":{"subscriptions":{"1":{"typing":true,"activities":true,"threads":true}}}}"#
         );
-        assert!(
-            s.member_list_scrolled(0.0, 800.0)
-                .is_empty()
-        );
+        assert!(s.member_list_scrolled(0.0, 800.0).is_empty());
         let shown = s.set_members_visible(true);
         assert_eq!(
             one(&shown),
@@ -541,8 +435,7 @@ mod tests {
         s.select_channel(3, 4);
         let out = s.connection_open(true);
         assert!(
-            out.iter()
-                .all(|f| !f.to_string().contains(r#""1":"#)),
+            out.iter().all(|f| !f.to_string().contains(r#""1":"#)),
             "guild 1 was dropped: {out:?}"
         );
     }
@@ -559,11 +452,9 @@ mod tests {
             .collect();
         let out = frames(guilds);
         assert!(out.len() > 1);
-        assert!(out.iter().all(|f| {
-            f["d"]["subscriptions"]
-                .to_string()
-                .len()
-                < FRAME_LIMIT + 400
-        }));
+        assert!(
+            out.iter()
+                .all(|f| f["d"]["subscriptions"].to_string().len() < FRAME_LIMIT + 400)
+        );
     }
 }

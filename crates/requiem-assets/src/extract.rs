@@ -1,18 +1,8 @@
+use crate::Error;
+use crate::manifest::{Entry, EntryKind, Manifest};
+use crate::resolve::sha256_hex;
+use crate::svg::{self, SvgIcon};
 use std::str;
-
-use crate::{
-    Error,
-    manifest::{
-        Entry,
-        EntryKind,
-        Manifest,
-    },
-    resolve::sha256_hex,
-    svg::{
-        self,
-        SvgIcon,
-    },
-};
 
 pub struct VerifiedChunk<'a> {
     index: u32,
@@ -72,19 +62,14 @@ fn checked_slice<'a>(
     slice(&verify_chunk(manifest, chunk, bytes)?, chunk, start, end)
 }
 
-#[must_use]
-pub const fn chunk_of(entry: &Entry) -> Option<u32> {
+pub fn chunk_of(entry: &Entry) -> Option<u32> {
     match &entry.kind {
-        EntryKind::SvgComponent { chunk, .. }
-        | EntryKind::Text { chunk, .. } => Some(*chunk),
+        EntryKind::SvgComponent { chunk, .. } | EntryKind::Text { chunk, .. } => Some(*chunk),
         EntryKind::File { .. } => None,
     }
 }
 
-pub fn extract_svg_verified(
-    entry: &Entry,
-    chunk: &VerifiedChunk<'_>,
-) -> Result<SvgIcon, Error> {
+pub fn extract_svg_verified(entry: &Entry, chunk: &VerifiedChunk<'_>) -> Result<SvgIcon, Error> {
     let EntryKind::SvgComponent {
         chunk: wanted,
         start,
@@ -100,10 +85,7 @@ pub fn extract_svg_verified(
     svg::summarize(slice(chunk, *wanted, *start, *end)?)
 }
 
-pub fn extract_text_verified(
-    entry: &Entry,
-    chunk: &VerifiedChunk<'_>,
-) -> Result<String, Error> {
+pub fn extract_text_verified(entry: &Entry, chunk: &VerifiedChunk<'_>) -> Result<String, Error> {
     let EntryKind::Text {
         chunk: wanted,
         start,
@@ -143,11 +125,5 @@ pub fn extract_text(
             entry.name
         )));
     };
-    svg::decode_string_literal(checked_slice(
-        manifest,
-        *chunk,
-        chunk_bytes,
-        *start,
-        *end,
-    )?)
+    svg::decode_string_literal(checked_slice(manifest, *chunk, chunk_bytes, *start, *end)?)
 }

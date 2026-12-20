@@ -1,24 +1,10 @@
-use base64::{
-    Engine as _,
-    engine::general_purpose::STANDARD,
-};
-use ed25519_dalek::{
-    Signature,
-    Signer,
-    SigningKey,
-    Verifier,
-};
-use serde::{
-    Deserialize,
-    Serialize,
-    de::DeserializeOwned,
-};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
-use crate::{
-    Error,
-    KeySet,
-    Result,
-};
+use crate::{Error, KeySet, Result};
 
 const DOMAIN: &[u8] = b"requiem/signed/v1\0";
 
@@ -31,12 +17,8 @@ pub struct Signed {
     pub key_id: String,
 }
 
-fn message(
-    kind: &str,
-    payload: &str,
-) -> Vec<u8> {
-    let mut msg =
-        Vec::with_capacity(DOMAIN.len() + kind.len() + 1 + payload.len());
+fn message(kind: &str, payload: &str) -> Vec<u8> {
+    let mut msg = Vec::with_capacity(DOMAIN.len() + kind.len() + 1 + payload.len());
     msg.extend_from_slice(DOMAIN);
     msg.extend_from_slice(kind.as_bytes());
     msg.push(0);
@@ -44,7 +26,6 @@ fn message(
     msg
 }
 
-#[must_use]
 pub fn sign_key_from_seed(seed: &[u8; 32]) -> SigningKey {
     SigningKey::from_bytes(seed)
 }
@@ -56,18 +37,11 @@ impl Signed {
         key_id: &str,
         key: &SigningKey,
     ) -> Result<Self> {
-        let payload = serde_json::to_string(value)
-            .map_err(|e| Error::Malformed(e.to_string()))?;
+        let payload = serde_json::to_string(value).map_err(|e| Error::Malformed(e.to_string()))?;
         Ok(Self::sign_text(kind, payload, key_id, key))
     }
 
-    #[must_use]
-    pub fn sign_text(
-        kind: &str,
-        payload: String,
-        key_id: &str,
-        key: &SigningKey,
-    ) -> Self {
+    pub fn sign_text(kind: &str, payload: String, key_id: &str, key: &SigningKey) -> Self {
         let sig = key.sign(&message(kind, &payload));
         Self {
             kind: kind.to_string(),
@@ -81,16 +55,11 @@ impl Signed {
         serde_json::from_str(text).map_err(|e| Error::Malformed(e.to_string()))
     }
 
-    #[must_use]
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("an envelope serializes")
     }
 
-    pub fn verify(
-        &self,
-        keys: &KeySet,
-        kind: &str,
-    ) -> Result<&str> {
+    pub fn verify(&self, keys: &KeySet, kind: &str) -> Result<&str> {
         if self.kind != kind {
             return Err(Error::WrongKind {
                 expected: kind.to_string(),
@@ -113,12 +82,7 @@ impl Signed {
         Ok(&self.payload)
     }
 
-    pub fn open<T: DeserializeOwned>(
-        &self,
-        keys: &KeySet,
-        kind: &str,
-    ) -> Result<T> {
-        serde_json::from_str(self.verify(keys, kind)?)
-            .map_err(|e| Error::Malformed(e.to_string()))
+    pub fn open<T: DeserializeOwned>(&self, keys: &KeySet, kind: &str) -> Result<T> {
+        serde_json::from_str(self.verify(keys, kind)?).map_err(|e| Error::Malformed(e.to_string()))
     }
 }

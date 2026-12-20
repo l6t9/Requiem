@@ -1,26 +1,14 @@
-use std::{
-    sync::{
-        Mutex,
-        OnceLock,
-    },
-    time,
-    time::SystemTime,
-};
-
+use crate::properties::Platform;
+use crate::properties;
+use crate::rest;
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
+use std::time;
 use tokio::net;
-use wreq::header::{
-    HeaderMap,
-    HeaderName,
-    HeaderValue,
-    OrigHeaderMap,
-};
 
-use crate::{
-    properties,
-    properties::Platform,
-    rest,
-    rest::chromium_headers,
-};
+use wreq::header::{HeaderMap, HeaderName, HeaderValue, OrigHeaderMap};
+
+use crate::rest::chromium_headers;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resource {
@@ -38,12 +26,8 @@ pub enum Resource {
 }
 
 impl Resource {
-    #[must_use]
-    pub fn for_url(url: &str) -> Option<Self> {
-        let path = url
-            .split(['?', '#'])
-            .next()
-            .unwrap_or(url);
+    pub fn for_url(url: &str) -> Option<Resource> {
+        let path = url.split(['?', '#']).next().unwrap_or(url);
         let extension = path
             .rsplit('/')
             .next()?
@@ -51,25 +35,22 @@ impl Resource {
             .1
             .to_ascii_lowercase();
         Some(match extension.as_str() {
-            "js" => Self::Script,
-            "svg" | "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif"
-            | "apng" | "ico" => Self::Image,
-            "mp3" | "ogg" | "wav" | "m4a" | "flac" | "opus" => Self::Audio,
-            "webm" | "mp4" | "mov" => Self::Video,
-            "woff2" | "woff" | "ttf" | "otf" => Self::Font,
+            "js" => Resource::Script,
+            "svg" | "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "apng" | "ico" => {
+                Resource::Image
+            }
+            "mp3" | "ogg" | "wav" | "m4a" | "flac" | "opus" => Resource::Audio,
+            "webm" | "mp4" | "mov" => Resource::Video,
+            "woff2" | "woff" | "ttf" | "otf" => Resource::Font,
             _ => return None,
         })
     }
 
-    #[must_use]
-    pub const fn http2_weight(self) -> u16 {
+    pub fn http2_weight(self) -> u16 {
         match self {
-            Self::Font => 256,
-            Self::Upload => 220,
-            Self::Image
-            | Self::Video
-            | Self::Audio
-            | Self::Script => 147,
+            Resource::Font => 256,
+            Resource::Upload => 220,
+            Resource::Image | Resource::Video | Resource::Audio | Resource::Script => 147,
         }
     }
 }
@@ -104,17 +85,15 @@ pub fn set_route(path: &str) {
 }
 
 pub fn page_url() -> String {
-    let route = ROUTE
-        .lock()
-        .ok()
-        .and_then(|slot| slot.clone());
+    let route = ROUTE.lock().ok().and_then(|slot| slot.clone());
     match route {
         Some(route) => format!("{}{route}", origin()),
         None => {
             let loaded = *LOADED_AT_MS.get_or_init(|| {
                 SystemTime::now()
                     .duration_since(time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_millis())
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0)
             });
             format!("{}/app?_={loaded}", origin())
         }
@@ -139,15 +118,10 @@ pub enum UploadShape {
     Probe,
 }
 
-#[must_use]
-pub fn headers_for(
-    url: &str,
-    resource: Resource,
-) -> (HeaderMap, OrigHeaderMap) {
+pub fn headers_for(url: &str, resource: Resource) -> (HeaderMap, OrigHeaderMap) {
     headers_for_upload(url, resource, UploadShape::Full)
 }
 
-#[must_use]
 pub fn headers_for_upload(
     url: &str,
     resource: Resource,
@@ -169,20 +143,19 @@ pub fn headers_for_upload(
     put("user-agent", &properties::user_agent());
     put("sec-ch-ua", &properties::sec_ch_ua());
     put("sec-ch-ua-mobile", "?0");
-    let (accept, dest, mode, priority): (&str, &str, &str, Option<&str>) =
-        match resource {
-            Resource::Image => (
-                "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-                "image",
-                "no-cors",
-                Some("i"),
-            ),
-            Resource::Video => ("*/*", "video", "no-cors", Some("i")),
-            Resource::Audio => ("*/*", "audio", "no-cors", Some("i")),
-            Resource::Font => ("*/*", "font", "cors", Some("u=0")),
-            Resource::Script => ("*/*", "script", "no-cors", None),
-            Resource::Upload => ("*/*", "empty", "cors", Some("u=1, i")),
-        };
+    let (accept, dest, mode, priority): (&str, &str, &str, Option<&str>) = match resource {
+        Resource::Image => (
+            "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            "image",
+            "no-cors",
+            Some("i"),
+        ),
+        Resource::Video => ("*/*", "video", "no-cors", Some("i")),
+        Resource::Audio => ("*/*", "audio", "no-cors", Some("i")),
+        Resource::Font => ("*/*", "font", "cors", Some("u=0")),
+        Resource::Script => ("*/*", "script", "no-cors", None),
+        Resource::Upload => ("*/*", "empty", "cors", Some("u=1, i")),
+    };
     put("accept", accept);
     put(
         "sec-fetch-site",
@@ -278,12 +251,8 @@ pub fn headers_for_upload(
         "user-agent",
     ]
     .to_vec();
-    let order = chromium_headers::order_parts(
-        &map,
-        &blink_added,
-        &tail,
-        resource == Resource::Upload,
-    );
+    let order =
+        chromium_headers::order_parts(&map, &blink_added, &tail, resource == Resource::Upload);
     let mut orig = OrigHeaderMap::new();
     for name in order {
         orig.insert(name);
@@ -291,7 +260,6 @@ pub fn headers_for_upload(
     (headers, orig)
 }
 
-#[must_use]
 pub fn websocket_handshake() -> (HeaderMap, OrigHeaderMap) {
     let mut headers = HeaderMap::new();
     let mut orig = OrigHeaderMap::new();
@@ -332,16 +300,9 @@ pub fn websocket_handshake() -> (HeaderMap, OrigHeaderMap) {
     (headers, orig)
 }
 
-pub fn get(
-    client: &wreq::Client,
-    url: &str,
-    resource: Resource,
-) -> wreq::RequestBuilder {
+pub fn get(client: &wreq::Client, url: &str, resource: Resource) -> wreq::RequestBuilder {
     let (headers, order) = headers_for(url, resource);
-    client
-        .get(url)
-        .headers(headers)
-        .orig_headers(order)
+    client.get(url).headers(headers).orig_headers(order)
 }
 
 pub fn get_from(
@@ -354,10 +315,7 @@ pub fn get_from(
     if let Ok(value) = HeaderValue::from_str(&format!("bytes={start}-")) {
         headers.insert(HeaderName::from_static("range"), value);
     }
-    client
-        .get(url)
-        .headers(headers)
-        .orig_headers(order)
+    client.get(url).headers(headers).orig_headers(order)
 }
 
 const WARMUP_HOSTS: [&str; 4] = [
@@ -379,11 +337,8 @@ pub fn decorate(
     resource: Resource,
 ) -> wreq::RequestBuilder {
     let (headers, order) = headers_for(url, resource);
-    let builder =
-        builder.emulation(rest::emulation_with_weight(resource.http2_weight()));
-    builder
-        .headers(headers)
-        .orig_headers(order)
+    let builder = builder.emulation(rest::emulation_with_weight(resource.http2_weight()));
+    builder.headers(headers).orig_headers(order)
 }
 
 #[cfg(test)]
@@ -455,9 +410,7 @@ mod tests {
             let (headers, order) = headers_for(url, resource);
             let present: Vec<String> = names(&order)
                 .into_iter()
-                .filter(|n| {
-                    headers.contains_key(n.as_str()) || n == "content-length"
-                })
+                .filter(|n| headers.contains_key(n.as_str()) || n == "content-length")
                 .collect();
             assert_eq!(present, want(kind), "{kind}");
         }
@@ -479,13 +432,10 @@ mod tests {
     #[test]
     fn upload_shapes_differ_in_content_type_and_content_range() {
         set_origin("https://discord.com");
-        let url = "https://discord-attachments-uploads-prd.storage.googleapis.com/attachments/1/2/x.png";
-        let (full, _) =
-            headers_for_upload(url, Resource::Upload, UploadShape::Full);
-        assert!(
-            full.contains_key("content-type")
-                && !full.contains_key("content-range")
-        );
+        let url =
+            "https://discord-attachments-uploads-prd.storage.googleapis.com/attachments/1/2/x.png";
+        let (full, _) = headers_for_upload(url, Resource::Upload, UploadShape::Full);
+        assert!(full.contains_key("content-type") && !full.contains_key("content-range"));
         let (resume, order) = headers_for_upload(
             url,
             Resource::Upload,
@@ -500,8 +450,7 @@ mod tests {
             names(&order).contains(&"content-range".to_string())
                 && names(&order)[0] == "content-length"
         );
-        let (probe, _) =
-            headers_for_upload(url, Resource::Upload, UploadShape::Probe);
+        let (probe, _) = headers_for_upload(url, Resource::Upload, UploadShape::Probe);
         assert_eq!(probe["content-range"], "bytes */*");
         assert!(
             !probe.contains_key("content-type"),

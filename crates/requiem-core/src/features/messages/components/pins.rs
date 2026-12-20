@@ -1,83 +1,42 @@
-use std::{
-    cell::Cell,
-    rc::Rc,
-};
+use crate::models::Permissions;
+use crate::query;
+use crate::rest::endpoints::pins;
+use crate::rest::endpoints;
+use crate::rest;
+use crate::state;
+use crate::ui::author_style;
+use crate::ui::classes::pins as cls;
+use crate::ui::guild_settings;
+use crate::ui::message_confirm;
+use crate::ui::message_list;
+use crate::ui::profile_popout;
+use crate::ui::search;
+use crate::ui;
+use requiem_ui::app;
+use requiem_ui::colors;
+use requiem_ui::components::PopoverProps;
+use requiem_ui::components::TooltipPosition;
+use requiem_ui::components::TooltipProps;
+use requiem_ui::components;
+use requiem_ui::widget::primitives::HoverBoxWidget;
+use std::cell::Cell;
+use std::rc::Rc;
 
-use requiem_ui::{
-    app,
-    colors,
-    components,
-    components::{
-        ButtonProps,
-        ButtonSize,
-        ButtonVariant,
-        MessageTextProps,
-        PopoverProps,
-        ScrollViewProps,
-        TextProps,
-        TextVariant,
-        TooltipPosition,
-        TooltipProps,
-        div,
-        icon,
-        popover_backdrop,
-        scroll_view_with,
-    },
-    icons::{
-        PIN,
-        X_SMALL,
-    },
-    node::Node,
-    signal::{
-        Signal,
-        signal,
-    },
-    widget::{
-        AbsoluteRect,
-        primitives::{
-            HoverBoxWidget,
-            ImageWidget,
-            PulsingEllipsisWidget,
-        },
-    },
+use requiem_ui::components::{
+    ButtonProps, ButtonSize, ButtonVariant, MessageTextProps, ScrollViewProps, TextProps,
+    TextVariant, div, icon, popover_backdrop, scroll_view_with,
 };
+use requiem_ui::node::Node;
+use requiem_ui::signal::{Signal, signal};
+use requiem_ui::widget::AbsoluteRect;
+use requiem_ui::widget::primitives::{ImageWidget, PulsingEllipsisWidget};
 
-use crate::{
-    models::{
-        Channel,
-        Id,
-        Message,
-        Permissions,
-        id::marker::{
-            ChannelMarker,
-            MessageMarker,
-        },
-    },
-    query,
-    rest,
-    rest::{
-        endpoints,
-        endpoints::pins,
-    },
-    state,
-    ui,
-    ui::{
-        TEXT_DEFAULT,
-        TEXT_STRONG,
-        author_style,
-        classes::pins as cls,
-        context_menu::{
-            self as menu,
-            ConfirmRequest,
-        },
-        guild_settings,
-        message_confirm,
-        message_list,
-        profile_popout,
-        search,
-        search::ResultsEnv,
-    },
-};
+use crate::models::id::marker::{ChannelMarker, MessageMarker};
+use crate::models::{Channel, Id, Message};
+use crate::ui::context_menu::{self as menu, ConfirmRequest};
+use crate::ui::search::ResultsEnv;
+use crate::ui::{TEXT_DEFAULT, TEXT_STRONG};
+use requiem_ui::icons::{PIN, X_SMALL};
 
 const WIDTH: f32 = 420.0;
 
@@ -124,17 +83,13 @@ fn open(channel_id: Id<ChannelMarker>) {
     OPEN.with(|o| o.set(Some(channel_id)));
     if let Some(env) = message_confirm::env() {
         let http = env.http.clone();
-        env.queries
-            .mutate(Vec::new(), move || async move {
-                pins::ack(&http, channel_id).await
-            });
+        env.queries.mutate(Vec::new(), move || async move {
+            pins::ack(&http, channel_id).await
+        });
     }
 }
 
-fn fetch(
-    env: &ResultsEnv,
-    channel_id: Id<ChannelMarker>,
-) {
+fn fetch(env: &ResultsEnv, channel_id: Id<ChannelMarker>) {
     let Some(http) = env.http.cloned() else {
         return;
     };
@@ -149,20 +104,13 @@ fn fetch(
         },
         move |result| match result {
             Ok((page, has_more)) => {
-                let ids: Vec<Id<MessageMarker>> = page
-                    .iter()
-                    .map(|pin| pin.message.id)
-                    .collect();
+                let ids: Vec<Id<MessageMarker>> = page.iter().map(|pin| pin.message.id).collect();
                 state
                     .users
                     .observe_messages(page.iter().map(|pin| &pin.message));
 
-                state
-                    .messages
-                    .set_pinned(channel_id, &ids, &[], !has_more);
-                state
-                    .pins
-                    .loaded(channel_id, page, has_more, true);
+                state.messages.set_pinned(channel_id, &ids, &[], !has_more);
+                state.pins.loaded(channel_id, page, has_more, true);
             }
             Err(_) => state.pins.failed(channel_id),
         },
@@ -176,12 +124,7 @@ pub fn build(env: &ResultsEnv) -> Node {
     };
     let channel = ui::find_channel(env.state, channel_id)
         .map(|(_, c)| c)
-        .or_else(|| {
-            env.state
-                .dms
-                .find(channel_id)
-                .map(|dm| dm.as_channel())
-        });
+        .or_else(|| env.state.dms.find(channel_id).map(|dm| dm.as_channel()));
     let Some(channel) = channel else { return layer };
     if env.state.pins.needs_fetch(channel_id) {
         fetch(env, channel_id);
@@ -190,8 +133,7 @@ pub fn build(env: &ResultsEnv) -> Node {
 
     let (window_w, window_h) = app::current_window_size();
     let anchor = ANCHOR.with(Signal::get);
-    let (right_edge, bottom) =
-        (anchor.x + anchor.width, anchor.y + anchor.height);
+    let (right_edge, bottom) = (anchor.x + anchor.width, anchor.y + anchor.height);
     let style = format!(
         "width: {WIDTH}px; max-height: {}px; right: {}px; top: {}px",
         window_h * 0.8,
@@ -221,18 +163,12 @@ pub fn build(env: &ResultsEnv) -> Node {
         .child(header);
     if pins.items.is_empty() {
         if pins.loading || !pins.known {
-            panel = panel.child(
-                div()
-                    .class(cls::LOADING)
-                    .child(Node::new(
-                        "div",
-                        PulsingEllipsisWidget::new(TEXT_DEFAULT, 1.0),
-                    )),
-            );
+            panel = panel.child(div().class(cls::LOADING).child(Node::new(
+                "div",
+                PulsingEllipsisWidget::new(TEXT_DEFAULT, 1.0),
+            )));
         } else {
-            panel = panel
-                .child(empty_state(is_dm))
-                .child(footer(is_dm));
+            panel = panel.child(empty_state(is_dm)).child(footer(is_dm));
         }
     } else {
         panel = panel.child(list(env, &channel, &pins));
@@ -243,11 +179,7 @@ pub fn build(env: &ResultsEnv) -> Node {
         .child(panel)
 }
 
-fn list(
-    env: &ResultsEnv,
-    channel: &Channel,
-    pins: &state::ChannelPins,
-) -> Node {
+fn list(env: &ResultsEnv, channel: &Channel, pins: &state::ChannelPins) -> Node {
     let channel_id = channel.id;
     let hovered = HOVERED.with(Signal::get);
     let mut column = div().class(cls::LIST);
@@ -260,18 +192,13 @@ fn list(
         ));
     }
     if pins.loading {
-        column = column.child(
-            div()
-                .class(cls::LOADING_MORE)
-                .child(Node::new(
-                    "div",
-                    PulsingEllipsisWidget::new(TEXT_DEFAULT, 1.0),
-                )),
-        );
+        column = column.child(div().class(cls::LOADING_MORE).child(Node::new(
+            "div",
+            PulsingEllipsisWidget::new(TEXT_DEFAULT, 1.0),
+        )));
     }
     let more = pins.has_more && !pins.loading;
-    let (state, queries, http) =
-        (env.state.clone(), env.queries.clone(), env.http.cloned());
+    let (state, queries, http) = (env.state.clone(), env.queries.clone(), env.http.cloned());
     let on_scroll = move |offset: f32, max: f32| {
         SCROLL.with(|s| s.set(offset));
         if more && max - offset < LOAD_AHEAD {
@@ -302,11 +229,8 @@ fn load_more(
         return;
     }
     let Some(before) = pins.by_channel.with_untracked(|all| {
-        all.get(&channel_id).and_then(|p| {
-            p.items
-                .last()
-                .map(|pin| pin.pinned_at.clone())
-        })
+        all.get(&channel_id)
+            .and_then(|p| p.items.last().map(|pin| pin.pinned_at.clone()))
     }) else {
         return;
     };
@@ -321,31 +245,19 @@ fn load_more(
         },
         move |result| match result {
             Ok((page, has_more)) => {
-                let ids: Vec<Id<MessageMarker>> = page
-                    .iter()
-                    .map(|pin| pin.message.id)
-                    .collect();
+                let ids: Vec<Id<MessageMarker>> = page.iter().map(|pin| pin.message.id).collect();
                 state
                     .users
                     .observe_messages(page.iter().map(|pin| &pin.message));
-                state
-                    .messages
-                    .set_pinned(channel_id, &ids, &[], false);
-                state
-                    .pins
-                    .loaded(channel_id, page, has_more, false);
+                state.messages.set_pinned(channel_id, &ids, &[], false);
+                state.pins.loaded(channel_id, page, has_more, false);
             }
             Err(_) => state.pins.failed(channel_id),
         },
     );
 }
 
-fn card(
-    env: &ResultsEnv,
-    channel: &Channel,
-    message: &Message,
-    hovered: bool,
-) -> Node {
+fn card(env: &ResultsEnv, channel: &Channel, message: &Message, hovered: bool) -> Node {
     let (channel_id, message_id) = (channel.id, message.id);
     let body = div()
         .class(cls::CARD_MESSAGE)
@@ -366,7 +278,7 @@ fn card(
                 } else if h.peek() == Some(message_id) {
                     h.set(None);
                 }
-            });
+            })
         }),
     )
     .class(cls::CARD)
@@ -399,9 +311,9 @@ fn card(
                 .icon(X_SMALL)
                 .on_click_shift(move |shift: bool| {
                     if shift {
-                        unpin_now(channel_id, message_id);
+                        unpin_now(channel_id, message_id)
                     } else {
-                        confirm_unpin(channel_id, message_id);
+                        confirm_unpin(channel_id, message_id)
                     }
                 })
                 .build();
@@ -435,9 +347,7 @@ fn empty_state(is_dm: bool) -> Node {
     };
     div()
         .class(cls::EMPTY)
-        .child(
-            Node::new("div", ImageWidget::new(image)).class(cls::EMPTY_IMAGE),
-        )
+        .child(Node::new("div", ImageWidget::new(image)).class(cls::EMPTY_IMAGE))
         .child(
             TextProps::styled(text, TextVariant::TEXT_MD_MEDIUM)
                 .color(TEXT_DEFAULT)
@@ -489,15 +399,11 @@ pub fn pin_action(
     }
 }
 
-pub fn confirm_pin(
-    channel_id: Id<ChannelMarker>,
-    message_id: Id<MessageMarker>,
-) {
+pub fn confirm_pin(channel_id: Id<ChannelMarker>, message_id: Id<MessageMarker>) {
     let Some(env) = message_confirm::env() else {
         return;
     };
-    let channel_name =
-        ui::find_channel(&env.state, channel_id).and_then(|(_, c)| c.name);
+    let channel_name = ui::find_channel(&env.state, channel_id).and_then(|(_, c)| c.name);
     let body = match channel_name {
         Some(name) => requiem_i18n::t!("pins-confirm-pin-body", channel = name),
         None => requiem_i18n::t!("pins-confirm-pin-body-dm"),
@@ -514,10 +420,7 @@ pub fn confirm_pin(
     });
 }
 
-pub fn confirm_unpin(
-    channel_id: Id<ChannelMarker>,
-    message_id: Id<MessageMarker>,
-) {
+pub fn confirm_unpin(channel_id: Id<ChannelMarker>, message_id: Id<MessageMarker>) {
     menu::confirm(ConfirmRequest {
         title: requiem_i18n::t!("pins-unpin-message"),
         body: requiem_i18n::t!("pins-confirm-unpin-body"),
@@ -534,10 +437,7 @@ pub fn confirm_unpin(
     });
 }
 
-pub fn pin_now(
-    channel_id: Id<ChannelMarker>,
-    message_id: Id<MessageMarker>,
-) {
+pub fn pin_now(channel_id: Id<ChannelMarker>, message_id: Id<MessageMarker>) {
     let Some(env) = message_confirm::env() else {
         return;
     };
@@ -550,11 +450,9 @@ pub fn pin_now(
                 .map_err(|e| endpoints::error_message(&e))
         },
         move |result| match result {
-            Ok(()) => {
-                state
-                    .messages
-                    .set_pinned(channel_id, &[message_id], &[], false);
-            }
+            Ok(()) => state
+                .messages
+                .set_pinned(channel_id, &[message_id], &[], false),
             Err(message) => menu::notify_failure(&format!(
                 "{} {message}",
                 requiem_i18n::t!("pins-pin-failed")
@@ -563,10 +461,7 @@ pub fn pin_now(
     );
 }
 
-pub fn unpin_now(
-    channel_id: Id<ChannelMarker>,
-    message_id: Id<MessageMarker>,
-) {
+pub fn unpin_now(channel_id: Id<ChannelMarker>, message_id: Id<MessageMarker>) {
     let Some(env) = message_confirm::env() else {
         return;
     };
@@ -580,24 +475,16 @@ pub fn unpin_now(
         },
         move |result| match result {
             Ok(()) => {
-                state.messages.set_pinned(
-                    channel_id,
-                    &[],
-                    &[message_id],
-                    false,
-                );
                 state
-                    .pins
-                    .remove(channel_id, message_id);
+                    .messages
+                    .set_pinned(channel_id, &[], &[message_id], false);
+                state.pins.remove(channel_id, message_id);
             }
-            Err(_) => {
-                menu::notify_failure(&requiem_i18n::t!("pins-unpin-failed"));
-            }
+            Err(_) => menu::notify_failure(&requiem_i18n::t!("pins-unpin-failed")),
         },
     );
 }
 
-#[must_use]
 pub fn system_icon(color: skia_safe::Color) -> Node {
     div()
         .class(cls::SYSTEM_ICON_SLOT)
@@ -618,17 +505,13 @@ pub fn system_body(
     let content = requiem_i18n::t!(
         "pins-system-message",
         user = format!("[{escaped}]({USER})"),
-        message = format!(
-            "[{}]({MESSAGE})",
-            requiem_i18n::t!("pins-system-a-message")
-        ),
+        message = format!("[{}]({MESSAGE})", requiem_i18n::t!("pins-system-a-message")),
         pins = format!(
             "[{}]({PINS})",
             requiem_i18n::t!("pins-system-pinned-messages")
         )
     );
-    let (row_id, author, channel_id) =
-        (message.id, message.author.id, message.channel_id);
+    let (row_id, author, channel_id) = (message.id, message.author.id, message.channel_id);
     let pinned = message
         .message_reference
         .as_ref()
@@ -636,9 +519,7 @@ pub fn system_body(
     let popout = profile_popout.clone();
     let on_link: Rc<dyn Fn(&str, AbsoluteRect)> =
         Rc::new(move |url: &str, link: AbsoluteRect| match url {
-            USER => {
-                profile_popout::toggle_for(row_id, Some(author), link, &popout);
-            }
+            USER => profile_popout::toggle_for(row_id, Some(author), link, &popout),
             MESSAGE => {
                 if let Some(pinned) = pinned {
                     message_list::request_jump(channel_id, pinned);
@@ -660,9 +541,7 @@ pub fn system_body(
         on_link: Some(on_link),
         ..Default::default()
     });
-    let mut body = div()
-        .class(cls::SYSTEM_BODY)
-        .child(text);
+    let mut body = div().class(cls::SYSTEM_BODY).child(text);
     if let Some(time) = message.format_header_timestamp() {
         body = body.child(
             TextProps::styled(time, TextVariant::TEXT_XS_MEDIUM)

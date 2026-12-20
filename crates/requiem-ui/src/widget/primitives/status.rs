@@ -1,19 +1,7 @@
-use skia_safe::{
-    Color,
-    Paint,
-    Path,
-    PathOp,
-    RRect,
-    Rect,
-};
+use skia_safe::{Color, Paint, Path, PathOp, RRect, Rect};
 
-use crate::{
-    style::ComputedStyle,
-    widget::{
-        AbsoluteRect,
-        Widget,
-    },
-};
+use crate::style::ComputedStyle;
+use crate::widget::{AbsoluteRect, Widget};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum PresenceStatus {
@@ -25,7 +13,6 @@ pub enum PresenceStatus {
 }
 
 impl PresenceStatus {
-    #[must_use]
     pub fn from_gateway(status: &str) -> Self {
         match status {
             "online" => Self::Online,
@@ -42,31 +29,22 @@ pub struct StatusIndicatorWidget {
 }
 
 impl StatusIndicatorWidget {
-    #[must_use]
-    pub const fn new(
-        status: PresenceStatus,
-        fallback: Color,
-    ) -> Self {
+    pub fn new(status: PresenceStatus, fallback: Color) -> Self {
         Self { status, fallback }
     }
 }
 
-pub const fn status_dot_color(status: PresenceStatus) -> Color {
+pub fn status_dot_color(status: PresenceStatus) -> Color {
     match status {
-        PresenceStatus::Online => Color::from_rgb(0x45, 0xA3, 0x66),
-        PresenceStatus::Idle => Color::from_rgb(0xFF, 0xC0, 0x4E),
-        PresenceStatus::Dnd => Color::from_rgb(0xDA, 0x3E, 0x44),
-        PresenceStatus::Offline => Color::from_rgb(0x84, 0x85, 0x8D),
+        PresenceStatus::Online => Color::from_rgb(0x45, 0xa3, 0x66),
+        PresenceStatus::Idle => Color::from_rgb(0xff, 0xc0, 0x4e),
+        PresenceStatus::Dnd => Color::from_rgb(0xda, 0x3e, 0x44),
+        PresenceStatus::Offline => Color::from_rgb(0x84, 0x85, 0x8d),
     }
 }
 
 impl Widget for StatusIndicatorWidget {
-    fn paint(
-        &self,
-        canvas: &skia_safe::Canvas,
-        rect: AbsoluteRect,
-        style: &ComputedStyle,
-    ) {
+    fn paint(&self, canvas: &skia_safe::Canvas, rect: AbsoluteRect, style: &ComputedStyle) {
         let size = rect.width.min(rect.height);
         let (x, y) = (
             rect.x + (rect.width - size) / 2.0,
@@ -75,8 +53,8 @@ impl Widget for StatusIndicatorWidget {
         let oval = |cx: f32, cy: f32, r: f32| {
             Path::oval(
                 Rect::from_xywh(
-                    size.mul_add(cx - r, x),
-                    size.mul_add(cy - r, y),
+                    x + size * (cx - r),
+                    y + size * (cy - r),
                     size * r * 2.0,
                     size * r * 2.0,
                 ),
@@ -89,12 +67,8 @@ impl Widget for StatusIndicatorWidget {
             PresenceStatus::Online => None,
             PresenceStatus::Idle => Some(oval(0.25, 0.25, 0.375)),
             PresenceStatus::Dnd => {
-                let bar = Rect::from_xywh(
-                    size.mul_add(0.125, x),
-                    size.mul_add(0.375, y),
-                    size * 0.75,
-                    size * 0.25,
-                );
+                let bar =
+                    Rect::from_xywh(x + size * 0.125, y + size * 0.375, size * 0.75, size * 0.25);
                 Some(Path::rrect(
                     RRect::new_rect_xy(bar, size * 0.125, size * 0.125),
                     None,
@@ -103,18 +77,12 @@ impl Widget for StatusIndicatorWidget {
             PresenceStatus::Offline => Some(oval(0.5, 0.5, 0.25)),
         };
         let shape = match cut {
-            Some(cut) => dot
-                .op(&cut, PathOp::Difference)
-                .unwrap_or(dot),
+            Some(cut) => dot.op(&cut, PathOp::Difference).unwrap_or(dot),
             None => dot,
         };
 
         let mut paint = Paint::default();
-        paint.set_color(
-            style
-                .text_color
-                .unwrap_or(self.fallback),
-        );
+        paint.set_color(style.text_color.unwrap_or(self.fallback));
         paint.set_anti_alias(true);
         canvas.draw_path(&shape, &paint);
     }

@@ -45,7 +45,7 @@ pub struct Frecency {
     items: Vec<(String, Item)>,
 }
 
-const fn weight(days: u64) -> u64 {
+fn weight(days: u64) -> u64 {
     match days {
         0..=3 => 100,
         4..=15 => 70,
@@ -57,11 +57,7 @@ const fn weight(days: u64) -> u64 {
 }
 
 impl Item {
-    #[must_use]
-    pub fn score(
-        &self,
-        now_ms: u64,
-    ) -> u64 {
+    pub fn score(&self, now_ms: u64) -> u64 {
         self.recent_uses
             .iter()
             .take(MAX_SAMPLES)
@@ -69,37 +65,28 @@ impl Item {
             .sum()
     }
 
-    #[must_use]
-    pub fn frecency(
-        &self,
-        now_ms: u64,
-    ) -> u64 {
+    pub fn frecency(&self, now_ms: u64) -> u64 {
         let score = self.score(now_ms);
         if score == 0 || self.recent_uses.is_empty() {
             return 0;
         }
-        (u64::from(self.total_uses) * score)
-            .div_ceil(self.recent_uses.len() as u64)
+        (u64::from(self.total_uses) * score).div_ceil(self.recent_uses.len() as u64)
     }
 }
 
 impl Frecency {
-    #[must_use]
-    pub const fn from_items(items: Vec<(String, Item)>) -> Self {
+    pub fn from_items(items: Vec<(String, Item)>) -> Self {
         Self { items }
     }
 
-    #[must_use]
     pub fn items(&self) -> &[(String, Item)] {
         &self.items
     }
 
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
 
-    #[must_use]
     pub fn default_reactions(now_ms: u64) -> Self {
         let mut frecency = Self::default();
         for key in DEFAULT_REACTIONS {
@@ -108,7 +95,6 @@ impl Frecency {
         frecency
     }
 
-    #[must_use]
     pub fn default_used(now_ms: u64) -> Self {
         let mut frecency = Self::default();
         for (rank, key) in DEFAULT_USED.iter().enumerate() {
@@ -119,16 +105,8 @@ impl Frecency {
         frecency
     }
 
-    pub fn track(
-        &mut self,
-        key: &str,
-        now_ms: u64,
-    ) {
-        match self
-            .items
-            .iter_mut()
-            .find(|(k, _)| k == key)
-        {
+    pub fn track(&mut self, key: &str, now_ms: u64) {
+        match self.items.iter_mut().find(|(k, _)| k == key) {
             Some((_, item)) => {
                 item.total_uses += 1;
                 item.recent_uses.push(now_ms);
@@ -147,12 +125,7 @@ impl Frecency {
         }
     }
 
-    #[must_use]
-    pub fn frequently(
-        &self,
-        now_ms: u64,
-        limit: usize,
-    ) -> Vec<String> {
+    pub fn frequently(&self, now_ms: u64, limit: usize) -> Vec<String> {
         let mut ranked: Vec<(&str, u64)> = self
             .items
             .iter()
@@ -166,12 +139,7 @@ impl Frecency {
             .collect()
     }
 
-    #[must_use]
-    pub fn top(
-        &self,
-        now_ms: u64,
-        limit: usize,
-    ) -> Vec<(String, Item)> {
+    pub fn top(&self, now_ms: u64, limit: usize) -> Vec<(String, Item)> {
         let keep = self.frequently(now_ms, limit);
         self.items
             .iter()
@@ -213,9 +181,7 @@ mod tests {
         let mut recent = Frecency::default();
         recent.track("a", NOW);
         recent.track("a", NOW);
-        assert!(
-            recent.items()[0].1.frecency(NOW) > old.items()[0].1.frecency(NOW)
-        );
+        assert!(recent.items()[0].1.frecency(NOW) > old.items()[0].1.frecency(NOW));
         assert_eq!(old.items()[0].1.frecency(NOW), 2);
         assert_eq!(recent.items()[0].1.frecency(NOW), 200);
     }

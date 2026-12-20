@@ -1,25 +1,15 @@
-use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
-    rc::Rc,
-    time::Instant,
-};
+use crate::classes::slides;
+use crate::signal as crate_signal;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Instant;
+
+use crate::node::Node;
+use crate::signal::{Effect, Signal, signal};
+use crate::timer;
+use crate::widget::WidgetTree;
 
 use super::container::div;
-use crate::{
-    classes::slides,
-    node::Node,
-    signal as crate_signal,
-    signal::{
-        Effect,
-        Signal,
-        signal,
-    },
-    timer,
-    widget::WidgetTree,
-};
 
 const MASS: f32 = 1.0;
 const TENSION: f32 = 300.0;
@@ -49,7 +39,6 @@ pub struct SlideShow {
 }
 
 impl SlideShow {
-    #[must_use]
     pub fn new(width: f32) -> Rc<Self> {
         Rc::new(Self {
             width,
@@ -65,10 +54,7 @@ impl SlideShow {
         })
     }
 
-    pub fn reset(
-        &self,
-        index: usize,
-    ) {
+    pub fn reset(&self, index: usize) {
         *self.anim.borrow_mut() = None;
         self.current.set(index);
         self.active.set(0);
@@ -91,17 +77,13 @@ impl SlideShow {
             .map_or(self.current.get(), |anim| anim.to)
     }
 
-    pub fn view(
-        self: &Rc<Self>,
-        step: impl Fn(usize) -> Node,
-    ) -> Node {
+    pub fn view(self: &Rc<Self>, step: impl Fn(usize) -> Node) -> Node {
         let _showing = self.index();
         let mut host = div()
             .class(slides::HOST)
             .bind_style(self.host.clone());
         for slot in 0..2 {
-            let content = self.slots[slot]
-                .get().map_or_else(div, &step);
+            let content = self.slots[slot].get().map(&step).unwrap_or_else(div);
             host = host.child(
                 div()
                     .class(slides::SLOT)
@@ -113,10 +95,7 @@ impl SlideShow {
         host
     }
 
-    pub fn go(
-        self: &Rc<Self>,
-        index: usize,
-    ) {
+    pub fn go(self: &Rc<Self>, index: usize) {
         if self.anim.borrow().is_some() || self.current.get() == index {
             return;
         }
@@ -145,10 +124,7 @@ impl SlideShow {
         timer::request_animation_frame(move || show.tick());
     }
 
-    pub fn effect(
-        self: &Rc<Self>,
-        tree: &mut WidgetTree,
-    ) -> Effect {
+    pub fn effect(self: &Rc<Self>, tree: &mut WidgetTree) -> Effect {
         let show = self.clone();
         crate_signal::create_effect(move |_tree| show.follow(), tree)
     }
@@ -173,10 +149,7 @@ impl SlideShow {
         }
     }
 
-    fn set_height(
-        &self,
-        height: f32,
-    ) {
+    fn set_height(&self, height: f32) {
         self.host_height.set(height);
         self.host.set(format!(
             "height: {height}px; overflow-x: hidden; overflow-y: hidden"
@@ -188,15 +161,12 @@ impl SlideShow {
             let mut anim = self.anim.borrow_mut();
             let Some(anim) = anim.as_mut() else { return };
             let now = Instant::now();
-            let mut remaining = now
-                .duration_since(anim.last)
-                .as_secs_f32()
-                .min(0.1);
+            let mut remaining = now.duration_since(anim.last).as_secs_f32().min(0.1);
             anim.last = now;
             while remaining > 0.0 {
                 let dt = remaining.min(0.004);
-                anim.vel = (FRICTION.mul_add(-anim.vel, -TENSION * (anim.pos - 1.0)) / MASS).mul_add(dt, anim.vel);
-                anim.pos = f32::mul_add(anim.vel, dt, anim.pos);
+                anim.vel += (-TENSION * (anim.pos - 1.0) - FRICTION * anim.vel) / MASS * dt;
+                anim.pos += anim.vel * dt;
                 remaining -= dt;
                 if anim.pos >= 1.0 {
                     anim.pos = 1.0;
@@ -206,9 +176,8 @@ impl SlideShow {
             let leaving = self.active.get();
             let entering = 1 - leaving;
             self.styles[leaving].set(offset(-anim.dir * self.width * anim.pos));
-            self.styles[entering]
-                .set(offset(anim.dir * self.width * (1.0 - anim.pos)));
-            let height = f32::mul_add((anim.to_height - anim.from_height), anim.pos, anim.from_height);
+            self.styles[entering].set(offset(anim.dir * self.width * (1.0 - anim.pos)));
+            let height = anim.from_height + (anim.to_height - anim.from_height) * anim.pos;
             self.set_height(height);
             (anim.pos >= 1.0).then_some(anim.to)
         };

@@ -1,25 +1,15 @@
-use std::{
-    mem,
-    sync::RwLock,
-};
+use serde_json::{Value, json};
+use std::mem;
+use std::sync::RwLock;
 
-use serde_json::{
-    Value,
-    json,
-};
-
-#[must_use]
-pub const fn close_code_ends_session(code: u16) -> bool {
+pub fn close_code_ends_session(code: u16) -> bool {
     matches!(code, 4003 | 4004 | 4005 | 4007 | 4009 | 4010..=4014)
 }
 
 static CURRENT_ID: RwLock<Option<String>> = RwLock::new(None);
 
 pub fn current_id() -> Option<String> {
-    CURRENT_ID
-        .read()
-        .ok()
-        .and_then(|id| id.clone())
+    CURRENT_ID.read().ok().and_then(|id| id.clone())
 }
 
 fn publish_id(id: Option<&str>) {
@@ -38,10 +28,7 @@ pub struct Session {
 }
 
 impl Session {
-    pub const fn set_established(
-        &mut self,
-        established: bool,
-    ) {
+    pub fn set_established(&mut self, established: bool) {
         self.established = established;
     }
 
@@ -49,13 +36,11 @@ impl Session {
         mem::take(&mut self.established)
     }
 
-    #[must_use]
-    pub const fn can_resume(&self) -> bool {
+    pub fn can_resume(&self) -> bool {
         self.id.is_some() && self.seq.is_some()
     }
 
-    #[must_use]
-    pub const fn seq(&self) -> Option<u64> {
+    pub fn seq(&self) -> Option<u64> {
         self.seq
     }
 
@@ -64,64 +49,44 @@ impl Session {
         *self = Self::default();
     }
 
-    pub const fn observe_seq(
-        &mut self,
-        seq: u64,
-    ) {
+    pub fn observe_seq(&mut self, seq: u64) {
         self.seq = Some(seq);
     }
 
-    pub fn on_ready_raw(
-        &mut self,
-        ready: &str,
-    ) {
+    pub fn on_ready_raw(&mut self, ready: &str) {
         #[derive(serde::Deserialize)]
         struct MinimalReady {
             session_id: Option<String>,
             resume_gateway_url: Option<String>,
         }
-        let ready: MinimalReady =
-            serde_json::from_str(ready).unwrap_or(MinimalReady {
-                session_id: None,
-                resume_gateway_url: None,
-            });
+        let ready: MinimalReady = serde_json::from_str(ready).unwrap_or(MinimalReady {
+            session_id: None,
+            resume_gateway_url: None,
+        });
         publish_id(ready.session_id.as_deref());
         self.id = ready.session_id;
-        self.resume_url = ready
-            .resume_gateway_url
-            .filter(|url| !url.is_empty());
+        self.resume_url = ready.resume_gateway_url.filter(|url| !url.is_empty());
     }
 
-    #[must_use]
-    pub fn urls(
-        &self,
-        default_url: &str,
-    ) -> Vec<String> {
+    pub fn urls(&self, default_url: &str) -> Vec<String> {
         let mut urls = Vec::with_capacity(2);
-        if self.can_resume()
-            && let Some(resume) = &self.resume_url {
-                let query = default_url
-                    .split_once('?')
-                    .map(|(_, query)| query);
+        if self.can_resume() {
+            if let Some(resume) = &self.resume_url {
+                let query = default_url.split_once('?').map(|(_, query)| query);
                 let url = match (resume.contains('?'), query) {
-                    (false, Some(query)) => {
-                        format!("{}/?{query}", resume.trim_end_matches('/'))
-                    }
+                    (false, Some(query)) => format!("{}/?{query}", resume.trim_end_matches('/')),
                     _ => resume.clone(),
                 };
                 if url != default_url {
                     urls.push(url);
                 }
             }
+        }
         urls.push(default_url.to_string());
         urls
     }
 
-    #[must_use]
-    pub fn resume_payload(
-        &self,
-        token: &str,
-    ) -> Option<Value> {
+    pub fn resume_payload(&self, token: &str) -> Option<Value> {
         let (id, seq) = (self.id.as_ref()?, self.seq?);
         Some(
             json!({ "op": super::opcodes::RESUME, "d": { "token": token, "session_id": id, "seq": seq } }),
@@ -167,8 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn a_resume_url_gets_the_query_of_the_configured_one_and_the_configured_one_is_the_fallback()
-     {
+    fn a_resume_url_gets_the_query_of_the_configured_one_and_the_configured_one_is_the_fallback() {
         let mut session = Session::default();
         let default = "wss://gateway.example/?v=9&encoding=json";
         assert_eq!(
@@ -184,8 +148,7 @@ mod tests {
         );
 
         session.on_ready_raw(
-            &json!({ "session_id": "abc", "resume_gateway_url": default })
-                .to_string(),
+            &json!({ "session_id": "abc", "resume_gateway_url": default }).to_string(),
         );
         assert_eq!(session.urls(default), [default]);
     }

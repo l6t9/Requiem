@@ -1,38 +1,32 @@
-use std::{
-    borrow::Cow,
-    ops,
-    rc::Rc,
-};
+use crate::classes::text as classes_text;
+use crate::colors;
+use crate::emoji_display;
+use crate::font_system;
+use std::borrow::Cow;
+use std::ops;
+use std::rc::Rc;
 
-use skia_safe::{
-    Color,
-    font_style::Weight,
-};
+use skia_safe::Color;
+use skia_safe::font_style::Weight;
 
-use crate::{
-    classes::text as classes_text,
-    colors,
-    emoji_display,
-    font_system,
-    font_system::TextFonts,
-    node::Node,
-    text_cache::MeasureCache,
-    typography::TextVariant,
-    widget::primitives::TextWidget,
-};
+use crate::font_system::TextFonts;
+use crate::node::Node;
+use crate::text_cache::MeasureCache;
+use crate::typography::TextVariant;
+use crate::widget::primitives::TextWidget;
 
 #[derive(Clone, Copy)]
 pub struct TextWeight(pub Weight);
 
 impl Default for TextWeight {
     fn default() -> Self {
-        Self(Weight::NORMAL)
+        TextWeight(Weight::NORMAL)
     }
 }
 
 impl From<Weight> for TextWeight {
     fn from(weight: Weight) -> Self {
-        Self(weight)
+        TextWeight(weight)
     }
 }
 
@@ -100,10 +94,7 @@ crate::builder_fields!(TextProps {
 });
 
 impl TextProps {
-    pub fn new(
-        content: impl Into<String>,
-        size: f32,
-    ) -> Self {
+    pub fn new(content: impl Into<String>, size: f32) -> Self {
         Self {
             content: content.into(),
             size,
@@ -112,10 +103,7 @@ impl TextProps {
         }
     }
 
-    pub fn styled(
-        content: impl Into<String>,
-        variant: impl Into<TextVariant>,
-    ) -> Self {
+    pub fn styled(content: impl Into<String>, variant: impl Into<TextVariant>) -> Self {
         Self {
             content: content.into(),
             color: colors::TEXT_DEFAULT,
@@ -124,11 +112,7 @@ impl TextProps {
         .variant(variant)
     }
 
-    #[must_use]
-    pub fn variant(
-        mut self,
-        variant: impl Into<TextVariant>,
-    ) -> Self {
+    pub fn variant(mut self, variant: impl Into<TextVariant>) -> Self {
         let v = variant.into();
         self.size = v.size;
         self.weight = TextWeight(v.weight);
@@ -138,16 +122,12 @@ impl TextProps {
         self
     }
 
-    #[must_use]
     pub fn build(self) -> Node {
         text(self)
     }
 }
 
-#[must_use]
-pub fn bold_markup(
-    content: &str
-) -> (String, Vec<(ops::Range<usize>, Weight)>) {
+pub fn bold_markup(content: &str) -> (String, Vec<(ops::Range<usize>, Weight)>) {
     let mut out = String::with_capacity(content.len());
     let mut spans = Vec::new();
     let mut rest = content;
@@ -165,7 +145,6 @@ pub fn bold_markup(
 }
 
 impl TextProps {
-    #[must_use]
     pub fn bold_markup(mut self) -> Self {
         let (content, spans) = bold_markup(&self.content);
         self.content = content;
@@ -174,8 +153,7 @@ impl TextProps {
     }
 }
 
-#[must_use]
-pub const fn line_clamp_class(lines: u32) -> &'static str {
+pub fn line_clamp_class(lines: u32) -> &'static str {
     match lines {
         0 | 1 => classes_text::LINE_CLAMP_1,
         2 => classes_text::LINE_CLAMP_2,
@@ -184,7 +162,6 @@ pub const fn line_clamp_class(lines: u32) -> &'static str {
     }
 }
 
-#[must_use]
 pub fn text(props: TextProps) -> Node {
     let fonts = font_system::resolve(props.fonts);
     let content = if props.uppercase {
